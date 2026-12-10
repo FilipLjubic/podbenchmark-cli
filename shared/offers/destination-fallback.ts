@@ -1,11 +1,3 @@
-/**
- * Destination fallback ladder for pricing resolution.
- *
- * When a product has no variants in the user's preferred destination,
- * we try geographically proximate markets in order. This gives a more
- * relevant "approximate" price than picking a random region.
- */
-
 import type { Destination } from "../kernel/enums";
 
 /**

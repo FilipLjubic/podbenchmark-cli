@@ -5,7 +5,6 @@ import type {
   SelectedSourceVariantFieldComparisonState,
 } from "./types";
 
-/** Exact by token and exact by unit conversion are the same answer to the seller. */
 const FIELD_STATE_PRIORITY: Record<
   SelectedSourceVariantFieldComparisonState,
   number
@@ -22,13 +21,6 @@ const FIELD_STATE_PRIORITY: Record<
   different: 9,
 };
 
-/**
- * Fields in the order a mismatch distorts a price comparison: what the seller
- * pays for (dimensions, amount), then the configuration bought, then print
- * placement, then shade. One size step moves a supplier's price 7-8%; a shade
- * rarely moves it at all ([closest-variant review](../../../docs/research/2026-11-06-closest-variant-algorithm-review.md)).
- * Fields not listed are configuration fields.
- */
 const FIELD_PRECEDENCE = {
   size: 0,
   capacity: 0,
@@ -63,10 +55,6 @@ type OptionFitSummary = {
   byField: ReadonlyMap<string, SelectedSourceVariantFieldFit>;
 };
 
-/**
- * Comparison arrays are immutable once evaluated and are compared many times
- * while candidates sort, so each array's hard-field summary is built once.
- */
 const optionFitSummaries = new WeakMap<
   readonly SelectedSourceVariantFieldFit[],
   OptionFitSummary
@@ -87,7 +75,6 @@ function optionFitSummary(
   return summary;
 }
 
-/** Candidates of one policy share a field list; one array lets compares skip the merge. */
 const internedFieldLists = new Map<string, readonly string[]>();
 function internFieldList(fields: readonly string[]): readonly string[] {
   const key = fields.join("\u0000");
@@ -97,7 +84,6 @@ function internFieldList(fields: readonly string[]): readonly string[] {
   return fields;
 }
 
-/** Union of two field lists, both sorted by precedence and duplicate-free. */
 function mergeSortedFields(left: readonly string[], right: readonly string[]): readonly string[] {
   if (left === right) return left;
   const merged: string[] = [];
@@ -109,6 +95,20 @@ function mergeSortedFields(left: readonly string[], right: readonly string[]): r
     if (order >= 0) merged.push(right[j++]!);
   }
   return merged;
+}
+
+/**
+ * A fit that contradicts a required field of the picked option: no SKU with
+ * this fit is that option, so selection never picks it and the row reports
+ * that the supplier has no compatible option.
+ */
+export function failsRequiredSelectedSourceField(
+  comparisons: readonly { readonly role: string; readonly state: string }[]
+): boolean {
+  return comparisons.some(
+    comparison =>
+      comparison.role === "required" && comparison.state === "different"
+  );
 }
 
 /**
@@ -145,7 +145,6 @@ export function compareSelectedSourceVariantOptionFit(
     }
   }
 
-  // Equally good fits: a literal token match reads plainer than a converted one.
   return rightSummary.matched - leftSummary.matched;
 }
 
@@ -180,9 +179,6 @@ function compareFieldLocalFactor(
     const leftNamed = leftFactor.kind === "color-family-name";
     const rightNamed = rightFactor.kind === "color-family-name";
     if (leftNamed || rightNamed) {
-      // A shade with a swatch has a distance and one known by name alone has
-      // none: the swatched shade ranks first. Two named shades tie, and price
-      // decides between them.
       const other = leftNamed ? rightFactor : leftFactor;
       if (leftNamed && rightNamed) return 0;
       return other.kind === "perceptual-color" ? (leftNamed ? 1 : -1) : 0;
@@ -196,19 +192,9 @@ function compareFieldLocalFactor(
     );
   }
   if (leftFactor || rightFactor) return leftFactor ? -1 : 1;
-
-  // Backwards compatibility for old rows that predate typed factors. Values
-  // are comparable here only because both comparisons are for the same field.
-  return compareNullableFiniteNumbers(
-    left.fallbackDistance,
-    right.fallbackDistance
-  );
+  return 0;
 }
 
-/**
- * A shade of the same look (bounded by the family, so no distance maximum)
- * ranks before a near-identical shade of another look.
- */
 function compareColorFamilyLook(
   left: SelectedSourceVariantFallbackFactor,
   right: SelectedSourceVariantFallbackFactor
@@ -229,14 +215,4 @@ function compareFiniteNumbers(left: number, right: number): number {
   if (leftFinite) return -1;
   if (rightFinite) return 1;
   return 0;
-}
-
-function compareNullableFiniteNumbers(
-  left: number | null,
-  right: number | null
-): number {
-  if (left === null && right === null) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
-  return compareFiniteNumbers(left, right);
 }

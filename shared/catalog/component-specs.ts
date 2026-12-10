@@ -21,11 +21,6 @@ export function isKnownComponentRole(
 	return role !== "unknown";
 }
 
-/**
- * Component facts are comparison-compatible only when both sides name the
- * same known physical role. Unknown scope is evidence to retain, not evidence
- * that may be promoted to the finished product or matched by convenience.
- */
 function areComponentRolesCompatible(
 	left: ComponentRole,
 	right: ComponentRole,

@@ -1,6 +1,13 @@
-import { fnv1a32Hex } from "../kernel/fnv1a.ts";
+import {
+  authorityFingerprint,
+  strictCanonicalJson,
+  type FingerprintContract,
+  type StrictJsonValue,
+} from "../kernel/authority-fingerprint.ts";
+import { compareUtf8Bytes } from "../kernel/canonical-order.ts";
 import { getRecordedFamilyRepresentativePolicy } from "./selected-configuration-family";
 import {
+  isCanonicalAudienceEvidenceBlocked,
   getRepresentativeOptionPolicy,
   representativePolicyForCanonical,
   hasOwnedSupplierSize,
@@ -8,9 +15,17 @@ import {
   type RepresentativeOptionTypicalValuePreference,
 } from "./representative-option-policy";
 import { resolveOrdinalSizeSortKey } from "../sizing/size-sort-policy";
+import { TARGET_DESTINATIONS } from "../kernel/enums";
 
-/** Prefix of every input fingerprint; bump it when ranking semantics change. */
-export const REPRESENTATIVE_OPTION_FINGERPRINT_VERSION = "representative-v4";
+/**
+ * Contract of every representative input fingerprint. Bump the version when
+ * ranking semantics or the fingerprint basis change; earlier tokens then fail
+ * verification instead of vouching for new evidence.
+ */
+export const REPRESENTATIVE_OPTION_FINGERPRINT_CONTRACT = {
+  domain: "representative-option-input",
+  version: 7,
+} as const satisfies FingerprintContract;
 
 export const REPRESENTATIVE_OPTION_STATUSES = [
   "selected",
@@ -41,12 +56,21 @@ export type RepresentativeOptionCandidateInput = {
   stableKey: string;
   tuple: readonly RepresentativeOptionTupleValue[];
   support: readonly RepresentativeOptionSupportInput[];
+  /**
+   * Home markets where at least two suppliers sell this option. On a tie in
+   * supplier coverage, an option compared in most home markets wins; past
+   * that the typical choice does, and each market that cannot compare it
+   * opens on its own market default.
+   */
+  marketCoverage?: number;
 };
 
 export type RepresentativeOptionCanonicalIdentity = {
   comparisonClass: string;
   brand: string | null;
   model: string | null;
+  audienceAgeGroup?: string | null;
+  audienceGenderFit?: string | null;
 };
 
 export type RepresentativeOptionCandidateEvidence = {
@@ -63,6 +87,13 @@ export type RepresentativeOptionCandidateEvidence = {
   incompleteEvidenceSupplierIds: string[];
   factors: {
     distinctSupplierCoverage: number;
+    /**
+     * Suppliers covering this option or a fuller one containing every value
+     * it states (13" covers 13" / Beige). Quick Compare aligns those
+     * suppliers on this option, so on a tie in exact coverage it decides.
+     */
+    compatibleSupplierCoverage: number;
+    marketCoverage: number;
     supportingProfileCount: number;
     stableKey: string;
   };
@@ -103,9 +134,9 @@ export function deriveRepresentativeOption(input: {
   profileInventory?: RepresentativeOptionProfileInventory;
 }): RepresentativeOptionResult {
   input = { ...input, policy: representativePolicyForCanonical(input.policy, input.canonicalIdentity) };
-  // A ready policy's evidence is already sorted exactly as the input
-  // fingerprint needs it, so the fingerprint reuses these candidates instead
-  // of sorting a second copy of every tuple and support list.
+  if (isCanonicalAudienceEvidenceBlocked(input.policy)) {
+    input = { ...input, candidates: [] };
+  }
   const evidenceCandidates =
     input.policy?.readiness.status === "ready"
       ? buildRepresentativeCandidates(input.candidates, input.policy)
@@ -222,7 +253,6 @@ function readRepresentativeOptionSetup(
     profileInventory,
     mappedSupplierIds,
     candidates: evidenceCandidates ?? input.candidates,
-    candidatesSorted: evidenceCandidates !== undefined,
   });
 
   return {
@@ -288,24 +318,49 @@ function readRepresentativeCandidatePolicyContext(
   };
 }
 
+function tupleValueKey(value: RepresentativeOptionTupleValue): string {
+  return `${value.field}\u0000${value.normalizedValue}`;
+}
+
+function withCompatibleSupplierCoverage(
+  candidates: readonly RepresentativeOptionCandidateEvidence[]
+): RepresentativeOptionCandidateEvidence[] {
+  const containing = new Map<string, RepresentativeOptionCandidateEvidence[]>();
+  for (const candidate of candidates) {
+    for (const value of candidate.tuple) {
+      const key = tupleValueKey(value);
+      containing.set(key, [...(containing.get(key) ?? []), candidate]);
+    }
+  }
+  return candidates.map(candidate => {
+    const keys = candidate.tuple.map(tupleValueKey);
+    const fuller = (keys[0] === undefined ? candidates : containing.get(keys[0]) ?? []).filter(other => {
+      const otherKeys = new Set(other.tuple.map(tupleValueKey));
+      return keys.every(key => otherKeys.has(key));
+    });
+    const suppliers = new Set(fuller.flatMap(other => other.coveredSupplierIds));
+    return {
+      ...candidate,
+      factors: { ...candidate.factors, compatibleSupplierCoverage: suppliers.size },
+    };
+  });
+}
+
 function buildRepresentativeCandidates(
   candidates: readonly RepresentativeOptionCandidateInput[],
   policy: RepresentativeOptionCategoryPolicy
 ): RepresentativeOptionCandidateEvidence[] {
-  // Every candidate shares these policy lookups; building them once keeps the
-  // per-candidate evidence to the candidate's own tuple and support.
   const context = readRepresentativeCandidatePolicyContext(policy);
-  return candidates
-    .map(candidate => {
-      const evidence = buildCandidateEvidence({ candidate, context });
-      return {
-        evidence,
-        typicalChoiceRank: readRepresentativeTypicalChoiceRank(
-          policy.typicalValuePreferences,
-          evidence.tuple
-        ),
-      };
-    })
+  return withCompatibleSupplierCoverage(
+    candidates.map(candidate => buildCandidateEvidence({ candidate, context }))
+  )
+    .map(evidence => ({
+      evidence,
+      typicalChoiceRank: readRepresentativeTypicalChoiceRank(
+        policy.typicalValuePreferences,
+        evidence.tuple
+      ),
+    }))
     .sort(
       (left, right) =>
         compareCandidateEvidence(left.evidence, right.evidence) ||
@@ -481,6 +536,7 @@ export function verifyRepresentativeOptionInputFingerprint(
       stableKey: candidate.stableKey,
       tuple: candidate.tuple,
       support: candidate.support,
+      marketCoverage: candidate.factors.marketCoverage,
     })),
   });
 
@@ -642,6 +698,8 @@ function buildCandidateEvidence(input: {
     incompleteEvidenceSupplierIds,
     factors: {
       distinctSupplierCoverage: coveredSupplierIds.length,
+      compatibleSupplierCoverage: coveredSupplierIds.length,
+      marketCoverage: input.candidate.marketCoverage ?? 0,
       supportingProfileCount: supportingProfiles.size,
       stableKey: input.candidate.stableKey,
     },
@@ -713,8 +771,6 @@ function readSupplierCoverageGroups(
   completeEvidenceSupplierIds: string[];
   incompleteEvidenceSupplierIds: string[];
 } {
-  // Candidates usually carry one or two suppliers; bucket them in one pass
-  // instead of scanning and re-sorting the map once per coverage group.
   const exactSupplierIds: string[] = [];
   const equivalentSupplierIds: string[] = [];
   const incompleteEvidenceSupplierIds: string[] = [];
@@ -792,7 +848,14 @@ function buildRepresentativeCandidateReasonCodes(input: {
   ];
 }
 
-/** Eligibility, then supplier coverage, then profile support. */
+const MOST_HOME_MARKETS = Math.floor(TARGET_DESTINATIONS.length / 2) + 1;
+
+function isComparedInMostMarkets(
+  candidate: RepresentativeOptionCandidateEvidence
+): boolean {
+  return candidate.factors.marketCoverage >= MOST_HOME_MARKETS;
+}
+
 function compareCandidateEvidence(
   left: RepresentativeOptionCandidateEvidence,
   right: RepresentativeOptionCandidateEvidence
@@ -801,6 +864,10 @@ function compareCandidateEvidence(
   return (
     right.factors.distinctSupplierCoverage -
       left.factors.distinctSupplierCoverage ||
+    right.factors.compatibleSupplierCoverage -
+      left.factors.compatibleSupplierCoverage ||
+    Number(isComparedInMostMarkets(right)) -
+      Number(isComparedInMostMarkets(left)) ||
     right.factors.supportingProfileCount -
       left.factors.supportingProfileCount
   );
@@ -823,6 +890,15 @@ function decisiveReasons(
     runnerUp.factors.distinctSupplierCoverage
   ) {
     return ["highest-distinct-supplier-coverage"];
+  }
+  if (
+    selected.factors.compatibleSupplierCoverage !==
+    runnerUp.factors.compatibleSupplierCoverage
+  ) {
+    return ["highest-compatible-supplier-coverage"];
+  }
+  if (isComparedInMostMarkets(selected) !== isComparedInMostMarkets(runnerUp)) {
+    return ["compared-in-most-markets"];
   }
   if (
     selected.factors.supportingProfileCount !==
@@ -872,7 +948,6 @@ export function readRepresentativeTypicalChoiceRank(
   });
 }
 
-/** Scale, then ordinal distance from its typical size, larger first: M, L, S, XL, XS, 2XL. */
 function readTypicalSizeRank(
   value: string | null,
   typicalSizes: readonly string[]
@@ -892,12 +967,6 @@ function readTypicalSizeRank(
   ];
 }
 
-/**
- * Distance from the typical size as area ratio times aspect ratio (half and
- * double the area tie; so do portrait and landscape), then the larger. Area
- * alone ties 8×24 in with 12×16 in. Division rounds identically in every
- * runtime; a logarithm need not.
- */
 function readTypicalAreaRank(
   value: string | null,
   typicalSize: string
@@ -914,7 +983,6 @@ function readTypicalAreaRank(
   ];
 }
 
-/** At least 1; 1 when equal. */
 function ratioDistance(value: number, typical: number): number {
   return value >= typical ? value / typical : typical / value;
 }
@@ -963,6 +1031,49 @@ export function compareRepresentativeStableKeys(
   );
 }
 
+type RepresentativeFingerprintCandidate = {
+  readonly stableKey: string;
+  readonly tuple: readonly (readonly [string, string])[];
+  readonly marketCoverage: number;
+  readonly support: readonly (readonly [string, string, string, string, boolean])[];
+};
+
+function compareFingerprintTuples(
+  left: readonly (string | boolean)[],
+  right: readonly (string | boolean)[]
+): number {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const leftPart = String(left[index]);
+    const rightPart = String(right[index]);
+    const difference = compareUtf8Bytes(leftPart, rightPart);
+    if (difference !== 0) return difference;
+  }
+  return left.length - right.length;
+}
+
+function compareFingerprintCandidates(
+  left: RepresentativeFingerprintCandidate,
+  right: RepresentativeFingerprintCandidate
+): number {
+  return (
+    compareUtf8Bytes(left.stableKey, right.stableKey) ||
+    compareUtf8Bytes(strictCanonicalJson(left), strictCanonicalJson(right))
+  );
+}
+
+function fingerprintCanonicalIdentityBasis(
+  identity: RepresentativeOptionCanonicalIdentity | null
+): StrictJsonValue {
+  if (identity === null) return null;
+  return {
+    comparisonClass: identity.comparisonClass,
+    brand: identity.brand,
+    model: identity.model,
+    audienceAgeGroup: identity.audienceAgeGroup ?? null,
+    audienceGenderFit: identity.audienceGenderFit ?? null,
+  };
+}
+
 function buildFingerprint(input: {
   canonicalId: string;
   categorySlug: string;
@@ -972,47 +1083,61 @@ function buildFingerprint(input: {
   canonicalIdentity: RepresentativeOptionCanonicalIdentity | null;
   profileInventory: RepresentativeOptionProfileInventory;
   mappedSupplierIds: readonly string[];
-  candidates: readonly RepresentativeOptionCandidateInput[];
-  /** Tuple and support order already match this fingerprint's order. */
-  candidatesSorted?: boolean;
+  candidates: readonly (
+    | RepresentativeOptionCandidateInput
+    | RepresentativeOptionCandidateEvidence
+  )[];
 }): string {
-  const byStableKey = [...input.candidates].sort((left, right) =>
-    left.stableKey.localeCompare(right.stableKey)
-  );
-  const orderByField = new Map(
-    input.stableTupleOrder.map((field, index) => [field, index])
-  );
-  const sorted = input.candidatesSorted
-    ? byStableKey
-    : byStableKey.map(candidate => ({
+  const candidates = input.candidates
+    .map(
+      (candidate): RepresentativeFingerprintCandidate => ({
         stableKey: candidate.stableKey,
-        tuple: sortTuple(candidate.tuple, orderByField),
-        support: candidate.support.toSorted((left, right) =>
-          supportKey(left).localeCompare(supportKey(right))
-        ),
-      }));
-  const payload = JSON.stringify({
+        tuple: candidate.tuple
+          .map(value => [value.field, value.normalizedValue] as const)
+          .sort(compareFingerprintTuples),
+        marketCoverage: readCandidateMarketCoverage(candidate),
+        support: candidate.support
+          .map(
+            support =>
+              [
+                support.supplierId,
+                support.productId,
+                support.variantProfileId,
+                support.matchKind,
+                support.profileEvidenceComplete,
+              ] as const
+          )
+          .sort(compareFingerprintTuples),
+      })
+    )
+    .sort(compareFingerprintCandidates);
+  return authorityFingerprint(REPRESENTATIVE_OPTION_FINGERPRINT_CONTRACT, {
     canonicalId: input.canonicalId,
     categorySlug: input.categorySlug,
     policyId: input.policyId,
     policyVersion: input.policyVersion,
-    canonicalIdentity: input.canonicalIdentity,
-    profileInventory: input.profileInventory,
-    mappedSupplierIds: [...input.mappedSupplierIds].sort(),
-    candidates: sorted.map(candidate => ({
-      stableKey: candidate.stableKey,
-      tuple: candidate.tuple,
-      support: candidate.support.map(support => ({
-        productId: support.productId,
-        supplierId: support.supplierId,
-        variantProfileId: support.variantProfileId,
-        matchKind: support.matchKind,
-        profileEvidenceComplete: support.profileEvidenceComplete,
-      })),
-    })),
+    stableTupleOrder: input.stableTupleOrder,
+    canonicalIdentity: fingerprintCanonicalIdentityBasis(input.canonicalIdentity),
+    profileInventory: {
+      totalProfileCount: input.profileInventory.totalProfileCount,
+      productCount: input.profileInventory.productCount,
+      multiProfileProductCount: input.profileInventory.multiProfileProductCount,
+    },
+    mappedSupplierIds: [...new Set(input.mappedSupplierIds)].sort(
+      compareUtf8Bytes
+    ),
+    candidates,
   });
+}
 
-  return `${REPRESENTATIVE_OPTION_FINGERPRINT_VERSION}:${fnv1a32Hex(payload)}`;
+function readCandidateMarketCoverage(
+  candidate:
+    | RepresentativeOptionCandidateInput
+    | RepresentativeOptionCandidateEvidence
+): number {
+  return "factors" in candidate
+    ? candidate.factors.marketCoverage
+    : (candidate.marketCoverage ?? 0);
 }
 
 function hasVerifiedBrandedIdentity(

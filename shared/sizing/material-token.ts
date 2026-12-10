@@ -7,18 +7,15 @@
  * describes them.
  */
 export function normalizeMaterialToken(value: string): string | null {
-	// "Piqué" is "pique": drop accents before the ASCII-only slug.
 	let text = value.trim().normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 	if (!text) return null;
 	text = text.replace(/^materials?\s*:\s*/, "");
 	if (/[;:]/.test(text) || /\d+\s*\/\s*\d+/.test(text)) return slugifyMaterial(text);
 
 	text = text
-		// A parenthetical that only restates the material: "polyester (100% polyester)".
 		.replace(/\s*\(([^()]*)\)\s*/g, (match, inner: string) =>
 			stripPurePercent(inner) === stripPurePercent(text.replace(match, " ").trim()) ? " " : match,
 		)
-		// Marketing clauses: "100% polyester for lightweight durability".
 		.replace(/\s+for\s+.*$/, "");
 	return slugifyMaterial(stripPurePercent(text));
 }

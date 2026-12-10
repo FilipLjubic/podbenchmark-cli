@@ -13,17 +13,11 @@ type ProductionEstimateColumns = {
   readonly maxDays: number | null | undefined;
 };
 
-/**
- * Reads a supplier's numeric production columns. A supplier with no reviewed
- * working-day semantics for those columns has no entry reader, so its columns
- * stay unusable rather than being read as a guessed window.
- */
 type ProductionEstimateReader = (
   columns: ProductionEstimateColumns
 ) => ProductionEstimate | null;
 
-/** Never use a summary, average or another variant to fill missing bounds. */
-const readInkthreadableProductionEstimate: ProductionEstimateReader = ({
+const readWorkingDaysProductionEstimate: ProductionEstimateReader = ({
   minDays,
   maxDays,
 }) => {
@@ -42,22 +36,103 @@ const readInkthreadableProductionEstimate: ProductionEstimateReader = ({
   return { minDays, maxDays, unit: "working-days" };
 };
 
-/**
- * Numeric variant columns survive the serving mirror. Only Inkthreadable has
- * reviewed working-day semantics for these columns; no supplier JSON is needed.
- */
 const PRODUCTION_ESTIMATE_READERS = {
+  aop: null,
   apliiq: null,
   artelo: null,
+  artofwhere: null,
+  artsadd: null,
+  artsycouture: null,
+  backstoryprints: null,
+  bonfire: null,
+  bookvault: null,
+  burgerprints: null,
+  candlebuilders: null,
+  casestry: null,
+  contrado: null,
   customcat: null,
+  decoplate: null,
+  digitalab: null,
+  digitalondemand: null,
+  dreamship: readWorkingDaysProductionEstimate,
+  dubow: null,
+  duplium: null,
+  ecomerch: null,
+  finerworks: readWorkingDaysProductionEstimate,
   fourthwall: null,
+  fuel: null,
+  gearlaunch: null,
+  gearment: readWorkingDaysProductionEstimate,
   gelato: null,
-  inkthreadable: readInkthreadableProductionEstimate,
+  gooten: readWorkingDaysProductionEstimate,
+  hoplix: null,
+  inkedjoy: null,
+  instafreshener: null,
+  inkthreadable: readWorkingDaysProductionEstimate,
+  interestprint: null,
+  jetprint: null,
+  jumbodtg: null,
+  kincustom: null,
+  lumaprints: readWorkingDaysProductionEstimate,
+  makeplayingcards: null,
+  marketprint: null,
+  merchize: readWorkingDaysProductionEstimate,
   merchone: null,
+  mia: null,
+  muzefab: null,
+  neatopod: null,
+  ninjapod: null,
+  ogo: null,
+  oneprint: null,
+  papello: null,
+  peaprint: null,
+  picthegift: null,
+  pixels: null,
+  podbase: null,
+  podpartner: readWorkingDaysProductionEstimate,
+  lulu: null,
+  ownprint: readWorkingDaysProductionEstimate,
+  printdoors: null,
+  printdropper: null,
+  printedmint: null,
+  printedsimply: null,
+  printeers: null,
+  printegy: null,
   printful: null,
   printify: null,
   printkk: null,
+  printmelon: readWorkingDaysProductionEstimate,
+  printops: null,
+  printoteca: readWorkingDaysProductionEstimate,
+  printrove: null,
+  printsage: null,
+  printseekers: null,
+  printshrimp: readWorkingDaysProductionEstimate,
+  printway: null,
+  printy6: null,
   prodigi: null,
+  promio: null,
+  scalablepress: null,
+  sellfy: null,
+  shineon: null,
+  shirtee: null,
+  shirtigo: null,
+  simpleprint: null,
+  snuggle: null,
+  styriashirts: readWorkingDaysProductionEstimate,
+  subliminator: readWorkingDaysProductionEstimate,
+  tapstitch: null,
+  taylor: null,
+  teelaunch: null,
+  teemill: null,
+  theprintspace: readWorkingDaysProductionEstimate,
+  tpop: null,
+  treatpod: null,
+  tshirtgang: null,
+  twofifteen: null,
+  universalpod: null,
+  woyc: null,
+  yoycol: readWorkingDaysProductionEstimate,
 } as const satisfies Readonly<
   Record<IngestionSupplierId, ProductionEstimateReader | null>
 >;

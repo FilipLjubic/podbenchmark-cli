@@ -7,14 +7,14 @@ export const PRINTIFY_US_RESTRICTION = {
     "https://help.printify.com/hc/en-us/articles/33398560291729-Import-Tariffs-Updates-for-Printify-Merchants",
   observedAt: "2026-10-20",
   providerIds: [
-    "printify:6", // T Shirt and Sons
-    "printify:94", // Harrier
-    "printify:331", // Shirt Monkey
-    "printify:36", // Print Pigeons
-    "printify:220", // Posterflow
-    "printify:26", // Textildruck Europa
-    "printify:402", // Atelier Katanga
-    "printify:34", // The Print Bar
+    "printify:6",
+    "printify:94",
+    "printify:331",
+    "printify:36",
+    "printify:220",
+    "printify:26",
+    "printify:402",
+    "printify:34",
   ],
 } as const;
 
@@ -35,7 +35,6 @@ export function supplierRouteRestriction(input: {
     : null;
 }
 
-/** The same reviewed notice lists these providers as duty paid for US orders. */
 const PRINTIFY_US_DDP_PROVIDER_IDS: ReadonlySet<string> = new Set([
   "printify:48", "printify:23", "printify:66", "printify:30", "printify:14",
   "printify:90", "printify:83", "printify:332", "printify:85", "printify:335",

@@ -20,7 +20,6 @@ export const CANVAS_PRINT_SELECTED_SOURCE_MATCHING_POLICY = {
     { field: "color", role: "conditional", fallback: "color-family-nearest" },
     { field: "backboardIncluded", role: "conditional", fallback: "none" },
     { field: "size", role: "required", fallback: "wall-art-size-nearest" },
-    // An expressed pack count requires evidence on both sides; no count is assumed.
     { field: "quantity", role: "defaultable", defaultValue: [] },
     { field: "finish", role: "conditional", valueFamily: true },
     { field: "canvasStretchAllowance", role: "conditional" },
@@ -33,9 +32,6 @@ export const CANVAS_PRINT_SELECTED_SOURCE_MATCHING_POLICY = {
   ],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
 
-// One print or frame is the standard version of an Artelo listing that also
-// sells sets and kits (see WALL_ART_VARIANT_PICKER_DIMENSIONS): quantity one,
-// and a frame sold assembled. Frame grade and hanging hardware are not compared.
 const SINGLE_ITEM_QUANTITIES = ["quantity:pack:1", "quantity:print-run:1"] as const;
 
 export const WALL_ART_SELECTED_SOURCE_MATCHING_POLICY = {
@@ -82,7 +78,6 @@ const ORDERED_QUANTITY_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "card-pack-selected-source",
   version: "2026-11-07.2",
   categorySlugs: ["cards", "greeting-cards", "postcards"],
-  // Paper is not compared (see MULTIPACK_VARIANT_PICKER_DIMENSIONS).
   fields: [
     { field: "size", role: "required", fallback: "none" },
     { field: "quantity", role: "required", fallback: "ordered-count-nearest" },
@@ -95,7 +90,6 @@ export const NOTEBOOK_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "notebook-size-page-count-selected-source",
   version: "2026-11-07.2",
   categorySlugs: ["notebooks"],
-  // Cover finish is not compared (see NOTEBOOK_VARIANT_PICKER_DIMENSIONS).
   fields: [
     { field: "size", role: "required", fallback: "none" },
     {
@@ -181,8 +175,6 @@ const DRINKWARE_CAPACITY_SELECTED_SOURCE_MATCHING_POLICY = {
     { field: "strawKit", role: "conditional", fallback: "none" },
 
     { field: "capacity", role: "required", fallback: "none" },
-    // A bulk bundle (36 mugs for one price) is a different purchase from one mug,
-    // so only a single mug, or a listing that states no count, is compared.
     { field: "quantity", role: "defaultable", defaultValue: SINGLE_ITEM_QUANTITIES, standardOnly: true },
     { field: "color", role: "conditional", fallback: "color-family-nearest" },
     { field: "finish", role: "conditional" },
@@ -209,7 +201,6 @@ const APPAREL_SIZE_SELECTED_SOURCE_MATCHING_POLICY = {
     "skirts",
     "socks",
     "swimwear",
-    "tank-tops",
   ],
   fields: [{ field: "size", role: "required", fallback: "none" }],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
@@ -219,11 +210,22 @@ const BRANDED_APPAREL_SIZE_COLOR_SELECTED_SOURCE_MATCHING_POLICY = {
   version: "2026-07-31.1",
   categorySlugs: BRANDED_APPAREL_PICKER_CATEGORIES.filter(
     category =>
+      category !== "tank-tops" &&
       !HEADWEAR_MATCHING_CATEGORIES.some(headwear => headwear === category)
   ),
   fields: [
     { field: "size", role: "required", fallback: "none" },
     { field: "color", role: "required", fallback: "color-family-nearest" },
+  ],
+} as const satisfies SelectedSourceVariantMatchingPolicy;
+
+const TANK_TOP_SELECTED_SOURCE_MATCHING_POLICY = {
+  id: "branded-tank-top-selected-source",
+  version: "2026-11-19.1",
+  categorySlugs: ["tank-tops"],
+  fields: [
+    { field: "size", role: "required", fallback: "none" },
+    { field: "color", role: "required", fallback: "none" },
   ],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
 
@@ -238,8 +240,6 @@ const HEADWEAR_SELECTED_SOURCE_MATCHING_POLICY = {
   ],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
 
-// Matching can protect the selected cut/family without admitting a generic
-// apparel picker or borrowing audience from a canonical product.
 const SLEEPWEAR_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "sleepwear-size-cut-selected-source",
   version: "2026-10-22.1",
@@ -275,7 +275,7 @@ const DEVICE_FIT_SELECTED_SOURCE_MATCHING_POLICY = {
 
 const DIMENSIONAL_HOME_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "dimensional-home-selected-source",
-  version: "2026-11-07.1",
+  version: "2026-11-19.1",
   categorySlugs: ["bedding", "blankets", "pillows", "rugs", "towels"],
   fields: [
     { field: "tasselColor", role: "conditional", fallback: "none" },
@@ -320,7 +320,6 @@ const ORNAMENT_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "ornament-selected-source",
   version: "2026-11-07.2",
   categorySlugs: ["ornaments"],
-  // Finish is not compared (see ORNAMENT_VARIANT_PICKER_DIMENSIONS).
   fields: [
     { field: "hardwareFinish", role: "conditional", fallback: "none" },
     { field: "shape", role: "required", fallback: "none" },
@@ -390,6 +389,7 @@ export const SELECTED_SOURCE_VARIANT_MATCHING_POLICIES = [
   DRINKWARE_CAPACITY_SELECTED_SOURCE_MATCHING_POLICY,
   T_SHIRT_SIZE_COLOR_SELECTED_SOURCE_MATCHING_POLICY,
   BRANDED_APPAREL_SIZE_COLOR_SELECTED_SOURCE_MATCHING_POLICY,
+  TANK_TOP_SELECTED_SOURCE_MATCHING_POLICY,
   HEADWEAR_SELECTED_SOURCE_MATCHING_POLICY,
   APPAREL_SIZE_SELECTED_SOURCE_MATCHING_POLICY,
   SLEEPWEAR_SELECTED_SOURCE_MATCHING_POLICY,

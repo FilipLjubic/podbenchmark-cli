@@ -8,21 +8,6 @@ import { formatCompactNumber, formatTokenLabel } from "./token-label";
 import { readWallArtLayoutToken } from "./wall-art-layout";
 import { captureGroup } from "../kernel/required";
 
-/**
- * Every kind of normalized size token, defined once: how a token of the kind
- * reads, what sellers see, and where it sorts in a size picker.
- *
- * A normalized size (`home-stationery:len:318`, `apparel:adult:2xl`) is read by
- * picker labels, priced-row labels and picker order. Each used to parse tokens
- * with its own regexes, so a new token shape had to be remembered in each; a
- * shape one of them missed lost its label or order silently. A new shape is a
- * new entry here, and the type requires its label and order.
- *
- * Comparison semantics (equivalence, nearest-size fallback) stay in
- * `size-equivalence-policy.ts` and `selected-source-measurement-policy.ts`:
- * an unknown kind matches exactly only, which is the safe default.
- */
-
 /** What a label may draw on besides the token. */
 type SizeLabelContext = {
   /** The supplier's own size label (raw), or the picker label when ordering. */
@@ -39,13 +24,9 @@ type SizeLabelContext = {
 type SizeOrder = readonly number[];
 
 type SizeTokenKind<Parts> = {
-  /** The token's first segment, which routes it to this kind. */
   readonly prefix: string;
-  /** The token's parts, or null when the token is not this kind. */
   readonly read: (token: string) => Parts | null;
-  /** What sellers see; null only when the kind needs context it didn't get. */
   readonly label: (parts: Parts, context: SizeLabelContext) => string | null;
-  /** Picker position; null orders the value by its label after ordered ones. */
   readonly order: (parts: Parts, context: SizeLabelContext) => SizeOrder | null;
 };
 
@@ -60,7 +41,6 @@ type DefinedSizeTokenKind<Name extends string> = {
   readonly read: SizeTokenReader;
 };
 
-/** Checks a kind against its own parts, then keeps only what the registry needs. */
 function defineKind<const Name extends string, Parts>(
   name: Name,
   kind: SizeTokenKind<Parts>
@@ -80,8 +60,6 @@ function defineKind<const Name extends string, Parts>(
   };
 }
 
-// ---- Measurements -------------------------------------------------------
-
 type Dimension = { widthTenthsMm: number; heightTenthsMm: number };
 
 function readDimension(prefix: string, token: string): Dimension | null {
@@ -91,20 +69,13 @@ function readDimension(prefix: string, token: string): Dimension | null {
 }
 
 function dimensionOrder({ widthTenthsMm, heightTenthsMm }: Dimension): SizeOrder {
-  return [
-    1,
-    Math.min(widthTenthsMm, heightTenthsMm),
-    Math.max(widthTenthsMm, heightTenthsMm),
-    widthTenthsMm,
-    heightTenthsMm,
-  ];
+  return [1, widthTenthsMm, heightTenthsMm, widthTenthsMm, heightTenthsMm];
 }
 
 function formatDimensionInches({ widthTenthsMm, heightTenthsMm }: Dimension): string {
   return `${formatInchValue(widthTenthsMm / 254)}" x ${formatInchValue(heightTenthsMm / 254)}"`;
 }
 
-/** The inches a size label shows for a length: whole inches within 0.03, else tenths. */
 function labelInches(value: number): number {
   const nearestWhole = Math.round(value);
   return Math.abs(value - nearestWhole) < 0.03
@@ -142,6 +113,16 @@ const wallArtDimension = defineKind("wallArtDimension", {
   order: dimensionOrder,
 });
 
+const wallArtDiameter = defineKind("wallArtDiameter", {
+  prefix: "wall-art",
+  read: token => {
+    const match = /^wall-art:diam:([1-9]\d*)$/.exec(token);
+    return match ? { diameterTenthsMm: Number(match[1]) } : null;
+  },
+  label: ({ diameterTenthsMm }) => `Ø ${formatInchValue(diameterTenthsMm / 254)}"`,
+  order: ({ diameterTenthsMm }) => [1, diameterTenthsMm, diameterTenthsMm, diameterTenthsMm, diameterTenthsMm],
+});
+
 const wallArtLayout = defineKind("wallArtLayout", {
   prefix: "wall-art",
   read: readWallArtLayoutToken,
@@ -166,6 +147,33 @@ const homeStationeryDimension = defineKind("homeStationeryDimension", {
   order: dimensionOrder,
 });
 
+type Box = { tenthsMm: readonly number[] };
+
+const homeStationeryBox = defineKind("homeStationeryBox", {
+  prefix: "home-stationery",
+  read: (token): Box | null => {
+    const match = /^home-stationery:box:(\d+)x(\d+)x(\d+)$/.exec(token);
+    if (!match) return null;
+    const tenthsMm = match.slice(1).map(Number);
+    const descending = tenthsMm.every((value, index) => value > 0 && value <= (tenthsMm[index - 1] ?? value));
+    return descending ? { tenthsMm } : null;
+  },
+  label: ({ tenthsMm }) => tenthsMm.map(value => `${formatInchValue(value / 254)}"`).join(" x "),
+  order: ({ tenthsMm }) => [1, ...[...tenthsMm].reverse()],
+});
+
+const homeStationeryStrapBox = defineKind("homeStationeryStrapBox", {
+  prefix: "home-stationery",
+  read: token => {
+    const match = /^home-stationery:strap:(\d+)-(\d+):box:(\d+)x(\d+)x(\d+)$/.exec(token);
+    if (!match) return null;
+    const [strapMin, strapMax, ...box] = match.slice(1).map(Number);
+    return strapMin !== undefined && strapMax !== undefined && strapMin < strapMax ? { strapMin, strapMax, box } : null;
+  },
+  label: ({ strapMin, strapMax }) => `Strap ${formatInchValue(strapMin / 254)}–${formatInchValue(strapMax / 254)}"`,
+  order: ({ strapMin, strapMax, box }) => [1, strapMin, strapMax, ...box],
+});
+
 const homeStationeryLength = defineKind("homeStationeryLength", {
   prefix: "home-stationery",
   read: token => {
@@ -173,7 +181,6 @@ const homeStationeryLength = defineKind("homeStationeryLength", {
     return match ? { lengthTenthsMm: Number(match[1]) } : null;
   },
   label: ({ lengthTenthsMm }) => {
-    // Two decimals: pin and badge diameters are quarter inches (1.25").
     const inches = lengthTenthsMm / 254;
     const nearestWhole = Math.round(inches);
     return Math.abs(inches - nearestWhole) < 0.03
@@ -196,8 +203,6 @@ const homeStationeryPaper = defineKind("homeStationeryPaper", {
   },
   order: ({ paper }) => ordinalOrder(`home-stationery:paper:${paper}`),
 });
-
-// ---- Capacity -----------------------------------------------------------
 
 type Capacity = { amount: number; unit: string };
 
@@ -232,8 +237,6 @@ const capacity = defineKind("capacity", {
   order: capacityOrder,
 });
 
-// ---- Named scales -------------------------------------------------------
-
 function ordinalOrder(token: string): SizeOrder | null {
   const key = resolveOrdinalSizeSortKey(token);
   return key
@@ -251,11 +254,6 @@ const lookupApparelSizeFamilyLabel = createClosedStringLookup<string>(
   APPAREL_SIZE_FAMILY_LABELS
 );
 
-/**
- * "adult:2xl" reads "Adult 2XL", "youth:ys" reads "Youth S" and
- * "baby:12-18m" reads "Baby 12–18M". Families that only name a size
- * namespace, such as headwear ranges, add no words.
- */
 function formatApparelSizeLabel(parts: readonly string[]): string | null {
   const [family, ...sizes] = parts;
   if (!family) return null;
@@ -271,7 +269,6 @@ function formatApparelSizeLabel(parts: readonly string[]): string | null {
 }
 
 function formatApparelSizeToken(token: string): string {
-  // Letter sizes (2xl, xlt), toddler 2t, baby 18m, youth 10y and girls' 6x.
   if (/^(?:\d*x{0,3}[sml]t?|\d+[tmyx])$/.test(token)) {
     return token.toUpperCase();
   }
@@ -289,7 +286,6 @@ function formatApparelSizeToken(token: string): string {
   return formatTokenLabel(token);
 }
 
-/** Nominal waist, with an inseam when the supplier sells both: `apparel:waist:32:inseam:30`. */
 const apparelWaist = defineKind("apparelWaist", {
   prefix: "apparel",
   read: token => {
@@ -325,7 +321,6 @@ const lookupFootwearAudienceLabel = createClosedStringLookup<string>(
   FOOTWEAR_AUDIENCE_LABELS
 );
 
-/** "footwear:us-womens:6" reads "US women's 6", "footwear:eu-mens:38" reads "EU men's 38". */
 const footwear = defineKind("footwear", {
   prefix: "footwear",
   read: token => {
@@ -369,9 +364,6 @@ const petCapacity = defineKind("petCapacity", {
   order: capacityOrder,
 });
 
-// ---- Counts and device classes -------------------------------------------
-
-/** A jigsaw's piece count: `puzzle:pieces:252`. */
 const puzzlePieces = defineKind("puzzlePieces", {
   prefix: "puzzle",
   read: token => {
@@ -382,7 +374,6 @@ const puzzlePieces = defineKind("puzzlePieces", {
   order: ({ count }) => [3, count],
 });
 
-/** Fit tokens that name a size class rather than a device model: `13" laptop`, `38–41 mm case`. */
 const deviceSizeClass = defineKind("deviceSizeClass", {
   prefix: "device-fit",
   read: token => {
@@ -407,11 +398,6 @@ const deviceSizeClass = defineKind("deviceSizeClass", {
   order: ({ lower, upper }) => [4, lower, upper],
 });
 
-/**
- * A device model (`device-fit:iphone-16-pro` is Apple iPhone 16 Pro), named
- * from the token the way the profile builder records its fit evidence. A
- * model the token can't name keeps the evidence's own wording.
- */
 const deviceModel = defineKind("deviceModel", {
   prefix: "device-fit",
   read: token => {
@@ -430,8 +416,6 @@ const deviceModel = defineKind("deviceModel", {
   order: () => null,
 });
 
-// ---- Supplier-scoped selectors --------------------------------------------
-
 export function slugifyOpaqueToken(value: string): string {
   return value
     .toLowerCase()
@@ -443,13 +427,6 @@ const LITERAL_SUPPLIER_ALPHA_SIZE_LABELS = new Set([
   "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL", "6XL", "7XL",
 ]);
 
-/**
- * Reviewed labels for terse supplier selectors, keyed by the owning product.
- * Evidence: Red Kap CS20 sells regular-length sizes SR-6XLR ("R" = regular
- * length; its long sizes are a separate product); Printify's MM4001 women's
- * trousers are sized 0-20 (US women's); the signet rings state "Available
- * Sizes: US 6 - 8". Choice identity is unchanged: only the wording is.
- */
 type ReviewedSupplierSizeName = { label: string; scaleToken?: string };
 const REVIEWED_SUPPLIER_SIZE_NAMES = {
   "printify:4073": selector => {
@@ -479,11 +456,6 @@ function readReviewedSupplierSizeName(
   return lookupReviewedSupplierSizeNamer(owner)?.(selector) ?? null;
 }
 
-/**
- * One supplier product's reviewed selector (`supplier-size:printify:957:front-mat`):
- * its identity, with no shared fit. The supplier's own wording names it, unless
- * a reviewed token renamed a terse label (Prodigi's "l" is `large`).
- */
 const supplierSize = defineKind("supplierSize", {
   prefix: "supplier-size",
   read: token => {
@@ -501,29 +473,33 @@ const supplierSize = defineKind("supplierSize", {
   order: ({ owner, selector }, { displayLabel }) => {
     const scaleToken = readReviewedSupplierSizeName(owner, selector)?.scaleToken;
     if (scaleToken) return ordinalOrder(scaleToken);
-    // Literal selectors hash the label; only the label can say it is a letter size.
     if (selector.startsWith("literal-")) {
       const label = displayLabel?.split(" — ")[0]?.trim().toUpperCase() ?? "";
       return LITERAL_SUPPLIER_ALPHA_SIZE_LABELS.has(label) ? ordinalOrder(label) : null;
     }
-    // Letter sizes and ranges only: numeric selectors (trouser 0–20) already
-    // sort by their labels, and no other scale is established for them.
     return resolveOrdinalSizeSortKey(selector)?.scale === "apparel:adult"
       ? ordinalOrder(selector)
       : null;
   },
 });
 
-// ---- Registry ------------------------------------------------------------
+const modelOneSize = defineKind("modelOneSize", {
+  prefix: "model-size",
+  read: token => {
+    const match = /^model-size:([a-z0-9-]+):one-size$/.exec(token);
+    return match ? { canonicalId: captureGroup(match, 1) } : null;
+  },
+  label: () => "One size",
+  order: () => ordinalOrder("apparel:one-size"),
+});
 
-/**
- * Tried in order within a prefix: the specific kinds before the catch-all for
- * that prefix (apparel waist before apparel, device size classes before models).
- */
 const SIZE_TOKEN_KINDS = [
   wallArtDimension,
+  wallArtDiameter,
   wallArtLayout,
   homeStationeryDimension,
+  homeStationeryBox,
+  homeStationeryStrapBox,
   homeStationeryLength,
   homeStationeryPaper,
   capacity,
@@ -536,6 +512,7 @@ const SIZE_TOKEN_KINDS = [
   deviceSizeClass,
   deviceModel,
   supplierSize,
+  modelOneSize,
 ] as const;
 
 type SizeTokenKindName = (typeof SIZE_TOKEN_KINDS)[number]["name"];
@@ -588,11 +565,37 @@ export function sizeTokenOrder(
   return readSizeToken(token)?.order(context) ?? null;
 }
 
-// ---- Builders --------------------------------------------------------------
-
 /** One measured length (a pin's diameter) in tenths of a millimetre. */
 export function lengthSizeToken(lengthTenthsMm: number): string {
   return `home-stationery:len:${lengthTenthsMm}`;
+}
+
+/** A measured width and height (a tote, an apron), keyed like its label. */
+export function dimensionSizeToken(widthMm: number, heightMm: number): string | null {
+  if (!(widthMm > 0 && heightMm > 0)) return null;
+  return `home-stationery:dim:${sizeKeyTenthsMm(widthMm)}x${sizeKeyTenthsMm(heightMm)}`;
+}
+
+/**
+ * A bag's three measured lengths, keyed like a width or height and sorted:
+ * suppliers name one bag's axes differently (a backpack's depth is its
+ * "width" at one, its "length" at another), so only the set of lengths is
+ * comparable.
+ */
+export function boxSizeToken(millimetres: readonly number[]): string | null {
+  if (millimetres.length !== 3 || !millimetres.every(value => Number.isFinite(value) && value > 0)) return null;
+  const keys = millimetres.map(sizeKeyTenthsMm).sort((a, b) => b - a);
+  return `home-stationery:box:${keys.join("x")}`;
+}
+
+/**
+ * A bag sold by strap size (a fanny pack's S/M and M/L): the strap's measured
+ * range and the body's lengths. Equal straps on equal bodies are one size.
+ */
+export function strapBoxSizeToken(strapMinMm: number, strapMaxMm: number, bodyMm: readonly number[]): string | null {
+  const box = boxSizeToken(bodyMm);
+  if (!box || !(strapMinMm > 0 && strapMaxMm > strapMinMm)) return null;
+  return `home-stationery:strap:${sizeKeyTenthsMm(strapMinMm)}-${sizeKeyTenthsMm(strapMaxMm)}:box:${box.slice("home-stationery:box:".length)}`;
 }
 
 export function puzzlePiecesSizeToken(count: number): string {
@@ -604,3 +607,8 @@ export function supplierSizeToken(productId: string, selector: string): string {
   return `supplier-size:${productId.trim().toLowerCase()}:${selector}`;
 }
 
+
+/** The one size of a branded model, keyed by its canonical product. */
+export function modelOneSizeToken(canonicalProductId: string): string {
+  return `model-size:${canonicalProductId.trim().toLowerCase()}:one-size`;
+}

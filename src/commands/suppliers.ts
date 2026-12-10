@@ -81,7 +81,6 @@ export const suppliersCommand = Command.make(
     )
 ).pipe(Command.withDescription("List the suppliers POD Benchmark compares."));
 
-/** `1` is $1 (in the chosen currency); `5%` is five percent. */
 function parseWithin(text: string) {
   const match = /^\s*(\d+(?:\.\d+)?)\s*(%?)\s*$/.exec(text);
   if (!match) {

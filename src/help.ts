@@ -44,7 +44,6 @@ export function makeFormatter(
   return {
     ...base,
     formatHelpDoc: doc =>
-      // A help page that follows a parse error is replaced by formatErrors.
       helpWanted ? agentBlock(terminal) + base.formatHelpDoc(doc) : "",
     formatErrors: errors => {
       const first = errors[0];

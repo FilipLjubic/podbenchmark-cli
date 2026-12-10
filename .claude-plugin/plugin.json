@@ -1,7 +1,7 @@
 {
   "name": "podbenchmark",
-  "version": "0.1.2",
-  "description": "Compare print-on-demand (POD) suppliers including Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo and merchOne. Find which supplier costs less for T-shirts, hoodies and mugs by comparing product prices, shipping costs, total delivered cost and delivery estimates for your customers' country.",
+  "version": "0.1.3",
+  "description": "Compare print-on-demand (POD) suppliers including Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo, Lumaprints, Merchize, Podbase, PODpartner, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen and merchOne. Find which supplier costs less for T-shirts, hoodies and mugs by comparing product prices, shipping costs, total delivered cost and delivery estimates for your customers' country.",
   "author": {
     "name": "Filip Ljubic"
   },
@@ -19,7 +19,18 @@
     "CustomCat",
     "Fourthwall",
     "Inkthreadable",
+    "Apliiq",
     "Artelo",
+    "Lumaprints",
+    "Merchize",
+    "Podbase",
+    "PODpartner",
+    "Print Melon",
+    "PrintKK",
+    "PrintShrimp",
+    "Printseekers",
+    "Subliminator",
+    "Two Fifteen",
     "merchOne reference prices",
     "shipping costs",
     "delivered cost",

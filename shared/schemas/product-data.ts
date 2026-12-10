@@ -1,21 +1,6 @@
 import { z } from "zod";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 
-/**
- * A supplier product's data in three lanes:
- *
- * - raw: verbatim API responses (audit log), stored locally in
- *   ProductRawEvidence and never published
- * - specs: all processed/extracted data (discriminated union), Product.specs
- * - specSources: provenance tracking, Product.specSources
- *
- * Types are inferred from Zod schemas - single source of truth.
- */
-
-// =============================================================================
-// SPEC SOURCES (Provenance)
-// =============================================================================
-
 export const specSourceTypeSchema = z.enum([
   "api",
   "text",
@@ -34,16 +19,12 @@ export const specSourceSchema = z.object({
 
 export const specSourcesSchema = z.record(z.string(), specSourceSchema);
 
-// =============================================================================
-// COMPONENT-SCOPED FACTS
-// =============================================================================
-
 /**
  * Controlled roles for facts that would be ambiguous when flattened onto a
  * composite product. Keep this vocabulary intentionally small and independent
  * of supplier terminology.
  */
-export const componentRoleSchema = z.enum([
+export const COMPONENT_ROLES = [
   "finished-product",
   "printable-surface",
   "substrate-core",
@@ -52,8 +33,23 @@ export const componentRoleSchema = z.enum([
   "stand-base",
   "mount-hardware",
   "insert-liner",
+  "shoe-upper",
+  "outsole",
+  "case-back",
+  "case-sides",
+  "case-shell",
+  "case-cover",
+  "backing",
+  "front-panel",
+  "wick",
+  "vessel",
+  "ornament-frame",
+  "ornament-sled",
+  "mask-exterior",
   "unknown",
-]);
+] as const;
+
+export const componentRoleSchema = z.enum(COMPONENT_ROLES);
 
 const componentFactFieldSchema = z.enum([
   "material",
@@ -85,10 +81,6 @@ export const componentSpecFactSchema = z.object({
   source: specSourceSchema,
 });
 
-// =============================================================================
-// RAW DATA (Verbatim API Responses)
-// =============================================================================
-
 const cacheReferenceSchema = z.object({
   key: z.string(),
   url: z.string(),
@@ -102,15 +94,8 @@ export const rawDataSchema = z.object({
   sourceCategories: z.array(z.string()).optional(),
 });
 
-// =============================================================================
-// SPECS (Processed Data - Discriminated Union)
-// =============================================================================
-
 const baseSpecFields = {
-  /** @deprecated Variant-level field — will migrate to ProductVariant.data.variantSpecs */
   printTechnology: z.string().optional(),
-  // Phase 1 boundary: raw subtype remains freeform string input.
-  // Canonical-sensitive consumers must parse/assert through shared helpers first.
   subtype: z.string().optional(),
   ecoFriendly: z.string().nullable().optional(),
   careInstructions: z.string().optional(),
@@ -201,6 +186,10 @@ export const apparelSpecsSchema = z.object({
       "polyester-blend",
       "100-nylon",
       "cotton-modal",
+      "cotton-elastane",
+      "cotton-viscose",
+      "cotton-nylon",
+      "nylon-elastane",
       "bamboo-blend",
     ])
     .optional(),
@@ -265,7 +254,8 @@ export const wallArtSpecsSchema = z.object({
     ])
     .optional(),
   finish: z.enum(["matte", "glossy", "satin", "semi-glossy", "metallic"]).optional(),
-  frameIncluded: z.boolean().optional(),
+  decorativeFrameIncluded: z.boolean().optional(),
+  stretcherFrameIncluded: z.boolean().optional(),
   hangingHardware: z.boolean().optional(),
   frameMaterial: z.string().optional(),
   printMethod: z
@@ -333,7 +323,7 @@ export const homeDecorSpecsSchema = z.object({
   closure: z
     .enum(["zipper", "envelope", "button", "snap", "sewn-seam", "none"])
     .optional(),
-  frameIncluded: z.boolean().optional(),
+  decorativeFrameIncluded: z.boolean().optional(),
   hangingHardware: z.boolean().optional(),
   frameMaterial: z.string().optional(),
   printMethod: z
@@ -493,19 +483,11 @@ export const productSpecsSchema = z.discriminatedUnion("type", [
   unknownSpecsSchema,
 ]);
 
-// =============================================================================
-// PRODUCT DATA (Complete Structure)
-// =============================================================================
-
 export const productDataSchema = z.object({
   raw: rawDataSchema,
   specs: productSpecsSchema,
   specSources: specSourcesSchema,
 });
-
-// =============================================================================
-// INFERRED TYPES (from Zod schemas)
-// =============================================================================
 
 export type SpecSourceType = z.infer<typeof specSourceTypeSchema>;
 export type SpecSource = z.infer<typeof specSourceSchema>;
@@ -570,7 +552,8 @@ export type SpecDraft = {
   dishwasherSafe?: boolean;
   microwaveSafe?: boolean;
   finish?: string;
-  frameIncluded?: boolean;
+  decorativeFrameIncluded?: boolean;
+  stretcherFrameIncluded?: boolean;
   hangingHardware?: boolean;
   frameMaterial?: string;
   edgeTreatment?: string;
@@ -626,17 +609,9 @@ export type SpecDraft = {
     | undefined;
 };
 
-// =============================================================================
-// VALIDATION HELPERS
-// =============================================================================
-
 export const parseProductDataSafely = (data: unknown) => {
   return productDataSchema.safeParse(data);
 };
-
-// =============================================================================
-// CONSTRUCTION NORMALIZATION (preserve distinct sleeve and shoulder patterns)
-// =============================================================================
 
 export const CONSTRUCTION_GROUP_MAP = {
   "side-seamed": "side-seamed",
@@ -665,10 +640,6 @@ export const CONSTRUCTION_GROUP_MAP = {
 
 const lookupConstructionGroup =
   createClosedStringLookup<string>(CONSTRUCTION_GROUP_MAP);
-
-// =============================================================================
-// SPEC FINALIZATION (SpecDraft → ProductSpecs)
-// =============================================================================
 
 const specSchemaByType = {
   apparel: apparelSpecsSchema,
@@ -721,10 +692,6 @@ export const safeFinalizeSpecs = (
   }
   return { success: false, error: result.error };
 };
-
-// =============================================================================
-// SPEC TYPE HELPERS
-// =============================================================================
 
 export const categoryToSpecType = {
   "t-shirts": "apparel",

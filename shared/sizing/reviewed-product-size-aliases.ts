@@ -36,9 +36,6 @@ type ReviewedProductSizeAliasRule = {
 };
 
 export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
-	// The exact 5620/5983 UK and US manufacturer guides use the same nominal
-	// columns as these supplier selectors. This is a label identity only:
-	// elastic garment measurements are not body-waist inches or alpha sizes.
 	"inkthreadable:50260185": {
 		sizeClass: "apparel",
 		supplierId: "inkthreadable",
@@ -61,8 +58,6 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		categorySlug: "shorts",
 		requiresSupplierMatch: true,
 	},
-	// All five chest, body and sleeve columns in the supplier guide match
-	// JH030J's manufacturer chart, including the paired alpha/age labels.
 	"inkthreadable:15078803": {
 		sizeClass: "apparel",
 		supplierId: "inkthreadable",
@@ -74,9 +69,6 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		categorySlug: "sweatshirts",
 		requiresSupplierMatch: true,
 	},
-	// Printify's exact 1318 blueprint is model 2000T and is titled Tall. Its
-	// current option labels are XL/2XL/3XL, while the reviewed comparison class
-	// is the adult-tall namespace. Only those observed labels are translated.
 	"printify:1318": {
 		sizeClass: "apparel",
 		supplierId: "printify",
@@ -86,8 +78,6 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		supportedLabels: ["XL", "2XL", "3XL"],
 		aliases: { xl: "XLT", "2xl": "2XLT", "3xl": "3XLT" },
 	},
-	// The exact CSJ504 manufacturer guide has the same measurements under
-	// 2/3XL and 4/5XL as Printify's abbreviated 2/3X and 4/5X columns.
 	"printify:4196": {
 		sizeClass: "apparel",
 		supplierId: "printify",
@@ -98,9 +88,6 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		aliases: { "2/3x": "2XL/3XL", "4/5x": "4XL/5XL" },
 		categorySlug: "jackets",
 	},
-	// Printful sells one clear case listing across several iPhone generations,
-	// so its bare "iPhone SE" label was reviewed as the 2020 SE (2nd generation)
-	// for this listing only. Other listings and generations keep their own fit.
 	"printful:181": {
 		sizeClass: "device-fit",
 		supplierId: "printful",

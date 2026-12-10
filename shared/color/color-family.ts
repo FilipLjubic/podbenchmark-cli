@@ -9,18 +9,6 @@ import { srgbHexToOklab } from "./oklab";
  */
 export const PICKER_COLOR_CLASSIFIER_VERSION = "2026-11-07.1";
 
-/**
- * The classifier before swatch-less colors kept a family from their name.
- * Its stored evidence stays readable (see the readable projection versions).
- */
-export const PREVIOUS_PICKER_COLOR_CLASSIFIER_VERSION = "2026-10-27.1";
-
-/**
- * How a color option looks beyond its hue. A seller who asks for "red"
- * expects a plain red; heathers, washes and patterns look different and are
- * often a different fabric, so they stand in for a solid only when their
- * swatch is near-identical.
- */
 const PICKER_COLOR_TEXTURES = [
   "solid",
   "heather",
@@ -50,16 +38,11 @@ const HEATHER =
   /\b(antique|heathers?|heathered|melange|mélange|tri ?blend|triblend|cvc|slub|marbled?|speckled?|flecked?|marled?|mock twist)\b/;
 const WASHED =
   /\b(vintage|garment ?dyed|pigment(?: dyed)?|acid ?wash(?:ed)?|mineral ?wash(?:ed)?|stone ?wash(?:ed)?|washed|enzyme|vintage wash|snow ?wash(?:ed)?|faded)\b/;
-/** Words that describe the yarn or dye rather than the color. */
 const TEXTURE_WORDS = new RegExp(
   `${HEATHER.source}|${WASHED.source}|\\b(solid|blend|dyed)\\b`,
   "g"
 );
 
-/**
- * The color word a name ends on usually names its family ("Kelly Green",
- * "Cherry Red"); these words decide before the hue does.
- */
 const COLOR_WORD_FAMILIES = {
   white: "white",
   snow: "white",
@@ -297,13 +280,8 @@ const lookupColorWordFamily = createClosedStringLookup<ColorFamily | null>(
   COLOR_WORD_FAMILIES
 );
 
-/** These words win over a trailing generic one: "Navy Blue", "Black Heather". */
 const DOMINANT_COLOR_WORDS = ["navy", "midnight", "black"] as const;
 
-/**
- * Pale words that also follow a stronger color: "Banana Cream" is a yellow,
- * "Grey Stone" a gray. They decide only when nothing else does.
- */
 const WEAK_COLOR_WORDS = new Set([
   "smoke",
   "storm",
@@ -318,16 +296,10 @@ const WEAK_COLOR_WORDS = new Set([
   "bone",
 ]);
 
-/**
- * Reviewed decisions for names the word and hue rules get wrong, keyed by
- * the normalized name.
- */
 const REVIEWED_COLOR_CLASSES = {
   "ink blue": { family: "navy" },
   "india ink grey": { family: "gray" },
   "dark blue": { family: "navy" },
-  // Names without a color word whose suppliers' swatches fall in different
-  // families, so each supplier would sort the same name apart.
   "athletic heather": { family: "gray" },
   ballerina: { family: "pink" },
   burro: { family: "neutral" },
@@ -380,8 +352,6 @@ function detectTextureAndFamily(
   name: string,
   hexes: readonly string[]
 ): PickerColorClass {
-  // "Navy/White" belongs with the navies but never stands in for a plain
-  // navy; "Black/Black" is just black.
   const sides = name.split(/\s*(?:\/|&|\+|\band\b)\s*/).filter(Boolean);
   const sideFamilies = sides.map(side => wordFamily(stripTexture(side)));
   const twoTone = new Set(sides).size > 1;
@@ -407,7 +377,6 @@ function stripTexture(name: string): string {
   return name.replace(TEXTURE_WORDS, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Undefined when no word names a color; null when a word names a non-color. */
 function wordFamily(name: string): ColorFamily | null | undefined {
   const words = name.split(/[\s/&+]+/).filter(Boolean);
   const dominant = DOMINANT_COLOR_WORDS.find(word => words.includes(word));
@@ -423,10 +392,6 @@ function wordFamily(name: string): ColorFamily | null | undefined {
   return weak.at(-1);
 }
 
-/**
- * Family of a swatch from its OKLCH lightness, chroma and hue. The supplier
- * shades of one option differ, so the median shade decides.
- */
 function familyFromHexes(hexes: readonly string[]): ColorFamily | null {
   const colors = hexes.flatMap(hex => {
     const lab = srgbHexToOklab(hex);
@@ -447,16 +412,10 @@ function familyFromHexes(hexes: readonly string[]): ColorFamily | null {
   });
 }
 
-/**
- * Hue bands in OKLCH degrees, each with the family a light and a dark shade
- * of it reads as: light reds read pink, dark blues read navy.
- */
 const HUE_BANDS: readonly {
   below: number;
   family: ColorFamily;
-  /** Lighter than `lightAbove` reads as this family instead. */
   light?: { above: number; family: ColorFamily };
-  /** Darker than `darkBelow` reads as this family instead. */
   dark?: { below: number; family: ColorFamily };
 }[] = [
   { below: 20, family: "red", light: { above: 0.75, family: "pink" } },

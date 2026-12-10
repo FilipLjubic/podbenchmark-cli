@@ -13,7 +13,6 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const OFF_VALUES = new Set(["", "0", "false", "no", "off"]);
 
-/** A variable counts as set only when it holds a real value. */
 const present = (env: Env, key: string) => {
   const value = env[key]?.trim();
   return value !== undefined && !OFF_VALUES.has(value.toLowerCase())
@@ -68,8 +67,6 @@ const DETECTORS: readonly ((env: Env) => DetectedAgent | null)[] = [
         }
       : null,
   env => (present(env, "OZ_RUN_ID") ? { id: "warp", name: "Warp" } : null),
-  // `AI_AGENT=<name>` is the cross-tool convention; keep it last so the
-  // harness-specific variables above name the agent more precisely.
   env => {
     const value = present(env, "AI_AGENT");
     if (value === undefined) return null;

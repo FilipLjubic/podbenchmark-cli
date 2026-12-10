@@ -25,6 +25,8 @@ import { answerSchemaRequest } from "./schema";
 import { readTerminal } from "./terminal";
 import { bodyForExit, EXIT, machineOutput } from "./failure";
 
+const commandConsole: Console.Console = globalThis.console;
+
 const cli = root.pipe(
   Command.withSubcommands([
     searchCommand,
@@ -38,8 +40,17 @@ const cli = root.pipe(
     guideCommand,
     configCommand,
     skillsCommand,
-  ])
+  ]),
+  Command.provideSync(Console.Console, commandConsole)
 );
+
+const parseErrorConsole = Layer.succeed(Console.Console, {
+  ...commandConsole,
+  log: (...args: readonly unknown[]) => {
+    if (args.length === 1 && args[0] === "") return;
+    commandConsole.log(...args);
+  },
+});
 
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "search",
@@ -60,7 +71,6 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 const GROUP_COMMANDS = new Set(["config", "skills"]);
 
-/** Bare `podbenchmark`, `config` and `skills` show their help. */
 function withDefaultHelp(args: readonly string[]) {
   const words = args.filter(token => !token.startsWith("-"));
   const first = words[0];
@@ -82,26 +92,15 @@ if (schema.kind === "print") {
   );
   process.exitCode = 1;
 } else {
-  // The help page that follows a parse error is dropped by the formatter; the
-  // blank line it would leave behind is dropped here.
-  const quietBlank = Layer.succeed(Console.Console, {
-    ...globalThis.console,
-    log: (...args: readonly string[]) => {
-      if (args.length === 1 && args[0] === "") return;
-      globalThis.console.log(...args);
-    },
-  });
   const layer = Layer.mergeAll(
     NodeServices.layer,
     CliOutput.layer(makeFormatter(terminal, argv, KNOWN_COMMANDS)),
-    // Only --help and --version: no wizard, log-level or completions to clutter help.
     CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }),
-    quietBlank
+    parseErrorConsole
   );
   Command.runWith(cli, { version: VERSION })(argv).pipe(
     Effect.catch(error =>
       Effect.sync(() => {
-        // Parse errors were already described by the formatter.
         if (!CliError.isCliError(error)) {
           const message = `Something went wrong. ${String(error)}`;
           if (machineOutput(argv, terminal))

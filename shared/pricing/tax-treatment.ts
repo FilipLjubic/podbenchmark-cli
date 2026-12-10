@@ -1,6 +1,11 @@
 import {
   EU_MEMBER_COUNTRIES,
+  LOW_VALUE_DUTY_RELIEF,
+  compareWithLowValueLimit,
+  type DutyGoodsValue,
   PRINTIFY_EU_IMPORT_DUTY,
+  PRINTKK_EU_IMPORT_DUTY,
+  SUBLIMINATOR_EU_IMPORT_DUTY,
   normalizeOriginCountry,
   readSupplierDutyEstimateProjection,
   type SupplierDutyEstimateProjection,
@@ -20,7 +25,7 @@ import type { IngestionSupplierId } from "../kernel/suppliers";
  * option is only assumed where its documentation says it is the default.
  */
 
-type TaxEvidenceKind = "supplier-doc" | "supplier-api-doc" | "quote-data";
+type TaxEvidenceKind = "supplier-doc" | "supplier-api-doc" | "quote-data" | "government-doc" | "carrier-doc";
 
 export type TaxEvidence = {
   readonly id: string;
@@ -95,6 +100,12 @@ type OfferTaxTreatmentInput = {
    */
   readonly dutyPrice?: number | null;
   readonly dutyEstimate?: SupplierDutyEstimateProjection | null;
+  /**
+   * The offer's product price, for rules that turn on a destination's
+   * low-value limit. Without it, or without the FX to compare it, those
+   * rules stay unknown.
+   */
+  readonly goodsValue?: DutyGoodsValue | null;
 };
 
 export type TaxDisclosure = {
@@ -118,7 +129,7 @@ const EVIDENCE = {
   customcatTerms: {
     id: "customcat-terms", label: "CustomCat price and tax terms",
     url: "https://help.customcat.com/what-is-customcats-terms-of-service",
-    observedAt: "2026-10-20", kind: "supplier-doc",
+    observedAt: "2026-12-10", kind: "supplier-doc",
   },
   printifyUsTariffs: {
     id: "printify-us-tariffs", label: "Printify duty-paid providers",
@@ -177,28 +188,42 @@ const EVIDENCE = {
     id: "printful-ddp",
     label: "Printful delivered duty paid",
     url: "https://help.printful.com/hc/en-us/articles/50265097613329-What-is-the-Delivered-Duty-Paid-DDP-shipping-option",
-    observedAt: "2026-10-19",
+    observedAt: "2026-12-10",
     kind: "supplier-doc",
   },
   printfulDuties: {
     id: "printful-duties",
     label: "Printful customs duties and taxes",
     url: "https://help.printful.com/hc/en-us/articles/50264522088209-Who-pays-the-customs-duties-taxes",
-    observedAt: "2026-10-19",
+    observedAt: "2026-12-10",
     kind: "supplier-doc",
   },
   printfulAuGst: {
     id: "printful-au-gst",
     label: "Printful GST on Australian orders",
     url: "https://help.printful.com/hc/en-us/articles/50264786597265-Why-am-I-being-charged-tax-for-orders-going-to-Australia-and-New-Zealand",
-    observedAt: "2026-10-19",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printfulUkVat: {
+    id: "printful-uk-vat",
+    label: "Printful VAT on UK orders",
+    url: "https://help.printful.com/hc/en-us/articles/50264510542097-How-is-VAT-charged-on-my-UK-orders",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printfulCaSalesTax: {
+    id: "printful-ca-sales-tax",
+    label: "Printful sales tax on Canadian orders",
+    url: "https://help.printful.com/hc/en-us/articles/50264769445905-How-does-sales-tax-work-for-my-Canadian-orders",
+    observedAt: "2026-12-10",
     kind: "supplier-doc",
   },
   gelatoCustoms: {
     id: "gelato-customs",
     label: "Gelato customs fees",
     url: "https://support.gelato.com/en/articles/8996183-do-i-or-my-end-customer-have-to-pay-customs-fees-if-an-order-is-shipped-internationally",
-    observedAt: "2026-10-20",
+    observedAt: "2026-12-09",
     kind: "supplier-doc",
   },
   inkthreadableUsTariffs: {
@@ -243,9 +268,264 @@ const EVIDENCE = {
     observedAt: "2026-10-20",
     kind: "supplier-doc",
   },
-
+  subliminatorCustoms: {
+    id: "subliminator-customs",
+    label: "Subliminator customs duties and taxes",
+    url: "https://help.subliminator.com/en/articles/4875687-who-pays-the-customs-duties-taxes",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  subliminatorEuCustoms: {
+    id: "subliminator-eu-customs",
+    label: "Subliminator EU duties and fees",
+    url: "https://help.subliminator.com/en/articles/15634416-eu-duties-and-fees-in-2026-orders-shipped-to-the-eu",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printseekersTerms: {
+    id: "printseekers-terms",
+    label: "Printseekers customs, duties and taxes terms",
+    url: "https://www.printseekers.com/terms-of-service",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printseekersCustoms: {
+    id: "printseekers-customs",
+    label: "Printseekers customs fees",
+    url: "https://help.printseekers.com/hc/en-us/articles/16113572942236-Are-there-any-customs-fees-applied-to-the-end-customers",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printseekersVat: {
+    id: "printseekers-vat",
+    label: "Printseekers VAT on orders",
+    url: "https://help.printseekers.com/hc/en-us/articles/15695026223772-Will-I-be-charged-VAT-on-my-orders",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printshrimpGuide: {
+    id: "printshrimp-pricing-guide",
+    label: "PrintShrimp pricing guide",
+    url: "https://printshrimp.com/blogs/ai-agents/pricing",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  printshrimpPricing: {
+    id: "printshrimp-pricing-table",
+    label: "PrintShrimp pricing table",
+    url: "https://printshrimp.com/pages/pricing",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  shineonShipping: {
+    id: "shineon-shipping-guide",
+    label: "ShineOn shipping timescales and prices",
+    url: "https://teamshineon.zendesk.com/hc/en-us/articles/10281047558545-Shipping-Timescales-Prices-Info",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  podpartnerSignedInQuote: {
+    id: "podpartner-signed-in-quote",
+    label: "PODpartner checkout tax and duty",
+    url: "https://www.podpartner.com/help-center/why-am-i-being-charged-vat?detail=200",
+    observedAt: "2026-12-02",
+    kind: "quote-data",
+  },
+  printmelonCustoms: {
+    id: "printmelon-customs",
+    label: "Print Melon customs duties and taxes",
+    url: "https://printmelon.com/help-center/",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  twofifteenCustoms: {
+    id: "twofifteen-customs",
+    label: "Two Fifteen: what are customs fees?",
+    url: "https://help.twofifteen.co.uk/en/articles/5376544-what-are-customs-fees",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  twofifteenTerms: {
+    id: "twofifteen-terms",
+    label: "Two Fifteen terms of use: pricing",
+    url: "https://www.twofifteen.co.uk/terms",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  twofifteenRateCard: {
+    id: "twofifteen-rate-card",
+    label: "Two Fifteen shipping costs",
+    url: "https://www.twofifteen.co.uk/shipping-costs",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  royalMailUsaPddp: {
+    id: "royal-mail-usa-pddp",
+    label: "Royal Mail: changes to the export of goods to the USA",
+    url: "https://www.royalmail.com/usabusinessupdates",
+    observedAt: "2026-12-10",
+    kind: "carrier-doc",
+  },
+  lumaprintsTerms: {
+    id: "lumaprints-terms",
+    label: "Lumaprints terms and conditions",
+    url: "https://www.lumaprints.com/terms-and-conditions/",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  lumaprintsFaq: {
+    id: "lumaprints-faq",
+    label: "Lumaprints international shipping FAQ",
+    url: "https://www.lumaprints.com/faq/",
+    observedAt: "2026-12-09",
+    kind: "supplier-doc",
+  },
+  dreamshipInternational: {
+    id: "dreamship-international-shipping",
+    label: "Dreamship international shipping information",
+    url: "https://help.dreamship.com/international-shipping-information-1",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  dreamshipVat: {
+    id: "dreamship-vat",
+    label: "Dreamship VAT information",
+    url: "https://help.dreamship.com/vat-information-adding-vat-to-dreamship-orders",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  merchizeShippingCountries: {
+    id: "merchize-shipping-countries",
+    label: "Merchize shipping countries",
+    url: "https://merchize.com/helpdesk/shipping-countries/",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  merchizeEuDuty: {
+    id: "merchize-eu-duty",
+    label: "Merchize US-to-EU import duty",
+    url: "https://merchize.com/helpdesk/import-duty-for-orders-shipped-from-the-us-to-europe/",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  gearmentTax: {
+    id: "gearment-tax",
+    label: "Gearment sales taxes and import charges",
+    url: "https://help.gearment.com/en-us/article/sales-taxes-for-orders-shipped-to-california-uk-and-europe-1qyfppp/",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  yoycolGlobalShipping: {
+    id: "yoycol-global-shipping",
+    label: "Yoycol global shipping",
+    url: "https://www.yoycol.com/fulfillment/global-shipping",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  yoycolIoss: {
+    id: "yoycol-ioss",
+    label: "Yoycol IOSS and VAT",
+    url: "https://www.yoycol.com/helpcenter/10/186",
+    observedAt: "2026-12-02",
+    kind: "supplier-doc",
+  },
+  printfulEuVat: {
+    id: "printful-eu-vat",
+    label: "Printful VAT and EU customs duty",
+    url: "https://help.printful.com/hc/en-us/articles/50264510208273-How-is-VAT-applied-to-my-EU-bound-orders",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  prodigiTaxation: {
+    id: "prodigi-taxation",
+    label: "Prodigi customs, duties and import taxes",
+    url: "https://www.prodigi.com/faq/taxation/",
+    observedAt: "2026-12-09",
+    kind: "supplier-doc",
+  },
+  arteloShipping: {
+    id: "artelo-shipping",
+    label: "Artelo shipping and duties",
+    url: "https://www.artelo.com/shipping",
+    observedAt: "2026-12-09",
+    kind: "supplier-doc",
+  },
+  apliiqTaxes: {
+    id: "apliiq-dropshipping-taxes",
+    label: "Apliiq taxes on dropshipped orders",
+    url: "https://help.apliiq.com/portal/en/kb/articles/how-do-taxes-work-with-dropshipping",
+    observedAt: "2026-12-09",
+    kind: "supplier-doc",
+  },
+  apliiqCanadaDdp: {
+    id: "apliiq-canada-ddp",
+    label: "Apliiq duty-paid shipping to Canada",
+    url: "https://help.apliiq.com/portal/en/kb/articles/new-2025-shipping-rates-for-canada",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  apliiqCanadaCheckout: {
+    id: "apliiq-canada-checkout",
+    label: "Apliiq dropship checkout to Canada",
+    url: "https://checkout.apliiq.com/dropship",
+    observedAt: "2026-12-10",
+    kind: "quote-data",
+  },
+  podbaseTerms: {
+    id: "podbase-terms",
+    label: "Podbase terms of service",
+    url: "https://www.podbase.com/policies/terms-of-service",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printkkOrderCharges: {
+    id: "printkk-order-charges",
+    label: "PrintKK charges on an order",
+    url: "https://www.printkk.com/help/faqs/1777869926947487746",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printkkEuDuty: {
+    id: "printkk-eu-duty",
+    label: "PrintKK EU customs duty",
+    url: "https://www.printkk.com/help/billing-taxes/1821347686071095071",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printkkIoss: {
+    id: "printkk-ioss",
+    label: "PrintKK EU IOSS",
+    url: "https://www.printkk.com/help/billing-taxes/1777869928189001732",
+    observedAt: "2026-12-10",
+    kind: "supplier-doc",
+  },
+  printkkCheckoutQuotes: {
+    id: "printkk-checkout-quotes",
+    label: "PrintKK checkout by destination",
+    url: "https://dashboard.printkk.com/cart",
+    observedAt: "2026-12-10",
+    kind: "quote-data",
+  },
+  govUkLowValueGoods: {
+    id: LOW_VALUE_DUTY_RELIEF.GB.evidenceId,
+    label: "GOV.UK tax and duty on goods sent from abroad",
+    url: "https://www.gov.uk/goods-sent-from-abroad/tax-and-duty",
+    observedAt: "2026-12-09",
+    kind: "government-doc",
+  },
+  abfLowValueImports: {
+    id: LOW_VALUE_DUTY_RELIEF.AU.evidenceId,
+    label: "Australian Border Force: buying online",
+    url: "https://www.abf.gov.au/buying-online/buying-online",
+    observedAt: "2026-12-09",
+    kind: "government-doc",
+  },
 } as const satisfies Record<string, TaxEvidence>;
 
+const LOW_VALUE_RELIEF_FACTS: Readonly<Partial<Record<Destination, TaxFact>>> = {
+  GB: fact("import duty", "none", "The UK charges no customs duty on goods worth £135 or less.", [EVIDENCE.govUkLowValueGoods]),
+  AU: fact("import duty", "none", "Australia charges no duty at the border on goods worth AUD 1,000 or less.", [EVIDENCE.abfLowValueImports]),
+};
 
 function fact(
   label: string,
@@ -343,12 +623,6 @@ export function withCandidateOrigins(
   return candidates && candidates.length > 0 ? { candidateOrigins: [...candidates] } : {};
 }
 
-/**
- * Several facilities may ship and the supplier picks one. The route is known
- * when every candidate gives the same answer: all abroad is an import, all
- * inside the destination's customs area is not. Mixed, or a candidate that
- * names no place, stays unknown.
- */
 function resolveCandidateRoute(candidates: readonly string[], destination: Destination): OfferRoute {
   const regions = candidates.map(normalizeFulfillmentRegion);
   const known = regions.filter(region => region !== null);
@@ -367,11 +641,6 @@ function resolveCandidateRoute(candidates: readonly string[], destination: Desti
   return { origin, crossesCustomsBorder: crossings.has(true) };
 }
 
-/**
- * Inkthreadable stores GBP prices without VAT. What it charges depends on the
- * account's billing country and the destination, and children's items are zero
- * rated, so only the UK delivery is established for every account.
- */
 function resolveInkthreadableVat(destination: Destination): TaxFact {
   if (destination === "GB") {
     return vatFact(
@@ -387,12 +656,6 @@ function resolveInkthreadableVat(destination: Destination): TaxFact {
   );
 }
 
-/**
- * Inkthreadable's US orders are delivered duty paid and carry a separate
- * "Export duties" line billed to the seller. The numeric duty is the product's
- * net price times Inkthreadable's own per-product rate; the rate is never a
- * flat 10%. A missing duty is unknown, never zero.
- */
 function resolveInkthreadableDuty(input: OfferTaxTreatmentInput): TaxFact {
   const { destination, dutyPrice } = input;
   if (destination !== "US") {
@@ -447,8 +710,6 @@ function resolveInkthreadableBuyerImport(
   if (route.crossesCustomsBorder === null) return exposure("unknown", null, null);
   switch (input.destination) {
     case "US":
-      // The duty-paid default is documented for its US export route; any other
-      // shipping method stays unknown.
       return input.shippingType === "international"
         ? exposure(
             "none",
@@ -477,6 +738,58 @@ function resolveInkthreadableBuyerImport(
   }
 }
 
+const PRINTFUL_NO_DUTY_NOTES: Record<Exclude<Destination, "US">, string> = {
+  GB: "Printful doesn't bill import duty. The UK charges none on goods worth £135 or less.",
+  AU: "Printful doesn't bill import duty. Australia charges none on goods worth AUD 1,000 or less.",
+  CA: "Printful doesn't bill import duty. Your customer pays any customs fees.",
+  DE: "Printful doesn't charge import duty.",
+};
+
+function resolvePrintfulVat(destination: Destination, route: OfferRoute): TaxFact {
+  switch (destination) {
+    case "GB":
+      return vatFact(
+        "excluded",
+        route.crossesCustomsBorder === false
+          ? "Printful adds 20% UK VAT to orders made in the UK."
+          : "Printful adds 20% UK VAT to orders under £135 made outside the UK unless you provide a UK VAT ID.",
+        [EVIDENCE.printfulUkVat]
+      );
+    case "AU":
+      return fact(
+        "GST",
+        "excluded",
+        "Printful adds 10% GST unless you're registered for GST or your marketplace collects it.",
+        [EVIDENCE.printfulAuGst]
+      );
+    case "CA":
+      return route.crossesCustomsBorder === false
+        ? fact("sales tax", "excluded", "Printful adds GST, HST or provincial tax to orders made in Canada, based on the delivery province.", [EVIDENCE.printfulCaSalesTax])
+        : UNKNOWN_VAT;
+    case "DE":
+      return vatFact(
+        "excluded",
+        route.crossesCustomsBorder === false
+          ? "Printful adds 19% German VAT to orders made in the EU unless you're registered for EU VAT."
+          : "Printful adds 19% German VAT to orders under €150 made outside the EU unless you're registered for EU VAT.",
+        [EVIDENCE.printfulEuVat]
+      );
+    default:
+      return UNKNOWN_VAT;
+  }
+}
+
+function resolvePrintfulLowValueImport(
+  limit: "within" | "over" | null,
+  withinNote: string,
+  overNote: string,
+  evidence: readonly TaxEvidence[]
+): BuyerImportExposure {
+  if (limit === "within") return exposure("none", null, withinNote, evidence);
+  if (limit === "over") return exposure("possible", CUSTOMER_MAY_PAY, overNote, evidence);
+  return exposure("unknown", null, null);
+}
+
 function resolvePrintifyEuDuty(
   dutyPrice: number | null | undefined
 ): TaxFact {
@@ -493,6 +806,34 @@ function resolvePrintifyEuDuty(
     "For the comparison scenario of one item, one parcel and one commodity code with declared value below €150, Printify bills €3. Actual declared value and mixed parcels require a separate quote.",
     [EVIDENCE.printifyEuDuty],
     "the €3 EU duty for one parcel under €150"
+  );
+}
+
+function resolvePrintkkEuDuty(
+  dutyPrice: number | null | undefined
+): TaxFact {
+  if (dutyPrice === null || dutyPrice === undefined || dutyPrice === 0) {
+    return dutyFact("unknown", "PrintKK's EU duty for this item is unknown.", [EVIDENCE.printkkEuDuty]);
+  }
+  return dutyFact(
+    "excluded",
+    "PrintKK collects €3 EU duty per item at checkout on shipments under €150. Standard customs rates apply at €150 and above.",
+    [EVIDENCE.printkkEuDuty],
+    "the €3 EU duty for one item under €150"
+  );
+}
+
+function resolveSubliminatorEuDuty(
+  dutyPrice: number | null | undefined
+): TaxFact {
+  if (dutyPrice === null || dutyPrice === undefined || dutyPrice === 0) {
+    return dutyFact("unknown", "Subliminator's EU customs charges for this item are unknown.", [EVIDENCE.subliminatorEuCustoms]);
+  }
+  return dutyFact(
+    "excluded",
+    "Subliminator bills €3 EU duty per product type on orders under €150, converted to USD on the billing day, plus a $2.50 customs handling fee per order.",
+    [EVIDENCE.subliminatorEuCustoms],
+    "the €3 EU duty and $2.50 customs handling fee for one item under €150"
   );
 }
 
@@ -515,7 +856,6 @@ function resolveDuty(
   return resolveDocumentedDuty(input, route);
 }
 
-/** A writer that stored unknown from the reviewed facts keeps their reason. */
 function resolveStoredUnknownDuty(
   input: OfferTaxTreatmentInput,
   route: OfferRoute
@@ -529,12 +869,16 @@ function resolveStoredUnknownDuty(
   );
 }
 
-/** No separate charge stored: the supplier's reviewed documents explain it. */
 function resolveDocumentedDuty(input: OfferTaxTreatmentInput, route: OfferRoute): TaxFact {
   const documented = resolveReviewedSellerDuty(input);
   if (documented.basis === "supplier-rule") return UNKNOWN_DUTY;
-  // An unknown origin is settled only by a fact that holds on every route.
-  if (route.crossesCustomsBorder === null && !documented.everyRoute) return UNKNOWN_DUTY;
+  const settled = route.crossesCustomsBorder === true || documented.everyRoute;
+  if (settled && documented.basis !== "unknown") {
+    return dutyFact(documented.basis, documented.note, documented.evidence ? [documented.evidence] : []);
+  }
+  const relief = input.dutyPrice === 0 ? LOW_VALUE_RELIEF_FACTS[input.destination] : undefined;
+  if (relief) return relief;
+  if (!settled) return UNKNOWN_DUTY;
   return dutyFact(documented.basis, documented.note, documented.evidence ? [documented.evidence] : []);
 }
 
@@ -583,7 +927,6 @@ function reviewed(
   return { basis, reason, note, evidence, everyRoute };
 }
 
-/** No duty billed for the destination: true of an import and of a domestic route alike. */
 const billsNoDutyOnAnyRoute = (note: string, evidence: TaxEvidence): ReviewedSellerDuty =>
   reviewed("none", "supplier_bills_no_duty", note, evidence, true);
 
@@ -595,30 +938,19 @@ type ReviewedSellerDutyInput = {
   readonly providerId?: string | null;
 };
 
-/**
- * One supplier's reviewed tax facts. Every ingested supplier has an entry, so
- * adding a supplier means deciding these or stating that nothing is reviewed.
- */
 type SupplierTaxPolicy = {
-  /** The one country the supplier fulfills from, so the route needs no per-offer region. */
   readonly singleOrigin?: string;
-  /** VAT, GST and similar billed to the seller on top of the quoted prices. */
   readonly vat: (destination: Destination, route: OfferRoute) => TaxFact;
-  /** A duty the supplier's own writer computes for this offer; null when its reviewed documents decide. */
   readonly ruleDuty?: (input: OfferTaxTreatmentInput, route: OfferRoute) => TaxFact | null;
-  /** Seller-billed duty on a route that crosses a customs border, from the reviewed documents. */
   readonly reviewedSellerDuty: (input: ReviewedSellerDutyInput) => ReviewedSellerDuty;
-  /** Import charges the customer may pay on delivery. */
   readonly buyerImport: (input: OfferTaxTreatmentInput, route: OfferRoute) => BuyerImportExposure;
 };
 
-/** The US has no VAT; the supplier's own VAT facts apply everywhere else. */
 const outsideTheUs =
   (vat: (destination: Destination, route: OfferRoute) => TaxFact) =>
   (destination: Destination, route: OfferRoute): TaxFact =>
     destination === "US" ? NO_VAT_IN_US : vat(destination, route);
 
-/** The customer can owe import charges only on a route known to cross a customs border. */
 const onImport =
   (resolve: (input: OfferTaxTreatmentInput, route: OfferRoute) => BuyerImportExposure) =>
   (input: OfferTaxTreatmentInput, route: OfferRoute): BuyerImportExposure => {
@@ -638,8 +970,26 @@ const UNREVIEWED_TAX_POLICY: SupplierTaxPolicy = {
 };
 
 const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
-  apliiq: UNREVIEWED_TAX_POLICY,
-  artelo: UNREVIEWED_TAX_POLICY,
+  apliiq: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "CA"
+        ? reviewed("included", "duty_paid_in_shipping", "Apliiq ships parcels under 4 lb to Canada duty paid, with no separate duty charge at checkout.", EVIDENCE.apliiqCanadaCheckout)
+        : billsNoDutyOnAnyRoute("Apliiq leaves taxes, customs fees and import duties on international orders to the customer.", EVIDENCE.apliiqTaxes),
+    buyerImport: onImport(({ destination }) =>
+      destination === "CA"
+        ? exposure("unknown", null, "Parcels under 4 lb ship duty paid; heavier parcels ship UPS DDU with duty due on delivery.", [EVIDENCE.apliiqCanadaDdp])
+        : exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.apliiqTaxes])
+    ),
+  },
+  artelo: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed("included", "duty_paid_in_shipping", "Artelo ships international orders duty paid, with customs costs inside its shipping rates.", EVIDENCE.arteloShipping, true),
+    buyerImport: onImport(() =>
+      exposure("none", null, "Artelo ships international orders duty paid; the customer pays nothing on delivery.", [EVIDENCE.arteloShipping])
+    ),
+  },
   customcat: {
     singleOrigin: "US",
     vat: outsideTheUs(() =>
@@ -670,7 +1020,7 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   gelato: {
     vat: outsideTheUs(() => UNKNOWN_VAT),
     reviewedSellerDuty: () =>
-      reviewed("unknown", "supplier_duty_unestablished", "The quoted service is not established: Economy is duty paid and other services may not be.", EVIDENCE.gelatoCustoms),
+      billsNoDutyOnAnyRoute("Gelato bills no duty: Economy shipping is duty paid with no added customs fees, and on other methods the customer pays customs directly.", EVIDENCE.gelatoCustoms),
     buyerImport: onImport(() =>
       exposure(
         "unknown",
@@ -682,8 +1032,6 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   },
   inkthreadable: {
     singleOrigin: "GB",
-    // Inkthreadable bills UK VAT to UK-billed accounts on exports too, so the
-    // "the US has no VAT" rule does not apply to it.
     vat: resolveInkthreadableVat,
     ruleDuty: resolveInkthreadableDuty,
     reviewedSellerDuty: () => ({ basis: "supplier-rule", ruleId: "inkthreadable-us-export-duty" }),
@@ -691,15 +1039,7 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   },
   merchone: UNREVIEWED_TAX_POLICY,
   printful: {
-    vat: outsideTheUs((destination, route) =>
-      destination === "AU" && route.crossesCustomsBorder === true
-        ? vatFact(
-            "excluded",
-            "Printful bills 10% GST on imports to Australia unless you are registered.",
-            [EVIDENCE.printfulAuGst]
-          )
-        : UNKNOWN_VAT
-    ),
+    vat: outsideTheUs(resolvePrintfulVat),
     reviewedSellerDuty: ({ destination }) => {
       if (destination === "US") {
         return reviewed(
@@ -709,27 +1049,43 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
           EVIDENCE.printfulDdp
         );
       }
-      return destination === "GB" || destination === "CA"
-        ? billsNoDutyOnAnyRoute("Printful leaves duty to the customer by default.", EVIDENCE.printfulDuties)
-        : UNREVIEWED_DUTY;
+      return billsNoDutyOnAnyRoute(PRINTFUL_NO_DUTY_NOTES[destination], EVIDENCE.printfulDuties);
     },
-    buyerImport: onImport(({ destination }) => {
-      if (destination === "US") {
-        return exposure(
-          "none",
-          null,
-          "Printful ships imports to the US duty paid by default.",
-          [EVIDENCE.printfulDdp]
-        );
-      }
-      return destination === "GB" || destination === "CA"
-        ? exposure(
+    buyerImport: onImport(({ destination, goodsValue }) => {
+      switch (destination) {
+        case "US":
+          return exposure("none", null, "Printful ships imports to the US duty paid by default.", [EVIDENCE.printfulDdp]);
+        case "GB":
+          return resolvePrintfulLowValueImport(
+            compareWithLowValueLimit(destination, goodsValue),
+            "Printful charges UK VAT at checkout on orders under £135 made outside the UK, unless you account for it under your UK VAT ID. The UK charges no duty.",
+            "Printful charges no UK VAT on orders over £135 made outside the UK; your customer pays VAT and duty on delivery.",
+            [EVIDENCE.printfulUkVat, EVIDENCE.govUkLowValueGoods]
+          );
+        case "AU":
+          return resolvePrintfulLowValueImport(
+            compareWithLowValueLimit(destination, goodsValue),
+            "On orders under AUD 1,000, Australia charges no duty. Printful or your marketplace collects GST at checkout.",
+            "Australia collects duty and GST from your customer on goods over AUD 1,000.",
+            [EVIDENCE.printfulAuGst, EVIDENCE.abfLowValueImports]
+          );
+        case "CA":
+          return exposure(
             "possible",
             CUSTOMER_MAY_PAY,
-            "Duty is the customer's unless the optional duty-paid shipping is chosen.",
+            "Your customer pays duty and tax unless you choose optional duty-paid shipping.",
             [EVIDENCE.printfulDuties]
-          )
-        : exposure("unknown", null, null);
+          );
+        case "DE":
+          return exposure(
+            "possible",
+            "Your customer may pay the EU's €3 duty per item on delivery.",
+            "Printful doesn't collect customs duty, so your customer pays it. The EU charges €3 per item on imports under €150, and over €150 your customer may also pay VAT.",
+            [EVIDENCE.printfulDuties, EVIDENCE.printfulEuVat]
+          );
+        default:
+          return exposure("unknown", null, null);
+      }
     }),
   },
   printify: {
@@ -774,7 +1130,42 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
           ]);
     }),
   },
-  printkk: UNREVIEWED_TAX_POLICY,
+  printkk: {
+    vat: outsideTheUs((destination, route) =>
+      destination === "DE" && route.crossesCustomsBorder === true
+        ? vatFact("excluded", "PrintKK charges EU VAT at checkout through its own IOSS number.", [EVIDENCE.printkkIoss])
+        : UNKNOWN_VAT
+    ),
+    ruleDuty: (input, route) =>
+      input.destination === "DE" && route.crossesCustomsBorder === true
+        ? resolvePrintkkEuDuty(input.dutyPrice)
+        : null,
+    reviewedSellerDuty: ({ destination }) => {
+      if (destination === "DE") return { basis: "supplier-rule", ruleId: PRINTKK_EU_IMPORT_DUTY.ruleId };
+      if (destination === "US" || destination === "CA") {
+        return billsNoDutyOnAnyRoute(
+          "PrintKK's checkout adds no duty for this destination, though it lists EU duty on a separate line.",
+          EVIDENCE.printkkCheckoutQuotes
+        );
+      }
+      return reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "PrintKK doesn't say who pays import duty outside the EU.",
+        EVIDENCE.printkkOrderCharges
+      );
+    },
+    buyerImport: onImport(({ destination }) =>
+      destination === "DE"
+        ? exposure(
+            "none",
+            null,
+            "PrintKK charges EU VAT and duty at checkout on shipments under €150. It says your customer pays no tax on delivery.",
+            [EVIDENCE.printkkIoss, EVIDENCE.printkkEuDuty]
+          )
+        : exposure("unknown", null, null)
+    ),
+  },
   prodigi: {
     vat: outsideTheUs(destination =>
       destination === "DE" || destination === "GB"
@@ -792,7 +1183,7 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
           destination === "US" ? EVIDENCE.prodigiUsTariff : EVIDENCE.prodigiCustoms
         );
       }
-      return UNREVIEWED_DUTY;
+      return billsNoDutyOnAnyRoute("Prodigi leaves customs fees and import taxes to the end customer.", EVIDENCE.prodigiTaxation);
     },
     buyerImport: onImport(({ destination }, route) => {
       if (destination === "US" && route.origin === "GB") {
@@ -814,13 +1205,388 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       }
       return destination === "CA"
         ? exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.prodigiCustoms])
-        : exposure("unknown", null, null);
+        : exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.prodigiTaxation]);
     }),
   },
+  subliminator: {
+    singleOrigin: "CN",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    ruleDuty: (input, route) =>
+      input.destination === "DE" && route.crossesCustomsBorder === true
+        ? resolveSubliminatorEuDuty(input.dutyPrice)
+        : null,
+    reviewedSellerDuty: ({ destination }) => {
+      if (destination === "US") {
+        return reviewed(
+          "included",
+          "duty_paid_in_shipping",
+          "Subliminator states US tariffs are included in the catalog price.",
+          EVIDENCE.subliminatorCustoms
+        );
+      }
+      if (destination === "DE") return { basis: "supplier-rule", ruleId: SUBLIMINATOR_EU_IMPORT_DUTY.ruleId };
+      return reviewed(
+        "none",
+        "supplier_bills_no_duty",
+        "Subliminator leaves customs fees to your customer outside the EU and US.",
+        EVIDENCE.subliminatorCustoms
+      );
+    },
+    buyerImport: onImport(({ destination }) => {
+      if (destination === "US") {
+        return exposure("none", null, "US tariffs are included in the catalog price.", [EVIDENCE.subliminatorCustoms]);
+      }
+      if (destination === "DE") {
+        return exposure("none", null, "Subliminator bills you for the EU duty and handling fee up front. It says your customer pays nothing on delivery.", [EVIDENCE.subliminatorEuCustoms]);
+      }
+      return exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.subliminatorCustoms]);
+    }),
+  },
+  jetprint: UNREVIEWED_TAX_POLICY,
+  printseekers: {
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Printseekers adds 21% VAT to product and shipping on EU deliveries unless the seller gives an EU VAT number.",
+            [EVIDENCE.printseekersVat, EVIDENCE.printseekersTerms]
+          )
+        : vatFact("none", "Printseekers charges 0% VAT on deliveries outside the EU.", [EVIDENCE.printseekersVat])
+    ),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "US"
+        ? reviewed(
+            "included",
+            "duty_paid_in_shipping",
+            "Printseekers ships US orders duty paid, with duties and import fees inside its shipping price.",
+            EVIDENCE.printseekersTerms,
+            true
+          )
+        : billsNoDutyOnAnyRoute(
+            "Printseekers leaves customs duties and import taxes to the customer as importer unless the seller asks it to pay them and add them to the invoice.",
+            EVIDENCE.printseekersTerms
+          ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure("none", null, "Printseekers pays US duties, tariffs and import taxes.", [EVIDENCE.printseekersCustoms])
+        : exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.printseekersTerms, EVIDENCE.printseekersCustoms])
+    ),
+  },
+  tapstitch: UNREVIEWED_TAX_POLICY,
+  papello: UNREVIEWED_TAX_POLICY,
+  theprintspace: UNREVIEWED_TAX_POLICY,
+  printshrimp: {
+    vat: outsideTheUs(destination =>
+      destination === "GB"
+        ? vatFact(
+            "excluded",
+            "PrintShrimp's public UK pricing table excludes 20% VAT, which is added at checkout.",
+            [EVIDENCE.printshrimpGuide, EVIDENCE.printshrimpPricing]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () => UNREVIEWED_DUTY,
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "PrintShrimp's pricing guide states local destination duties are never included in the price.",
+        [EVIDENCE.printshrimpGuide]
+      )
+    ),
+  },
+  shineon: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () => UNREVIEWED_DUTY,
+    buyerImport: onImport(({ destination }) =>
+      destination === "CA"
+        ? exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "ShineOn ships Canada Standard delivery duties unpaid and customers pay assessed customs charges.",
+            [EVIDENCE.shineonShipping]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Customers pay any customs charges assessed outside US routes.",
+            [EVIDENCE.shineonShipping]
+          )
+    ),
+  },
+  podpartner: {
+    singleOrigin: "CN",
+    vat: outsideTheUs(destination => {
+      if (destination === "GB" || destination === "DE" || destination === "CA") {
+        return vatFact(
+          "excluded",
+          "PODpartner charges VAT or GST at checkout by destination on top of product and shipping.",
+          [EVIDENCE.podpartnerSignedInQuote]
+        );
+      }
+      return fact("GST", "none", "AU quotes showed 0 GST charged at checkout.", [
+        EVIDENCE.podpartnerSignedInQuote,
+      ]);
+    }),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "DE"
+        ? reviewed(
+            "unknown",
+            "supplier_duty_unestablished",
+            "PODpartner adds a flat $1.70 customs duty fee to DE orders.",
+            EVIDENCE.podpartnerSignedInQuote
+          )
+        : billsNoDutyOnAnyRoute(
+            "PODpartner bills no separate import duty for this destination.",
+            EVIDENCE.podpartnerSignedInQuote
+          ),
+    buyerImport: onImport(() =>
+      exposure(
+        "none",
+        null,
+        "PODpartner collects applicable checkout tax and DE duty upfront and bills nothing afterwards.",
+        [EVIDENCE.podpartnerSignedInQuote]
+      )
+    ),
+  },
+  printmelon: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "Print Melon says the buyer pays customs duties and taxes if they occur and bills the seller none.",
+        EVIDENCE.printmelonCustoms
+      ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure("none", null, "A domestic US order.", [
+            EVIDENCE.printmelonCustoms,
+          ])
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "The buyer pays customs duties and taxes if they occur; Print Melon states no amount.",
+            [EVIDENCE.printmelonCustoms]
+          )
+    ),
+  },
+  lumaprints: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute("Lumaprints ships international orders by USPS, which charges the recipient any customs tax.", EVIDENCE.lumaprintsFaq),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Lumaprints places import duties, taxes, and charges on the recipient; amounts stay unquoted.",
+        [EVIDENCE.lumaprintsTerms, EVIDENCE.lumaprintsFaq]
+      )
+    ),
+  },
+  podbase: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed("unknown", "supplier_duty_unestablished", "Podbase's terms leave import charges to the seller or the recipient.", EVIDENCE.podbaseTerms),
+    buyerImport: onImport(() =>
+      exposure("unknown", null, "Podbase's terms leave import charges to the seller or the recipient.", [EVIDENCE.podbaseTerms])
+    ),
+  },
+  printsage: UNREVIEWED_TAX_POLICY,
+  fuel: UNREVIEWED_TAX_POLICY,
+  dreamship: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "Dreamship ships international parcels DDU; the receiver pays any import duty and tax.",
+        EVIDENCE.dreamshipInternational
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Dreamship ships DDU; the receiver may owe import duty and tax on arrival.",
+        [EVIDENCE.dreamshipInternational]
+      )
+    ),
+  },
+  merchize: {
+    vat: outsideTheUs((destination, route) =>
+      destination === "DE" && route.origin === "EU"
+        ? vatFact(
+            "excluded",
+            "Merchize charges 19% VAT automatically on EU-made orders to Germany.",
+            [EVIDENCE.merchizeShippingCountries]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () => UNREVIEWED_DUTY,
+    buyerImport: onImport(({ destination }, route) =>
+      route.origin === "VN" &&
+      (destination === "AU" ||
+        destination === "CA" ||
+        destination === "GB" ||
+        destination === "US")
+        ? exposure(
+            "none",
+            null,
+            "Merchize ships Vietnam-made orders to AU, CA, GB, and US duties paid.",
+            [EVIDENCE.merchizeShippingCountries]
+          )
+        : exposure("unknown", null, null, [
+            EVIDENCE.merchizeShippingCountries,
+            EVIDENCE.merchizeEuDuty,
+          ])
+    ),
+  },
+  gearment: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () => UNREVIEWED_DUTY,
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Gearment says recipients may owe customs fees, duties or taxes.",
+        [EVIDENCE.gearmentTax]
+      )
+    ),
+  },
+  artofwhere: UNREVIEWED_TAX_POLICY,
+  teelaunch: UNREVIEWED_TAX_POLICY,
+  ogo: UNREVIEWED_TAX_POLICY,
+  peaprint: UNREVIEWED_TAX_POLICY,
+  yoycol: {
+    vat: outsideTheUs((destination, route) =>
+      destination === "DE" && route.crossesCustomsBorder === true
+        ? vatFact(
+            "excluded",
+            "Yoycol bills destination-rate VAT on the product subtotal for EU parcels it clears under its IOSS number.",
+            [EVIDENCE.yoycolIoss]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Yoycol states destination duties and taxes may still apply and publishes no seller-billed duty rule.",
+        EVIDENCE.yoycolGlobalShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Yoycol says destination duties and taxes may still apply.",
+        [EVIDENCE.yoycolGlobalShipping]
+      )
+    ),
+  },
+  shirtee: UNREVIEWED_TAX_POLICY,
+  snuggle: UNREVIEWED_TAX_POLICY,
+  artsycouture: UNREVIEWED_TAX_POLICY,
+  twofifteen: {
+    singleOrigin: "GB",
+    vat: outsideTheUs(destination =>
+      destination === "GB"
+        ? vatFact(
+            "excluded",
+            "Two Fifteen's prices exclude UK VAT: 20%, or 0% on children's clothing.",
+            [EVIDENCE.twofifteenTerms]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "US"
+        ? reviewed(
+            "unknown",
+            "supplier_duty_unestablished",
+            "Royal Mail prepays US import duty and invoices the sender; Two Fifteen doesn't say whether it passes that on.",
+            EVIDENCE.royalMailUsaPddp
+          )
+        : billsNoDutyOnAnyRoute(
+            "Two Fifteen is not responsible for customs fees charged in the destination country.",
+            EVIDENCE.twofifteenCustoms
+          ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "unknown",
+            null,
+            "Royal Mail prepays US import duty for business senders; Two Fifteen doesn't publish US duty terms.",
+            [EVIDENCE.royalMailUsaPddp, EVIDENCE.twofifteenRateCard]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Two Fifteen ships from the UK by Royal Mail and leaves destination customs fees to the recipient.",
+            [EVIDENCE.twofifteenCustoms]
+          )
+    ),
+  },
+  printoteca: UNREVIEWED_TAX_POLICY,
+  interestprint: UNREVIEWED_TAX_POLICY,
+  finerworks: UNREVIEWED_TAX_POLICY,
+  artsadd: UNREVIEWED_TAX_POLICY,
+  duplium: UNREVIEWED_TAX_POLICY,
+  shirtigo: UNREVIEWED_TAX_POLICY,
+  contrado: UNREVIEWED_TAX_POLICY,
+  gooten: UNREVIEWED_TAX_POLICY,
+  printedmint: UNREVIEWED_TAX_POLICY,
+  gearlaunch: UNREVIEWED_TAX_POLICY,
+  printeers: UNREVIEWED_TAX_POLICY,
+  teemill: UNREVIEWED_TAX_POLICY,
+  mia: UNREVIEWED_TAX_POLICY,
+  simpleprint: UNREVIEWED_TAX_POLICY,
+  inkedjoy: UNREVIEWED_TAX_POLICY,
+  tpop: UNREVIEWED_TAX_POLICY,
+  scalablepress: UNREVIEWED_TAX_POLICY,
+  ecomerch: UNREVIEWED_TAX_POLICY,
+  printdoors: UNREVIEWED_TAX_POLICY,
+  tshirtgang: UNREVIEWED_TAX_POLICY,
+  printdropper: UNREVIEWED_TAX_POLICY,
+  aop: UNREVIEWED_TAX_POLICY,
+  promio: UNREVIEWED_TAX_POLICY,
+  kincustom: UNREVIEWED_TAX_POLICY,
+  burgerprints: UNREVIEWED_TAX_POLICY,
+  printy6: UNREVIEWED_TAX_POLICY,
+  printegy: UNREVIEWED_TAX_POLICY,
+  printedsimply: UNREVIEWED_TAX_POLICY,
+  ownprint: UNREVIEWED_TAX_POLICY,
+  lulu: UNREVIEWED_TAX_POLICY,
+  ninjapod: UNREVIEWED_TAX_POLICY,
+  oneprint: UNREVIEWED_TAX_POLICY,
+  candlebuilders: UNREVIEWED_TAX_POLICY,
+  instafreshener: UNREVIEWED_TAX_POLICY,
+  marketprint: UNREVIEWED_TAX_POLICY,
+  muzefab: UNREVIEWED_TAX_POLICY,
+  styriashirts: UNREVIEWED_TAX_POLICY,
+  sellfy: UNREVIEWED_TAX_POLICY,
+  bookvault: UNREVIEWED_TAX_POLICY,
+  pixels: UNREVIEWED_TAX_POLICY,
+  digitalondemand: UNREVIEWED_TAX_POLICY,
+  printrove: UNREVIEWED_TAX_POLICY,
+  treatpod: UNREVIEWED_TAX_POLICY,
+  makeplayingcards: UNREVIEWED_TAX_POLICY,
+  dubow: UNREVIEWED_TAX_POLICY,
+  taylor: UNREVIEWED_TAX_POLICY,
+  backstoryprints: UNREVIEWED_TAX_POLICY,
+  neatopod: UNREVIEWED_TAX_POLICY,
+  jumbodtg: UNREVIEWED_TAX_POLICY,
+  casestry: UNREVIEWED_TAX_POLICY,
+  digitalab: UNREVIEWED_TAX_POLICY,
+  universalpod: UNREVIEWED_TAX_POLICY,
+  picthegift: UNREVIEWED_TAX_POLICY,
+  printops: UNREVIEWED_TAX_POLICY,
+  printway: UNREVIEWED_TAX_POLICY,
+  woyc: UNREVIEWED_TAX_POLICY,
+  decoplate: UNREVIEWED_TAX_POLICY,
+  hoplix: UNREVIEWED_TAX_POLICY,
+  bonfire: UNREVIEWED_TAX_POLICY,
 };
 
 const reviewedTaxPolicyFor = createClosedStringLookup(SUPPLIER_TAX_POLICIES);
-/** A supplier id outside the list carries no reviewed facts. */
 const taxPolicyFor = (supplierId: string): SupplierTaxPolicy =>
   reviewedTaxPolicyFor(supplierId) ?? UNREVIEWED_TAX_POLICY;
 
@@ -843,12 +1609,6 @@ export function resolveOfferTaxTreatment(
   };
 }
 
-/**
- * The words for one treatment. It names what the total leaves out, says plainly
- * what it cannot confirm, and never reads an unknown as included. A surface
- * that shows the supplier's duty as its own line passes `dutyShownSeparately`
- * so the sentence leaves duty to that line.
- */
 /**
  * Only established facts: what the total includes or leaves out, plus a
  * warning when the customer may pay import charges. Unconfirmed charges say
@@ -877,8 +1637,6 @@ export function describeTaxTreatment(
   const warning =
     buyerImport.exposure === "possible" ? buyerImport.warning : null;
   if (sentences.length === 0 && !warning) return null;
-  // The link backs what the words say: a charge the total leaves out or
-  // includes, else the warning.
   const stated = [...(dutyInSentence ? [duty] : []), vat].filter(
     part => part.basis === "excluded" || part.basis === "included"
   );

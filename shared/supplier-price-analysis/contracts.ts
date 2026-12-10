@@ -40,7 +40,7 @@ export function resolveSupplierPriceAnalysisSettings(
     selectedSupplierTier: options.selectedSupplierTier ?? base,
     selectedProductDiscountPercent: options.selectedProductDiscountPercent ?? 0,
     competitorTier: options.competitorTier ?? base,
-    categorySlug: options.categorySlug?.trim() ?? null,
+    categoryId: options.categoryId?.trim() ?? null,
     search: options.search?.trim() ?? "",
     tolerance: options.tolerance ?? DEFAULT_SUPPLIER_PRICE_TOLERANCE,
     pageSize: options.pageSize ?? 10,
@@ -74,16 +74,20 @@ export type SupplierPriceAnalysisOffer = {
   usesBaseTierFallback: boolean;
   productPrice: number;
   shippingPrice: number;
-  /** Separate from the product + shipping comparison amount; null is unknown. */
-  dutyPrice?: number | null;
-  /** Bounded duty when the exact amount is null; also separate from the comparison amount. */
+  /**
+   * Duty the supplier bills the seller on top: 0 when none, null when
+   * unknown. Rankings add it to `deliveredTotal` (`billedTotalMinor`).
+   */
+  dutyPrice: number | null;
+  /** Bounded duty when the exact amount is null; it never settles a ranking. */
   dutyEstimate?: SupplierDutyEstimateProjection | null;
+  /** Product + shipping, without the billed duty. */
   deliveredTotal: number;
   /** The supplier's delivery estimate for this offer, in days. */
   deliveryDaysMin: number | null;
   deliveryDaysMax: number | null;
-  /** Where the offer is produced, e.g. “GB”; absent in older snapshots. */
-  fulfillmentRegion?: string | null;
+  /** Where the offer is produced, e.g. “GB”. */
+  fulfillmentRegion: string | null;
   priceAuthority: PriceAuthority | null;
   quoteSource: DestinationQuoteSource;
   quoteProvenance: DestinationQuoteProvenance | null;
@@ -170,6 +174,15 @@ export type SupplierPriceComparison = {
   reference: SupplierPriceAnalysisReference;
   selectedOffer: SupplierPriceAnalysisOffer;
   competitorOffer: SupplierPriceAnalysisOffer;
+  /**
+   * What one order costs at each side: product + shipping + billed duty
+   * (`billedTotalMinor`). `outcome` and every gap rest on these, not on the
+   * offers' `deliveredTotal`; a shown total or saving reads them.
+   */
+  selectedTotal: number;
+  competitorTotal: number;
+  /** Another rival matches the competitor's total, so no one rival wins it. */
+  competitorTied: boolean;
   comparableSupplierIds: string[];
   outcome: "win" | "tie" | "loss";
   absoluteGap: number;
@@ -183,9 +196,9 @@ export type SupplierPriceComparison = {
 
 export type SupplierPriceSummary = {
   comparedProductCount: number;
-  outrightWinCount: number;
   tiedCheapestCount: number;
   lossCount: number;
+  /** Products where this supplier is cheapest alone; a tie is never a win. */
   exactCheapestCount: number;
   nearCheapestLossCount: number;
   overToleranceLossCount: number;

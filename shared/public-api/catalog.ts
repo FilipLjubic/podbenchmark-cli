@@ -5,7 +5,9 @@ import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { SPEC_FACETS } from "../site/spec-facets";
 import { CATEGORIES_PAGE_LIMIT_MAX } from "../site/contracts";
 import {
+  canonicalProductIdSchema,
   destinationSchema,
+  limitDescription,
   optionalCurrencySchema,
   pageInputShape,
   pageOutputShape,
@@ -36,7 +38,13 @@ export const searchProductsInputSchema = z
     category: publicIdSchema
       .optional()
       .describe("A category id from list_categories, such as `t-shirts`."),
-    brands: z.array(publicIdSchema).max(20).default([]),
+    brands: z
+      .array(publicIdSchema)
+      .max(20)
+      .default([])
+      .describe(
+        "Only these brands, by name such as `Gildan` or `Bella+Canvas`. An exact name wins; a name matching several brands returns an error naming them. includeFacets lists them."
+      ),
     suppliers: z
       .array(supplierIdSchema)
       .max(PUBLIC_SUPPLIER_IDS.length)
@@ -54,15 +62,32 @@ export const searchProductsInputSchema = z
       )
       .default({})
       .describe(
-        'Spec filters, any value per field, such as { "fit": ["classic"], "material": ["cotton"] }. includeFacets lists the values.'
+        'Spec filters, any value per field, such as { "fit": ["classic"], "material": ["cotton"] }. An exact value wins; a value matching several returns an error naming them. includeFacets lists the values.'
       ),
-    minWeightOz: z.number().finite().nonnegative().max(100).optional(),
-    maxWeightOz: z.number().finite().nonnegative().max(100).optional(),
+    minWeightOz: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(100)
+      .optional()
+      .describe("Lightest product weight to include, in ounces."),
+    maxWeightOz: z
+      .number()
+      .finite()
+      .nonnegative()
+      .max(100)
+      .optional()
+      .describe("Heaviest product weight to include, in ounces."),
     pricedOnly: z
       .boolean()
       .default(false)
       .describe("Only products with a delivered price for the destination."),
-    sort: z.enum(SEARCH_SORTS).default("relevance"),
+    sort: z
+      .enum(SEARCH_SORTS)
+      .default("relevance")
+      .describe(
+        "Result order. cheapest and priciest use the starting delivered price; most-suppliers puts the most widely sold products first."
+      ),
     destination: destinationSchema.default("US"),
     currency: optionalCurrencySchema,
     includeFacets: z
@@ -81,46 +106,93 @@ export const searchProductsInputSchema = z
 export type SearchProductsInput = z.infer<typeof searchProductsInputSchema>;
 
 const facetValueSchema = z.strictObject({
-  value: z.string(),
-  count: z.number().int().nonnegative(),
+  value: z.string().describe("The value to pass back in a filter."),
+  count: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe("How many products match this value."),
 });
 const searchProductSchema = z.strictObject({
-  canonicalProductId: canonicalPathSegmentSchema,
-  name: z.string(),
-  brand: z.string().nullable(),
-  category: z.string(),
-  url: z.url(),
-  audience: z.string(),
-  weightOz: z.number().nullable(),
-  highlights: z.array(z.string()),
-  suppliers: z.array(z.string()),
-  /** Suppliers with a delivered price for the destination. */
-  pricedSuppliers: z.array(z.string()),
-  /**
-   * The lowest delivered price (product plus shipping) across suppliers'
-   * usual configuration; null when no supplier has one. Compare a specific
-   * size or colour with compare_product.
-   */
-  startingPrice: z.number().nullable(),
+  canonicalProductId: canonicalPathSegmentSchema.describe(
+    "The product's id, to pass to get_product, get_product_options or compare_product."
+  ),
+  name: z.string().describe("The product's name."),
+  brand: z
+    .string()
+    .nullable()
+    .describe("The brand, such as Gildan; null when the product has none."),
+  category: z
+    .string()
+    .describe("The category id the product belongs to, such as `t-shirts`."),
+  url: z.url().describe("The product's page on POD Benchmark."),
+  audience: z
+    .string()
+    .describe("Who the product is made for, such as unisex, mens or kids."),
+  weightOz: z
+    .number()
+    .nullable()
+    .describe("The product's weight in ounces; null when unknown."),
+  highlights: z
+    .array(z.string())
+    .describe(
+      "Short facts about the product, such as fabric, fit or print method."
+    ),
+  suppliers: z
+    .array(z.string())
+    .describe("Ids of the suppliers that sell this product."),
+  pricedSuppliers: z
+    .array(z.string())
+    .describe(
+      "Ids of those suppliers that have a delivered price for the destination; empty when none."
+    ),
+  startingPrice: z
+    .number()
+    .nullable()
+    .describe(
+      "The lowest delivered price (product plus shipping) across suppliers' usual configuration, in the response currency; null when no supplier has one. Compare a specific size or colour with compare_product."
+    ),
 });
 export const searchProductsOutputSchema = publicResult({
-  destination: z.enum(TARGET_DESTINATIONS),
-  currency: CurrencySchema,
-  products: z.array(searchProductSchema),
+  destination: z
+    .enum(TARGET_DESTINATIONS)
+    .describe("The buyer's country these prices are for."),
+  currency: CurrencySchema.describe(
+    "Currency for every price, such as USD, GBP or EUR."
+  ),
+  products: z
+    .array(searchProductSchema)
+    .describe("The matching products, in the requested order."),
   ...pageOutputShape,
   facets: z
     .strictObject({
-      brands: z.array(facetValueSchema),
-      suppliers: z.array(facetValueSchema),
-      audiences: z.array(facetValueSchema),
-      specs: z.record(z.string(), z.array(facetValueSchema)),
+      brands: z
+        .array(facetValueSchema)
+        .describe("Brand values and how many products each matches."),
+      suppliers: z
+        .array(facetValueSchema)
+        .describe("Supplier values and how many products each matches."),
+      audiences: z
+        .array(facetValueSchema)
+        .describe("Audience values and how many products each matches."),
+      specs: z
+        .record(z.string(), z.array(facetValueSchema))
+        .describe(
+          "Counts per spec field, keyed by field such as `fit` or `material`."
+        ),
     })
-    .nullable(),
+    .nullable()
+    .describe("Filter counts when includeFacets was true; null otherwise."),
 });
 export type SearchProductsOutput = z.infer<typeof searchProductsOutputSchema>;
 
 export const listCategoriesInputSchema = z.strictObject({
-  query: z.string().trim().max(200).default(""),
+  query: z
+    .string()
+    .trim()
+    .max(200)
+    .default("")
+    .describe("Words in the category name, such as `mugs`. Leave empty for all."),
   parent: publicIdSchema
     .optional()
     .describe("Only the children of this category."),
@@ -132,56 +204,151 @@ export const listCategoriesInputSchema = z.strictObject({
     .int()
     .min(1)
     .max(CATEGORIES_PAGE_LIMIT_MAX)
-    .default(50),
+    .default(50)
+    .describe(limitDescription),
 });
 export const listCategoriesOutputSchema = publicResult({
-  destination: z.enum(TARGET_DESTINATIONS),
-  currency: CurrencySchema,
-  categories: z.array(
-    z.strictObject({
-      id: z.string(),
-      name: z.string(),
-      parent: z.string().nullable(),
-      url: z.url(),
-      productCount: z.number().int().nonnegative(),
-      pricedProductCount: z.number().int().nonnegative(),
-      supplierCount: z.number().int().nonnegative(),
-      startingPrice: z.number().nullable(),
-    })
+  destination: z
+    .enum(TARGET_DESTINATIONS)
+    .describe("The buyer's country these prices are for."),
+  currency: CurrencySchema.describe(
+    "Currency for every price, such as USD, GBP or EUR."
   ),
+  categories: z
+    .array(
+      z.strictObject({
+        id: z
+          .string()
+          .describe("The category id, to pass to search_products as `category`."),
+        name: z.string().describe("The category's display name."),
+        parent: z
+          .string()
+          .nullable()
+          .describe("The parent category's id; null for a top-level category."),
+        url: z.url().describe("The category's page on POD Benchmark."),
+        productCount: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe("How many products the category has."),
+        pricedProductCount: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe(
+            "How many of them have a delivered price for the destination."
+          ),
+        supplierCount: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe(
+            "How many suppliers have a delivered price for a product in the category."
+          ),
+        startingPrice: z
+          .number()
+          .nullable()
+          .describe(
+            "The lowest delivered price in the category, in the response currency; null when nothing is priced."
+          ),
+      })
+    )
+    .describe("The matching categories."),
   ...pageOutputShape,
 });
 
 export const getProductInputSchema = z.strictObject({
-  canonicalProductId: canonicalPathSegmentSchema,
-  similarLimit: z.number().int().min(0).max(20).default(5),
+  canonicalProductId: canonicalProductIdSchema,
+  similarLimit: z
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .default(5)
+    .describe("How many similar products to return. 0 skips them."),
 });
 export const getProductOutputSchema = publicResult({
-  product: z.strictObject({
-    canonicalProductId: z.string(),
-    name: z.string(),
-    brand: z.string().nullable(),
-    model: z.string().nullable(),
-    category: z.strictObject({ id: z.string(), name: z.string() }).nullable(),
-    url: z.url().nullable(),
-    audience: z.string().nullable(),
-    description: z.string().nullable(),
-    highlights: z.array(z.string()),
-    printMethods: z.array(z.string()),
-    specs: z.record(z.string(), z.string()),
-    faqs: z.array(z.strictObject({ question: z.string(), answer: z.string() })),
-  }),
-  similar: z.array(
-    z.strictObject({
-      canonicalProductId: z.string(),
-      name: z.string(),
-      url: z.url(),
-      similarity: z.string(),
-      sharedTraits: z.array(z.string()),
-      differences: z.array(z.string()),
+  product: z
+    .strictObject({
+      canonicalProductId: z.string().describe("The product's id."),
+      name: z.string().describe("The product's name."),
+      brand: z
+        .string()
+        .nullable()
+        .describe("The brand, such as Gildan; null when the product has none."),
+      model: z
+        .string()
+        .nullable()
+        .describe("The brand's model code, such as `3001`; null when none."),
+      category: z
+        .strictObject({
+          id: z.string().describe("The category id."),
+          name: z.string().describe("The category's display name."),
+        })
+        .nullable()
+        .describe("The category the product belongs to; null when it has none."),
+      url: z
+        .url()
+        .nullable()
+        .describe("The product's page on POD Benchmark; null when it has none."),
+      audience: z
+        .string()
+        .nullable()
+        .describe("Who the product is made for, such as unisex or mens."),
+      description: z
+        .string()
+        .nullable()
+        .describe("A description of the product in words."),
+      highlights: z
+        .array(z.string())
+        .describe("Short facts about the product, such as fabric and fit."),
+      printMethods: z
+        .array(z.string())
+        .describe(
+          "Print methods the product supports, such as DTG or embroidery."
+        ),
+      specs: z
+        .record(z.string(), z.string())
+        .describe(
+          "Product specs as label and value, such as `fabric`: `100% cotton`."
+        ),
+      faqs: z
+        .array(
+          z.strictObject({
+            question: z.string().describe("The question."),
+            answer: z.string().describe("The answer."),
+          })
+        )
+        .describe("Questions sellers ask about this product."),
     })
-  ),
-  similarCount: z.number().int().nonnegative(),
+    .describe("The product asked about."),
+  similar: z
+    .array(
+      z.strictObject({
+        canonicalProductId: z
+          .string()
+          .describe("The similar product's id."),
+        name: z.string().describe("The similar product's name."),
+        url: z.url().describe("The similar product's page on POD Benchmark."),
+        similarity: z
+          .string()
+          .describe(
+            "How close it is: close alternative or acceptable substitute."
+          ),
+        sharedTraits: z
+          .array(z.string())
+          .describe("What it has in common with the product."),
+        differences: z
+          .array(z.string())
+          .describe("Where it differs in a way that matters."),
+      })
+    )
+    .describe("Other products that could stand in for this one."),
+  similarCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe("How many similar products exist in total."),
 });
 
 export const resolveSupplierLinkInputSchema = z.strictObject({
@@ -195,24 +362,39 @@ export const resolveSupplierLinkInputSchema = z.strictObject({
     ),
 });
 const resolvedChoiceSchema = z.strictObject({
-  canonicalProductId: z.string(),
-  name: z.string(),
-  supplierId: z.string(),
-  supplierProductName: z.string().nullable(),
-  url: z.url(),
-  /** What the link selects, ready for compare_product `choices`; empty for the product's usual choice. */
-  choices: z.record(z.string(), z.string()),
+  canonicalProductId: z
+    .string()
+    .describe("The product's id, to pass to compare_product."),
+  name: z.string().describe("The product's name."),
+  supplierId: z.string().describe("The supplier the link points at."),
+  supplierProductName: z
+    .string()
+    .nullable()
+    .describe("The product's name at that supplier; null when unknown."),
+  url: z.url().describe("The product's page on POD Benchmark."),
+  choices: z
+    .record(z.string(), z.string())
+    .describe(
+      "What the link selects, ready for compare_product `choices`; empty for the product's usual choice."
+    ),
 });
 export const resolveSupplierLinkOutputSchema = publicResult({
-  status: z.enum([
-    "resolved",
-    "ambiguous",
-    "unsupported",
-    "no-match",
-    "configuration-unavailable",
-    "unavailable",
-  ]),
-  /** The match when resolved; every candidate when ambiguous. */
-  matches: z.array(resolvedChoiceSchema),
-  message: z.string(),
+  status: z
+    .enum([
+      "resolved",
+      "ambiguous",
+      "unsupported",
+      "no-match",
+      "configuration-unavailable",
+      "unavailable",
+    ])
+    .describe(
+      "resolved when one product matched, ambiguous when several did, otherwise why nothing matched."
+    ),
+  matches: z
+    .array(resolvedChoiceSchema)
+    .describe(
+      "The matched product, or every candidate when ambiguous; empty when nothing matched."
+    ),
+  message: z.string().describe("What to do next, in words."),
 });

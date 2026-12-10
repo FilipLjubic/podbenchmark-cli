@@ -30,11 +30,6 @@ export type SupplierOperatingFactResolutionState = z.infer<
   typeof SupplierOperatingFactResolutionStateSchema
 >;
 
-/**
- * Derived confidence. Dates schedule internal rechecks for general facts; the
- * five explicit onboarding keys instead become unknown at their evidence
- * deadline (supplier-operating-fact-policy.ts). Stored resolution is unchanged.
- */
 const SupplierOperatingFactEffectiveStateSchema =
   SupplierOperatingFactResolutionStateSchema;
 export type SupplierOperatingFactEffectiveState = z.infer<

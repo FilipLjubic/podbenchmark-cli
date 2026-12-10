@@ -89,18 +89,6 @@ export type DestinationQuoteOutcome = {
   sourceDestination: string | null;
 };
 
-export type DestinationQuoteAttemptEvidence = {
-  id: string;
-  outcome: DestinationQuoteAttemptOutcome;
-  reasonCode: DestinationQuoteReasonCode;
-  provenance: DestinationQuoteProvenance;
-  priceAuthority: PriceAuthority | null;
-  destination: string;
-  attemptedAt: string;
-  observedAt: string | null;
-  expiresAt: string | null;
-};
-
 type DeriveDestinationQuoteOutcomeInput = {
   lifecycleStatus: string;
   pricingComplete: boolean;
@@ -213,42 +201,5 @@ export function deriveDestinationQuoteOutcome(
     reasonCode: "direct-quote",
     source: input.source ?? "product-summary",
     provenance: "legacy-summary",
-  };
-}
-
-/**
- * Converts the latest persisted attempt for an exact quote context into the
- * supplier-neutral outcome consumed by runtime selection. Observation and
- * optional expiry timestamps are provenance only; time does not rewrite the
- * supplier outcome.
- */
-export function deriveDestinationQuoteOutcomeFromAttempt(input: {
-  attempt: DestinationQuoteAttemptEvidence | null;
-  requestedDestination: string;
-}): DestinationQuoteOutcome {
-  const attempt = input.attempt;
-  if (!attempt) {
-    return {
-      state: "unknown",
-      reasonCode: "not-attempted",
-      source: "quote-attempt",
-      observedAt: null,
-      authority: null,
-      provenance: null,
-      requestedDestination: input.requestedDestination,
-      sourceDestination: null,
-    };
-  }
-
-  const observedAt = attempt.observedAt ?? attempt.attemptedAt;
-  return {
-    state: attempt.outcome,
-    reasonCode: attempt.reasonCode,
-    source: "quote-attempt",
-    observedAt,
-    authority: attempt.priceAuthority,
-    provenance: attempt.provenance,
-    requestedDestination: input.requestedDestination,
-    sourceDestination: attempt.destination,
   };
 }

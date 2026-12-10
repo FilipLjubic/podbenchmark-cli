@@ -7,8 +7,6 @@ import {
   supplierOptionLinkUrlIssue,
 } from "./supplier-option-link-target";
 
-// Browser code imports the schema-free contract directly; these re-exports
-// keep server callers on one path.
 export {
   readSupplierOptionLinkTarget,
   SUPPLIER_OPTION_LINK_SELECTIONS,

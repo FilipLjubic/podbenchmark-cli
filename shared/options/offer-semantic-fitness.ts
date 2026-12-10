@@ -59,8 +59,7 @@ export type OfferSemanticReason = {
     | "canonical-specs-invalid"
     | "product-specs-invalid"
     | "product-spec-type-unknown"
-    | "runtime-semantic-policy-incomplete"
-    | "canonical-alternative";
+    | "runtime-semantic-policy-incomplete";
   field?: string;
   componentRole?: ComponentRole;
   canonicalValue?: string;
@@ -77,10 +76,18 @@ export type OfferSemanticFitness = {
   reasons: OfferSemanticReason[];
 };
 
+export type OfferSemanticCanonical = {
+  specs: unknown;
+  brand: string | null;
+  model: string | null;
+  data: unknown;
+  audienceAgeGroup: string | null;
+  audienceGenderFit: string | null;
+};
+
 type SemanticFieldPolicy = {
   critical: readonly string[];
   hardGates: readonly string[];
-  runtimeReady?: boolean;
 };
 
 const BASE_SEMANTIC_FIELD_POLICIES: Record<
@@ -134,38 +141,24 @@ const BASE_SEMANTIC_FIELD_POLICIES: Record<
 };
 
 /**
- * Returns only selected-profile fields that can affect this canonical's
- * semantic fitness. Product-invariant facts already arrive in Product.specs;
- * querying the global union for every category only retransmits unused facts.
+ * Returns only selected-profile fields that can affect any compared
+ * canonical's semantic fitness. Product-invariant facts already arrive in
+ * Product.specs; querying the global union for every category only
+ * retransmits unused facts.
  */
 export function getOfferSemanticProfileFactFields(input: {
-  canonicalSpecs: unknown;
-  canonicalIdentity?: {
-    audienceAgeGroup?: string | null;
-    audienceGenderFit?: string | null;
-  };
+  canonicals: readonly Pick<
+    OfferSemanticCanonical,
+    "specs" | "audienceAgeGroup" | "audienceGenderFit"
+  >[];
   /** Apparel offers also carry the print decoration they are ranked by. */
   categorySlug?: string | null;
 }): string[] {
-  const decorationFields = printDecorationSurfaceForCategory(input.categorySlug)
-    ? [PRINT_DECORATION_FACT_FIELD]
-    : [];
-  const canonicalResult = productSpecsSchema.safeParse(input.canonicalSpecs);
-  if (!canonicalResult.success) return decorationFields;
-
-  const canonicalSpecs = canonicalResult.data;
-  const policy = getSemanticFieldPolicy(canonicalSpecs);
   const candidates = [
-    ...policy.critical.filter(
-      field => readSpecField(canonicalSpecs, field) !== undefined,
-    ),
-    ...(canonicalAudienceConstraint("audienceAgeGroup", input.canonicalIdentity?.audienceAgeGroup)
-      ? ["audienceAgeGroup"]
+    ...(printDecorationSurfaceForCategory(input.categorySlug)
+      ? [PRINT_DECORATION_FACT_FIELD]
       : []),
-    ...(canonicalAudienceConstraint("audienceGenderFit", input.canonicalIdentity?.audienceGenderFit)
-      ? ["audienceGenderFit"]
-      : []),
-    ...decorationFields,
+    ...input.canonicals.flatMap(canonicalSemanticFactFields),
   ];
 
   return [...new Set(candidates)]
@@ -175,6 +168,29 @@ export function getOfferSemanticProfileFactFields(input: {
         "profile-scoped",
     )
     .sort();
+}
+
+function canonicalSemanticFactFields(
+  canonical: Pick<
+    OfferSemanticCanonical,
+    "specs" | "audienceAgeGroup" | "audienceGenderFit"
+  >
+): string[] {
+  const canonicalResult = productSpecsSchema.safeParse(canonical.specs);
+  if (!canonicalResult.success) return [];
+
+  const canonicalSpecs = canonicalResult.data;
+  return [
+    ...getSemanticFieldPolicy(canonicalSpecs).critical.filter(
+      field => readSpecField(canonicalSpecs, field) !== undefined,
+    ),
+    ...(canonicalAudienceConstraint("audienceAgeGroup", canonical.audienceAgeGroup)
+      ? ["audienceAgeGroup"]
+      : []),
+    ...(canonicalAudienceConstraint("audienceGenderFit", canonical.audienceGenderFit)
+      ? ["audienceGenderFit"]
+      : []),
+  ];
 }
 
 export function deriveOfferSemanticFitness(input: {
@@ -189,7 +205,7 @@ export function deriveOfferSemanticFitness(input: {
     audienceGenderFit?: string | null;
   };
   productName?: string | null;
-  selectedProfileFacts?: readonly SelectedSourceVariantProfileFact[];
+  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
 }): OfferSemanticFitness {
   const canonicalResult = productSpecsSchema.safeParse(input.canonicalSpecs);
   if (!canonicalResult.success) {
@@ -203,21 +219,6 @@ export function deriveOfferSemanticFitness(input: {
 
   const canonicalSpecs = canonicalResult.data;
   const productSpecs = productResult.data;
-  if (input.sourceKind === "canonical-alternative") {
-    // The row belongs to a different canonical. Comparing its product specs
-    // against the source canonical would turn intentional substitute
-    // differences into false hard rejects. The CanonicalAlternative relation
-    // remains the authority until the alternative canonical is loaded here.
-    return {
-      band: "fallback-fit",
-      evidence: "mapping-only",
-      sourceKind: input.sourceKind,
-      comparedFields: [],
-      missingFields: [],
-      mismatchedFields: [],
-      reasons: [{ code: "canonical-alternative" }],
-    };
-  }
   if (productSpecs.type === "unknown" && canonicalSpecs.type !== "unknown") {
     return {
       ...mappingOnlyFitness(input.sourceKind, "product-spec-type-unknown"),
@@ -292,7 +293,6 @@ export function deriveOfferSemanticFitness(input: {
       Boolean(input.canonicalIdentity?.model),
     missingFields,
     mismatchedFields,
-    fieldPolicyReady: policy.runtimeReady !== false,
   });
   if (!runtimePolicyReady) {
     reasons.push({ code: "runtime-semantic-policy-incomplete" });
@@ -361,7 +361,6 @@ type SemanticIdentityField = {
   aliasMatch: boolean;
 };
 
-/** Canonical class scope is separate from equality between two selected profiles. */
 function canonicalAudienceConstraint(field: "audienceAgeGroup" | "audienceGenderFit", value: string | null | undefined): string | null {
   if (!value || value === "not_applicable" || (field === "audienceAgeGroup" && value === "all_ages")) return null;
   return value;
@@ -370,7 +369,7 @@ function canonicalAudienceConstraint(field: "audienceAgeGroup" | "audienceGender
 function compareIdentityField(input: {
   identityField: SemanticIdentityField;
   productName: string | null | undefined;
-  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | undefined;
+  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
   sourceKind: OfferSemanticSourceKind;
   productSpecs: ProductSpecs;
   outcome: SemanticComparisonOutcome;
@@ -414,7 +413,7 @@ function compareIdentityField(input: {
   }
   outcome.mismatchedFields.push(identityField.field);
   const hardIdentityMismatch =
-    input.sourceKind === "exact-mapping" ||
+    input.sourceKind !== "closest-mapping" ||
     identityField.field === "audienceAgeGroup" ||
     identityField.field === "audienceGenderFit";
   outcome.hasHardMismatch ||= hardIdentityMismatch;
@@ -439,7 +438,7 @@ function compareIdentitySemanticFields(input: {
       }
     | undefined;
   productName: string | null | undefined;
-  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | undefined;
+  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
   sourceKind: OfferSemanticSourceKind;
   productSpecs: ProductSpecs;
 }): SemanticComparisonOutcome {
@@ -509,7 +508,7 @@ function compareIdentitySemanticFields(input: {
 function compareCriticalSemanticFields(input: {
   canonicalSpecs: ProductSpecs;
   productSpecs: ProductSpecs;
-  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | undefined;
+  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
   sourceKind: OfferSemanticSourceKind;
   canonicalCriticalFields: readonly string[];
   policy: SemanticFieldPolicy;
@@ -684,9 +683,6 @@ function resolveStructuredBand(input: {
     return "fallback-fit";
   }
   if (input.sourceKind === "exact-mapping") {
-    // A non-gating mismatch may be a variant-sensitive product-level fact
-    // (for example, a multi-capacity mug). Keep the reviewed identity band but
-    // mark the evidence partial so the selector falls back to reviewed order.
     return "canonical-fit";
   }
   return "compatible-fit";
@@ -705,31 +701,33 @@ function getSemanticFieldPolicy(
   );
   if (material === "canvas") {
     return {
-      // A stretched-canvas support frame is not the same concept as the
-      // decorative frame used by poster products. Until those facts have
-      // separate fields, comparing frameIncluded here creates false rejects.
       critical: [
         "material",
+        "decorativeFrameIncluded",
+        "stretcherFrameIncluded",
         "finish",
         "edgeTreatment",
         "archivalGrade",
         "wrapDepthMm",
       ],
-      hardGates: ["material"],
-      runtimeReady: false,
+      hardGates: [
+        "material",
+        "decorativeFrameIncluded",
+        "stretcherFrameIncluded",
+      ],
     };
   }
 
   return {
     critical: [
       "material",
-      "frameIncluded",
+      "decorativeFrameIncluded",
       "paperClass",
       "finish",
       "archivalGrade",
       "substrateWeightGsm",
     ],
-    hardGates: ["material", "frameIncluded"],
+    hardGates: ["material", "decorativeFrameIncluded"],
   };
 }
 
@@ -743,7 +741,6 @@ function readSemanticText(value: unknown): string | null {
   return text.trim() ? text : null;
 }
 
-/** Decode a fact or spec value into the JSON traversal contract. */
 function readSemanticValue(value: unknown): JsonTraversalValue | undefined {
   if (value === undefined) return undefined;
   const parsed = JsonValueSchema.safeParse(value);
@@ -759,7 +756,7 @@ function readSpecField(specs: ProductSpecs, field: string): JsonTraversalValue |
 function resolveSelectedSemanticField(input: {
   field: string;
   productSpecs: ProductSpecs;
-  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | undefined;
+  selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
 }): {
   value: JsonTraversalValue | undefined;
   state:
@@ -769,9 +766,13 @@ function resolveSelectedSemanticField(input: {
     | "incomplete"
     | "conflicting";
 } {
+  const productValue = readSpecField(input.productSpecs, input.field);
+  if (input.selectedProfileFacts === null) {
+    return { value: productValue, state: "product-invariant" };
+  }
   const resolved = resolveSelectedProfileFact({
     field: input.field,
-    productValue: readSpecField(input.productSpecs, input.field),
+    productValue,
     facts: input.selectedProfileFacts,
   });
   return { value: readSemanticValue(resolved.value), state: resolved.state };
@@ -829,19 +830,7 @@ function identityValuesEqual(
     return shorter.length >= 6 && longer.startsWith(shorter);
   }
   if (field !== "model") return false;
-
-  const shorter =
-    normalizedLeft.length <= normalizedRight.length
-      ? normalizedLeft
-      : normalizedRight;
-  const longer = shorter === normalizedLeft ? normalizedRight : normalizedLeft;
-  if (
-    shorter.length >= 3 &&
-    longer.length - shorter.length <= 3 &&
-    longer.endsWith(shorter)
-  ) {
-    return true;
-  }
+  if (modelCodesEqual(normalizedLeft, normalizedRight)) return true;
 
   const leftTokens = identityTokens(leftText);
   const rightTokens = identityTokens(rightText);
@@ -868,6 +857,17 @@ function identityValuesEqual(
     );
   }
   return false;
+}
+
+function modelCodesEqual(left: string, right: string): boolean {
+  if (left === right) return true;
+  const [shorter, longer] =
+    left.length <= right.length ? [left, right] : [right, left];
+  return (
+    shorter.length >= 3 &&
+    longer.length - shorter.length <= 3 &&
+    longer.endsWith(shorter)
+  );
 }
 
 function normalizeIdentityValue(field: string, value: string): string {
@@ -915,32 +915,35 @@ function canonicalIdentityAliasMatchesModel(input: {
   productModel: string | null;
   productName: string | null;
 }): boolean {
-  const normalizedProductName = input.productName
-    ? normalizeIdentityValue("model", input.productName)
-    : null;
-
-  return input.aliases.some(alias => {
-    if (
-      normalizedProductName &&
-      normalizeIdentityValue("model", alias) === normalizedProductName
-    ) {
-      return true;
-    }
-    if (!input.productModel) return false;
-    return identityTokens(alias).some(token =>
-      identityValuesEqual("model", token, input.productModel)
+  if (input.productModel) {
+    const productModel = normalizeIdentityValue("model", input.productModel);
+    return input.aliases.some(alias =>
+      modelCodesEqual(normalizeIdentityValue("model", alias), productModel)
     );
-  });
+  }
+  if (!input.productName) return false;
+  const productName = normalizeIdentityValue("model", input.productName);
+  return input.aliases.some(
+    alias => normalizeIdentityValue("model", alias) === productName
+  );
 }
 
-export function parseCanonicalIdentityAliases(data: unknown): string[] {
+/**
+ * The names that identify a canonical for one supplier listing: the
+ * canonical's own aliases plus any alias reviewed for that listing alone
+ * (`data.listingAliases[productId]`).
+ */
+export function parseCanonicalIdentityAliases(
+  data: unknown,
+  productId: string
+): string[] {
   const record = readUnknownRecord(data);
   if (!record) return [];
-  const aliases = record.aliases;
-  if (!Array.isArray(aliases)) return [];
+  const aliases = Array.isArray(record.aliases) ? record.aliases : [];
+  const listingAlias = readUnknownRecord(record.listingAliases)?.[productId];
 
   const values = new Set<string>();
-  for (const alias of aliases) {
+  for (const alias of [...aliases, listingAlias]) {
     const text = readSemanticText(alias);
     if (text) values.add(text.trim());
   }
@@ -952,13 +955,11 @@ function isRuntimeSemanticPolicyReady(input: {
   hasBrandedIdentity: boolean;
   missingFields: readonly string[];
   mismatchedFields: readonly string[];
-  fieldPolicyReady: boolean;
 }): boolean {
   if (input.missingFields.length > 0 || input.mismatchedFields.length > 0) {
     return false;
   }
   if (input.hasBrandedIdentity) return true;
-  if (!input.fieldPolicyReady) return false;
   return (
     input.type === "wall-art" ||
     input.type === "drinkware" ||

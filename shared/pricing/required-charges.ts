@@ -9,8 +9,6 @@ import {
   isUnqualifiedPricingContextEligible,
 } from "./pricing-context";
 
-// Browser code imports `pricing-context` directly so the schema library stays
-// out of its bundle; server code keeps one path through this module.
 export {
   EXISTING_SUPPLIER_DESIGN_BASIS,
   INCLUDED_SUPPLIER_DIGITISATION_BASIS,
@@ -18,74 +16,105 @@ export {
   isEmbroideryPricingMethod,
 };
 
-/**
- * A known compulsory charge with unresolved order/design context cannot become
- * a complete comparison price. Source options and active offers remain retained.
- * This guard does not calculate charges or infer zero from an unresolved fee.
- *
- * An offer whose price holds only for a stated design history carries
- * `requiredCharges.pricingContext`. The context is validated here once; a
- * flagged offer without a valid context is never complete.
- */
-
 const nonBlank = z.string().min(1).max(200).refine(value => value.trim().length > 0);
 const evidenceText = z.string().min(1).max(600).refine(value => value.trim().length > 0);
 const conditionsSchema = z.array(evidenceText).max(12);
 
-/** A rate is evidence, not a charge payable for unspecified artwork. */
 const setupFeeSchema = z.strictObject({
-  kind: z.enum(["standard", "text-only", "image", "adjustment", "back-or-side", "setup"]),
-  amount: z.number().finite().nonnegative(),
-  /** Original supplier currency; never converted along with the unit price. */
-  currency: z.enum(SUPPORTED_CURRENCIES),
-  taxBasis: z.enum(["ex-vat", "unknown"]),
-  scope: z.enum(["per-design", "per-design-and-area", "per-order", "per-unit", "unknown"]),
-  source: evidenceText,
-  conditions: conditionsSchema,
+  kind: z
+    .enum(["standard", "text-only", "image", "adjustment", "back-or-side", "setup"])
+    .describe(
+      "What the fee is for: standard, text-only, image, adjustment, back-or-side or setup."
+    ),
+  amount: z.number().finite().nonnegative().describe("The fee amount in its own currency."),
+  currency: z
+    .enum(SUPPORTED_CURRENCIES)
+    .describe("Original supplier currency; never converted along with the unit price."),
+  taxBasis: z
+    .enum(["ex-vat", "unknown"])
+    .describe("Whether the fee is quoted before VAT (ex-vat) or unclear."),
+  scope: z
+    .enum(["per-design", "per-design-and-area", "per-order", "per-unit", "unknown"])
+    .describe(
+      "What the fee applies to: per design, per design and area, per order, per unit or unknown."
+    ),
+  source: evidenceText.describe("What the supplier states about this fee."),
+  conditions: conditionsSchema.describe("What must hold for this fee to apply."),
 });
 
 const newDesignSetupSchema = z.discriminatedUnion("status", [
   z.strictObject({
-    status: z.literal("listed"),
-    fees: z.array(setupFeeSchema).min(1).max(8),
-    applicability: z.enum(["design-dependent", "selected"]),
-    // Scope records the supplier's stated billing grain. Quantity, tax and duty
-    // calculation remain unmodelled, even when that grain is established.
-    application: z.literal("not-modelled"),
-    includedInDeliveredTotal: z.literal(false),
+    status: z.literal("listed").describe("The supplier lists a setup charge."),
+    fees: z
+      .array(setupFeeSchema)
+      .min(1)
+      .max(8)
+      .describe("The setup fees the supplier lists."),
+    applicability: z
+      .enum(["design-dependent", "selected"])
+      .describe(
+        "design-dependent when the fee depends on the artwork, selected when one fee applies to this order."
+      ),
+    application: z
+      .literal("not-modelled")
+      .describe(
+        "Always not-modelled: the charge is disclosed but never added to a total."
+      ),
+    includedInDeliveredTotal: z
+      .literal(false)
+      .describe("Always false: setup charges stay outside the delivered total."),
   }).refine(setup => setup.applicability !== "selected" || setup.fees.length === 1,
     "A selected setup charge must identify exactly one applicable fee."),
   z.strictObject({
-    status: z.literal("included"),
-    source: evidenceText,
-    conditions: conditionsSchema,
+    status: z
+      .literal("included")
+      .describe("Digitisation is included, so there is no setup charge."),
+    source: evidenceText.describe("What the supplier states about the inclusion."),
+    conditions: conditionsSchema.describe("What must hold for the inclusion."),
   }),
   z.strictObject({
-    status: z.literal("unknown"),
-    reason: evidenceText,
-    source: evidenceText.optional(),
+    status: z
+      .literal("unknown")
+      .describe("Whether a setup charge applies could not be established."),
+    reason: evidenceText.describe("Why the setup charge is unknown."),
+    source: evidenceText.optional().describe("What the supplier states, when it says anything."),
   }),
 ]);
 
 const physicalSelectionSchema = z.strictObject({
-  /** `sku-option` changes the unit price; `standard-configuration` is a fixed default. */
-  kind: z.enum(["sku-option", "standard-configuration"]),
-  axisId: nonBlank,
-  valueId: nonBlank,
-  axisLabel: nonBlank,
-  valueLabel: nonBlank,
+  kind: z
+    .enum(["sku-option", "standard-configuration"])
+    .describe(
+      "sku-option changes the unit price; standard-configuration is a fixed default."
+    ),
+  axisId: nonBlank.describe("The option field's id, such as size."),
+  valueId: nonBlank.describe("The chosen value's id."),
+  axisLabel: nonBlank.describe("The option field as shown, such as Size."),
+  valueLabel: nonBlank.describe("The chosen value as shown, such as Adult M."),
 });
 
 export const supplierPricingContextSchema = z
   .strictObject({
-    basis: z.enum([EXISTING_SUPPLIER_DESIGN_BASIS, INCLUDED_SUPPLIER_DIGITISATION_BASIS]),
-    policyId: nonBlank,
-    policyVersion: nonBlank,
-    source: evidenceText,
-    /** What must remain true for this concrete recurring unit price. */
-    recurringConditions: conditionsSchema,
-    newDesignSetup: newDesignSetupSchema,
-    physicalSelections: z.array(physicalSelectionSchema).max(8),
+    basis: z
+      .enum([EXISTING_SUPPLIER_DESIGN_BASIS, INCLUDED_SUPPLIER_DIGITISATION_BASIS])
+      .describe(
+        "What the price assumes: an existing design the seller already has, or included digitisation."
+      ),
+    policyId: nonBlank.describe("Which pricing policy this context follows."),
+    policyVersion: nonBlank.describe("The version of that pricing policy."),
+    source: evidenceText.describe(
+      "What the supplier states about this price, in its own words."
+    ),
+    recurringConditions: conditionsSchema.describe(
+      "What must remain true for this recurring unit price."
+    ),
+    newDesignSetup: newDesignSetupSchema.describe(
+      "How a new design's setup is charged, or that it is included."
+    ),
+    physicalSelections: z
+      .array(physicalSelectionSchema)
+      .max(8)
+      .describe("The supplier options this price was quoted for."),
   })
   .refine(
     context =>
@@ -144,14 +173,18 @@ const chargeCompletenessSchema = z.object({
   requiredCharges: z
     .object({
       complete: z.boolean(),
-      setup: z.unknown().optional(),
       pricingContext: z.unknown().optional(),
     })
     .optional(),
 });
 
-const setupAmountSchema = z.object({ feeGbp: z.number().finite().nonnegative() }).loose();
-type SetupAmount = z.infer<typeof setupAmountSchema>;
+const servableChargesSchema = z.looseObject({ pricingContext: z.unknown().optional() });
+
+export function servableRequiredChargesJson(json: string): string {
+  const parsed = servableChargesSchema.safeParse(JSON.parse(json));
+  if (!parsed.success || readSupplierPricingContext(parsed.data.pricingContext).status !== "invalid") return json;
+  return JSON.stringify({ ...parsed.data, complete: false });
+}
 
 /** Read the context at its persisted owner without borrowing another offer's. */
 export function readRequiredSupplierPricingContext(data: unknown): SupplierPricingContextRead {
@@ -160,18 +193,6 @@ export function readRequiredSupplierPricingContext(data: unknown): SupplierPrici
   return parsed.success
     ? readSupplierPricingContext(parsed.data.requiredCharges?.pricingContext)
     : { status: "invalid" };
-}
-
-function matchesDisclosedSetupCharge(
-  setup: SetupAmount,
-  disclosed: SupplierPricingContext["newDesignSetup"]
-): boolean {
-  if (disclosed.status !== "listed" || disclosed.fees.length !== 1) {
-    return false;
-  }
-  const fee = disclosed.fees[0];
-  return fee !== undefined && fee.kind === "setup" &&
-    fee.currency === "GBP" && setup.feeGbp === fee.amount;
 }
 
 export function readRequiredSupplierChargesComplete(
@@ -186,18 +207,9 @@ export function readRequiredSupplierChargesComplete(
   const charges = parsed.data.requiredCharges;
   if (charges === undefined) return !needsContext;
   if (charges.complete === false) return false;
-
-  const hasSetup = charges.setup !== undefined && charges.setup !== null;
   const read = readSupplierPricingContext(charges.pricingContext);
   if (read.status === "invalid") return false;
-  if (needsContext && read.status !== "valid") return false;
-  // A flagged setup fee needs the basis that qualifies the price; never zero.
-  if (hasSetup && read.status === "absent") return false;
-  if (read.status === "valid" && hasSetup) {
-    const setup = setupAmountSchema.safeParse(charges.setup);
-    return setup.success && matchesDisclosedSetupCharge(setup.data, read.context.newDesignSetup);
-  }
-  return true;
+  return !needsContext || read.status === "valid";
 }
 
 /** Numeric aggregates cannot repeat a supplier-specific recurring condition. */

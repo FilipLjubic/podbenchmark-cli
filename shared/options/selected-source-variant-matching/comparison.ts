@@ -10,6 +10,7 @@ import {
   type SelectedSourceMeasurementMatchEvaluator,
 } from "../selected-source-measurement-policy";
 import {
+  getVariantPickerPolicy,
   isStructuredApparelPickerCategory,
   WALL_ART_PICKER_CATEGORIES,
 } from "../variant-picker-policy";
@@ -58,7 +59,6 @@ export type SelectedSourceTargetVariantEvaluationInput = {
 
 export type SelectedSourceTargetVariantEvaluation = {
   classification: SelectedSourceVariantMatchClassification;
-  fallbackDistance: number | null;
   matchedFields: string[];
   fieldComparisons: SelectedSourceVariantFieldComparison[];
   disclosureReasons: string[];
@@ -98,16 +98,22 @@ type SelectedSourceFactSignature = (
 
 type SelectedSourceFactsIdentityCache = WeakMap<
   readonly SelectedSourceVariantProfileFact[],
-  Map<string, number>
+  Map<string, Map<string, number>>
 >;
 
 type SelectedSourceEvaluationCache = WeakMap<
   SelectedSourceVariantMatchingPolicy,
-  Map<string, SelectedSourceTargetVariantEvaluation>
+  Map<number | string, SelectedSourceTargetVariantEvaluation>
 >;
 
-// Bound retained comparison details, not the number of candidates evaluated.
-// Profile-scope selection visits many distinct pairs with little cache reuse.
+const IDENTITY_PAIR_RADIX = 0x4000000;
+
+function identityPairKey(sourceIdentity: number, targetIdentity: number): number | string {
+  return sourceIdentity < IDENTITY_PAIR_RADIX && targetIdentity < IDENTITY_PAIR_RADIX
+    ? sourceIdentity * IDENTITY_PAIR_RADIX + targetIdentity
+    : `${sourceIdentity}:${targetIdentity}`;
+}
+
 const MAX_CACHED_VARIANT_EVALUATIONS = 256;
 
 export function evaluateSelectedSourceTargetVariant(
@@ -120,8 +126,6 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
   cacheEquivalentFacts?: boolean;
 } = {}): SelectedSourceTargetVariantEvaluator {
   const factLookupCache: SelectedSourceFactLookupCache = new WeakMap();
-  // Facts and their nested JSON stay immutable for this evaluator's lifetime,
-  // so one canonical render per fact object serves every profile snapshot.
   const factSignatureCache = createSelectedSourceFactSignatureCache();
   const factIdentityCache = new WeakMap<SelectedSourceVariantProfileFact, SelectedSourceFactIdentity>();
   const factIdentityBySignature = new Map<string, SelectedSourceFactIdentity>();
@@ -136,8 +140,6 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
   let nextFactsIdentity = 1;
   let nextFactIdentity = 1;
 
-  // Facts and their nested JSON remain immutable for this evaluator's lifetime.
-  // Retain one canonical string even when different objects carry equal facts.
   const getFactIdentity = (fact: SelectedSourceVariantProfileFact): SelectedSourceFactIdentity => {
     const cached = factIdentityCache.get(fact);
     if (cached) return cached;
@@ -157,15 +159,21 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
     facts: readonly SelectedSourceVariantProfileFact[],
     owner: VariantPickerProfileOwner
   ): number => {
-    // Product IDs never contain NUL (boundedSelectedSourceIdentifiers), so this
-    // key is as unambiguous as the JSON pair it replaces, at a fraction of the cost.
-    const ownerKey = `${owner.productId}\u0000${owner.supplierId ?? "\u0001"}`;
-    const identities = factsIdentityCache.get(facts) ?? new Map<string, number>();
-    const cached = identities.get(ownerKey);
+    const ownerSupplierKey = owner.supplierId ?? "\u0001";
+    let identitiesByProduct = factsIdentityCache.get(facts);
+    if (!identitiesByProduct) {
+      identitiesByProduct = new Map();
+      factsIdentityCache.set(facts, identitiesByProduct);
+    }
+    let identities = identitiesByProduct.get(owner.productId);
+    if (!identities) {
+      identities = new Map();
+      identitiesByProduct.set(owner.productId, identities);
+    }
+    const cached = identities.get(ownerSupplierKey);
     if (cached !== undefined) return cached;
 
-    // Singleton caches cannot prove aggregate bounds or cross-fact sharing.
-    // Validate before installing any identity for this profile snapshot.
+    const ownerKey = `${owner.productId}\u0000${ownerSupplierKey}`;
     assertSelectedSourceVariantFactsSignatureValid(facts, factSignatureCache);
     const factIds = facts.map(fact => getFactIdentity(fact).id).sort((left, right) => left - right);
     const signature = JSON.stringify([ownerKey, factIds]);
@@ -175,8 +183,7 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
       nextFactsIdentity += 1;
       factsIdentityBySignature.set(signature, identity);
     }
-    identities.set(ownerKey, identity);
-    factsIdentityCache.set(facts, identities);
+    identities.set(ownerSupplierKey, identity);
     return identity;
   };
 
@@ -199,10 +206,12 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
       input.target.facts,
       input.target
     );
-    const policyEvaluations =
-      evaluationCache.get(input.policy) ?? new Map();
-    evaluationCache.set(input.policy, policyEvaluations);
-    const pairKey = `${sourceIdentity}:${targetIdentity}`;
+    let policyEvaluations = evaluationCache.get(input.policy);
+    if (!policyEvaluations) {
+      policyEvaluations = new Map();
+      evaluationCache.set(input.policy, policyEvaluations);
+    }
+    const pairKey = identityPairKey(sourceIdentity, targetIdentity);
     const cached = policyEvaluations.get(pairKey);
     if (cached) return cached;
 
@@ -253,33 +262,15 @@ function evaluateSelectedSourceTargetVariantWithFactLookupCache(
       targetOwner: input.target,
     };
     if (!memoByField || !fieldComparisonMemo) return compareSelectedSourceField(comparisonInput, evaluateMeasurement);
-    const key = fieldComparisonMemoKey(comparisonInput, fieldComparisonMemo.factId);
-    const cached = memoByField.get(key);
-    if (cached) return cached;
-    const comparison = compareSelectedSourceField(comparisonInput, evaluateMeasurement);
-    memoByField.set(key, comparison);
-    return comparison;
+    return memoizedFieldComparison(memoByField, comparisonInput, fieldComparisonMemo.factId, () =>
+      compareSelectedSourceField(comparisonInput, evaluateMeasurement)
+    );
   });
 
   const classification = classifyFieldComparisons(fieldComparisons);
-  const fallbackComparisons = fieldComparisons.filter(
-    comparison => comparison.state === "fallback"
-  );
-  // Retain the legacy scalar only for a single field-local factor. Multiple
-  // fallback domains have incompatible units and must never be summed.
-  const onlyFallbackFactor = fallbackComparisons[0]?.fallbackFactor;
-  const fallbackDistance =
-    fallbackComparisons.length === 1
-      ? ((onlyFallbackFactor && "value" in onlyFallbackFactor
-          ? onlyFallbackFactor.value
-          : null) ??
-        fallbackComparisons[0]?.fallbackDistance ??
-        null)
-      : null;
 
   return {
     classification,
-    fallbackDistance,
     matchedFields: fieldComparisons
       .filter(comparison =>
         ["matched", "equivalent", "defaulted", "fallback"].includes(
@@ -292,29 +283,64 @@ function evaluateSelectedSourceTargetVariantWithFactLookupCache(
   };
 }
 
-/**
- * One field's comparison depends only on its policy, the two facts and, for
- * owner-scoped evidence (reviewed supplier sizes and unspecified colors,
- * product-origin headwear sizes), the facts' owners. Thousands of candidate
- * variants share a few hundred distinct facts per field, so each pair is
- * compared once per evaluator. Facts are immutable for its lifetime.
- */
+type FieldComparisonsByFactPair = Map<
+  number,
+  Map<number, SelectedSourceVariantFieldComparison>
+>;
+
+type PolicyFieldComparisonMemo = {
+  byFieldFactPair: Map<string, FieldComparisonsByFactPair>;
+  byOwnerScopedKey: Map<string, SelectedSourceVariantFieldComparison>;
+};
+
 type SelectedSourceFieldComparisonMemo = {
-  byPolicy: WeakMap<SelectedSourceVariantMatchingPolicy, Map<string, SelectedSourceVariantFieldComparison>>;
-  /** The evaluator's small integer identity of a fact's canonical signature. */
+  byPolicy: WeakMap<SelectedSourceVariantMatchingPolicy, PolicyFieldComparisonMemo>;
   factId: (fact: SelectedSourceVariantProfileFact) => number;
 };
 
 function fieldComparisonMemoForPolicy(
   memo: SelectedSourceFieldComparisonMemo,
   policy: SelectedSourceVariantMatchingPolicy
-): Map<string, SelectedSourceVariantFieldComparison> {
+): PolicyFieldComparisonMemo {
   let byKey = memo.byPolicy.get(policy);
   if (!byKey) {
-    byKey = new Map();
+    byKey = { byFieldFactPair: new Map(), byOwnerScopedKey: new Map() };
     memo.byPolicy.set(policy, byKey);
   }
   return byKey;
+}
+
+function memoizedFieldComparison(
+  memo: PolicyFieldComparisonMemo,
+  input: SelectedSourceFieldComparisonInput,
+  factId: (fact: SelectedSourceVariantProfileFact) => number,
+  compare: () => SelectedSourceVariantFieldComparison
+): SelectedSourceVariantFieldComparison {
+  if (isOwnerScopedFact(input.sourceFact) || isOwnerScopedFact(input.targetFact)) {
+    const key = ownerScopedFieldComparisonMemoKey(input, factId);
+    const cached = memo.byOwnerScopedKey.get(key);
+    if (cached) return cached;
+    const comparison = compare();
+    memo.byOwnerScopedKey.set(key, comparison);
+    return comparison;
+  }
+  const sourceId = input.sourceFact ? factId(input.sourceFact) : 0;
+  const targetId = input.targetFact ? factId(input.targetFact) : 0;
+  let bySource = memo.byFieldFactPair.get(input.fieldPolicy.field);
+  if (!bySource) {
+    bySource = new Map();
+    memo.byFieldFactPair.set(input.fieldPolicy.field, bySource);
+  }
+  let byTarget = bySource.get(sourceId);
+  if (!byTarget) {
+    byTarget = new Map();
+    bySource.set(sourceId, byTarget);
+  }
+  const cached = byTarget.get(targetId);
+  if (cached) return cached;
+  const comparison = compare();
+  byTarget.set(targetId, comparison);
+  return comparison;
 }
 
 function isOwnerScopedFact(fact: SelectedSourceVariantProfileFact | null): boolean {
@@ -323,18 +349,15 @@ function isOwnerScopedFact(fact: SelectedSourceVariantProfileFact | null): boole
     (fact.field === "size" && fact.originScope === "product");
 }
 
-function fieldComparisonMemoKey(
+function ownerScopedFieldComparisonMemoKey(
   input: SelectedSourceFieldComparisonInput,
   factId: (fact: SelectedSourceVariantProfileFact) => number
 ): string {
-  const ownerScoped = isOwnerScopedFact(input.sourceFact) || isOwnerScopedFact(input.targetFact);
   return [
     input.fieldPolicy.field,
     input.sourceFact ? factId(input.sourceFact) : "",
     input.targetFact ? factId(input.targetFact) : "",
-    ownerScoped
-      ? `${input.sourceOwner.supplierId ?? ""}\u0001${input.sourceOwner.productId}\u0001${input.targetOwner.supplierId ?? ""}\u0001${input.targetOwner.productId}`
-      : "",
+    `${input.sourceOwner.supplierId ?? ""}\u0001${input.sourceOwner.productId}\u0001${input.targetOwner.supplierId ?? ""}\u0001${input.targetOwner.productId}`,
   ].join("\u0000");
 }
 
@@ -437,12 +460,6 @@ function compareDefaultableSelectedSourceField(
   });
 }
 
-/**
- * A field the picker does not offer. Which supplier supplied the reference
- * profile must not decide it, so the source's value is never read: a target
- * that states the standard version matches, one that says nothing is not held
- * to it, and any other value is a different purchase.
- */
 function compareStandardOnlySelectedSourceField(
   input: SelectedSourceFieldComparisonInput,
   context: SelectedSourceFieldComparisonContext
@@ -491,24 +508,23 @@ function compareSupplierUnspecifiedColor(input: SelectedSourceFieldComparisonInp
   return buildFieldComparison({ input, ...context, state: source && source === target ? "matched" : "different", message: source && source === target ? "Same supplier product's fixed source color configuration; its physical hue is unspecified." : "Unspecified color has no cross-product or named-color equivalence and cannot default." });
 }
 
-/**
- * A wall-art source that proves it has no blank-color choice states nothing to
- * match when the target states no color at all. Apparel keeps its blank base
- * color, so this stays wall-art only, and any target color fact — stale,
- * conflicting, frame-owned, or absent — remains the target's statement.
- */
-function isAbsentWallArtColorChoice(
+function isUnexpressedBlankColorChoice(
   input: SelectedSourceFieldComparisonInput,
   context: SelectedSourceFieldComparisonContext
 ): boolean {
   if (input.fieldPolicy.field !== "color") return false;
-  if (!input.categorySlug || !WALL_ART_CATEGORY_SET.has(input.categorySlug)) return false;
   if (input.targetFact !== null || context.targetFactState !== "missing") return false;
   if (context.sourceFactState !== "ready") return false;
   const fact = input.sourceFact;
   if (!fact || !isAbsentColorChoice(fact)) return false;
   if (fact.originScope !== "variant" || fact.normalizationStatus !== "exact") return false;
   if (isConflictSelectedSourceFact(fact)) return false;
+  const category = input.categorySlug;
+  if (
+    !category ||
+    (!WALL_ART_CATEGORY_SET.has(category) &&
+      getVariantPickerPolicy(category)?.id !== "dimensional-home")
+  ) return false;
   const valueJson = readUnknownRecord(fact.valueJson);
   const colorMeta = readUnknownRecord(valueJson?.colorMeta);
   return (
@@ -519,11 +535,10 @@ function isAbsentWallArtColorChoice(
   );
 }
 
-/** Only genuinely missing trim on both sides is ignorable; other conditional fields retain their existing contract. */
 function ignoreUnexpressedConditionalField(input: SelectedSourceFieldComparisonInput, context: SelectedSourceFieldComparisonContext): boolean {
   if (input.fieldPolicy.role !== "conditional") return false;
   if (input.fieldPolicy.field === "trimConfiguration") return input.sourceFact === null && input.targetFact === null;
-  if (isAbsentWallArtColorChoice(input, context)) return true;
+  if (isUnexpressedBlankColorChoice(input, context)) return true;
   return context.sourceFactState === "missing" || context.sourceFactState === "absent";
 }
 
@@ -637,11 +652,6 @@ function comparePreMeasurementSelectedSourceField(
   return null;
 }
 
-/**
- * A field the picker offers by family: members of one family are the same pick
- * (matched, so none is preferred over another), members of two families differ.
- * Values outside every family fall through to the ordinary comparison.
- */
 function compareSelectedSourceValueFamily(
   input: SelectedSourceFieldComparisonInput,
   context: SelectedSourceFieldComparisonContext
@@ -764,7 +774,6 @@ function compareSelectedSourceField(
       input,
       state: "fallback",
       ...context,
-      fallbackDistance: fallbackFactor.value,
       fallbackFactor,
       message: `${input.fieldPolicy.field} uses the nearest policy-approved fallback value.`,
     });
@@ -879,7 +888,6 @@ function selectedSourceFactState(
   if (fact.originScope !== "variant" || fact.normalizationStatus !== "exact") {
     return "unnormalized";
   }
-  // Exact variant colors retain their existing structured measurement checks.
   return input.fieldPolicy.field === "color" ? "ready" : "unnormalized";
 }
 
@@ -887,12 +895,6 @@ const WALL_ART_CATEGORY_SET: ReadonlySet<string> = new Set(
   WALL_ART_PICKER_CATEGORIES
 );
 
-/**
- * Wall art's selectable color is the frame or presentation color. A color
- * owned by the print surface (white poster paper) is product context, so it
- * neither expresses the conditional color field nor stands in for a frame
- * color on the other side.
- */
 function isWallArtPrintSurfaceColor(
   input: { categorySlug: string | null; fieldPolicy: SelectedSourceVariantFieldPolicy },
   fact: SelectedSourceVariantProfileFact
@@ -1007,7 +1009,6 @@ function compareStructuredMeasurementPolicy(
     targetFactState: context.targetFactState,
     sourceValue: context.sourceValue,
     targetValue: context.targetValue,
-    fallbackDistance: result.fallbackDistance,
     fallbackFactor: result.fallbackFactor,
     message: result.disclosureReason,
   });
@@ -1161,7 +1162,6 @@ function buildFieldComparison(input: {
   targetFactState: SelectedSourceVariantFactState | "missing";
   sourceValue: string | null;
   targetValue: string | null;
-  fallbackDistance?: number | null;
   fallbackFactor?: SelectedSourceVariantFallbackFactor | null;
   message: string;
 }): SelectedSourceVariantFieldComparison {
@@ -1173,7 +1173,6 @@ function buildFieldComparison(input: {
     targetValue: input.targetValue,
     sourceFactState: input.sourceFactState,
     targetFactState: input.targetFactState,
-    fallbackDistance: input.fallbackDistance ?? null,
     fallbackFactor: input.fallbackFactor ?? null,
     message: input.message,
   };
@@ -1265,7 +1264,6 @@ function selectedSourceClassificationSummary(
   }
 }
 
-
 function factsByField(
   facts: readonly SelectedSourceVariantProfileFact[]
 ): Map<string, SelectedSourceVariantProfileFact> {
@@ -1295,11 +1293,6 @@ export function canonicalizeSelectedSourceProfileFacts(
   return sortFactsBySignature([...factsByField(facts).values()]);
 }
 
-/**
- * Orders facts by their canonical signature, computing each signature once.
- * A comparator that rebuilt both signatures per comparison spent most of a
- * Quick Compare scope read on canonical JSON (#481).
- */
 function sortFactsBySignature(
   facts: readonly SelectedSourceVariantProfileFact[],
   getFactSignature: SelectedSourceFactSignature = fact => buildSelectedSourceVariantFactsSignature([fact])

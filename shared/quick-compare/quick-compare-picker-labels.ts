@@ -3,6 +3,7 @@ import { NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE } from "../options/variant-picke
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import { readUnknownRecord, type UnknownRecord } from "../schemas/record";
 import { formatSizeTokenLabel } from "../sizing/size-token";
+import { readWallArtLayout, wallArtLayoutToken } from "../sizing/wall-art-layout";
 import { readNonBlankString } from "../kernel/text";
 import { formatCompactNumber, formatTokenLabel } from "../sizing/token-label";
 
@@ -27,10 +28,9 @@ export function formatQuickComparePickerValueLabel(value: {
       displayLabel: value.sizeDisplayLabel,
     });
 
-
-  if (value.field === "frameIncluded") {
-    if (normalizedValue === "true") return formatFrameIncludedLabel(true);
-    if (normalizedValue === "false") return formatFrameIncludedLabel(false);
+  if (value.field === "decorativeFrameIncluded") {
+    if (normalizedValue === "true") return formatDecorativeFrameLabel(true);
+    if (normalizedValue === "false") return formatDecorativeFrameLabel(false);
   }
 
   if (value.field === "capacity") {
@@ -44,7 +44,6 @@ export function formatQuickComparePickerValueLabel(value: {
   if (value.field === "paperType") {
     return formatPaperTypeLabel(normalizedValue);
   }
-
 
   if (value.field === "frameProfile") {
     return (
@@ -97,8 +96,11 @@ export function formatQuickComparePricedSizeLabel(value: {
   const normalizedValue = value.normalizedValue?.trim();
   if (!normalizedValue) return null;
   const evidence = readUnknownRecord(value.valueJson);
+  const layout = readWallArtLayout(evidence);
   return formatSizeTokenLabel(normalizedValue, {
-    displayLabel: readSupplierSizeLabel(normalizedValue, evidence),
+    displayLabel: layout && wallArtLayoutToken(layout) === normalizedValue
+      ? layout.raw
+      : readSupplierSizeLabel(normalizedValue, evidence),
     evidence,
   });
 }
@@ -110,7 +112,6 @@ function readEvidenceText(
   return readNonBlankString(evidence?.[key]);
 }
 
-/** The supplier's own label, accepted only when it belongs to this exact token. */
 function readSupplierSizeLabel(
   normalizedValue: string,
   evidence: UnknownRecord | null
@@ -145,8 +146,6 @@ function formatColorLabel(
   normalizedValue: string,
   displayLabel?: string | null
 ): string | null {
-  // A supplier-proven absent colour is matching evidence, not a colour a seller
-  // picks, so copy never names it, not even as the token's own words.
   if (normalizedValue === NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE) return null;
   if (isSupplierUnspecifiedColorIdentity(normalizedValue)) {
     const label = displayLabel?.trim();
@@ -176,8 +175,6 @@ function formatQuantityLabel(normalizedValue: string): string {
   const quantity = /(?:^|:)(\d+(?:\.\d+)?)$/i.exec(normalizedValue)?.[1];
   if (!quantity) return formatTokenLabel(normalizedValue);
   const count = formatCompactNumber(Number(quantity));
-  // A pack, set or bundle is one purchase at one price; a bare number would
-  // read as that many items ordered.
   const unit = /^quantity:([a-z0-9-]+):/i.exec(normalizedValue)?.[1];
   if (unit === "pack") return `Pack of ${count}`;
   if (unit === "set") return `Set of ${count}`;
@@ -217,7 +214,7 @@ function formatMeasurementNumber(
   }).format(value);
 }
 
-function formatFrameIncludedLabel(value: boolean): string {
+function formatDecorativeFrameLabel(value: boolean): string {
   return value ? "Framed" : "Unframed";
 }
 
@@ -227,12 +224,6 @@ const lookupFoamLabel = createClosedStringLookup<string>({
   partial: "Partly 3D foam",
 });
 
-/**
- * Print methods in the words the print-method pages use
- * (shared/data/print-tech-definitions.ts), short enough for a ticket fact.
- * Toner presses and "digital print" are digital printing; UVgel is a UV-cured
- * inkjet, so UV printing. DIGISOFT stays CustomCat's proprietary name.
- */
 const lookupPrintTechnologyLabel = createClosedStringLookup<string>({
   dtg: "DTG",
   dtf: "DTF",
@@ -259,7 +250,6 @@ const lookupPrintTechnologyLabel = createClosedStringLookup<string>({
   "metallic-print": "Metallic print",
 });
 
-/** What an included-or-not choice reads as: the part named, never true/false. */
 const lookupIncludedLabels = createClosedStringLookup<readonly [included: string, notIncluded: string]>({
   matIncluded: ["With mat", "No mat"],
   fillIncluded: ["With insert", "Cover only"],
@@ -283,7 +273,6 @@ const lookupArteloPosterLabel = createClosedStringLookup<string>({
   glossyposter: "Glossy poster",
   semiglossposter: "Semi-gloss cardstock",
   semimattelinenposter: "Semi-matte linen",
-  // Artelo's fine-art and photo stocks (artelo.com fine-art and photo printing pages).
   archivalmattefineart: "Archival matte",
   coldpressfineart: "Cold press",
   hotpressfineart: "Hot press",
@@ -297,7 +286,6 @@ const lookupArteloPosterLabel = createClosedStringLookup<string>({
   mattephoto: "Matte photo",
   pearlphoto: "Pearl photo",
   semimattephoto: "Semi-matte photo",
-  // Artelo's canvas stocks (artelo.com canvas printing page).
   satincanvas: "Satin canvas",
   archivalsemimattecanvas: "Archival semi-matte canvas",
 });
@@ -305,7 +293,6 @@ const lookupArteloPosterLabel = createClosedStringLookup<string>({
 function formatOptionTokenLabel(field: string, value: string): string {
   if (field === "deviceFit")
     return formatSizeTokenLabel(`device-fit:${value.replace(/^device-fit:/, "")}`) ?? formatTokenLabel(value);
-  // Prodigi's canvas without its optional gloss varnish; the surface it leaves is not stated.
   if (field === "finish" && value === "none") return "Unvarnished";
   if (field === "printTechnology") return lookupPrintTechnologyLabel(value) ?? formatTokenLabel(value);
   const included = lookupIncludedLabels(field);

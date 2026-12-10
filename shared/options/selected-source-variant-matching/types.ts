@@ -28,11 +28,6 @@ export type SelectedSourceVariantFallbackStrategy =
   | "none"
   | "wall-art-size-nearest"
   | "ordered-count-nearest"
-  /**
-   * The requested shade where sold, else the supplier's nearest shade of the
-   * same family and look at any distance; another look only within the
-   * reviewed closest-color boundary.
-   */
   | "color-family-nearest";
 
 export type SelectedSourceVariantFieldPolicy = {
@@ -189,9 +184,7 @@ export type SelectedSourceVariantFieldComparison = {
   targetValue: string | null;
   sourceFactState: SelectedSourceVariantFactState | "missing";
   targetFactState: SelectedSourceVariantFactState | "missing";
-  fallbackDistance: number | null;
-  /** Optional for backwards compatibility with already materialized rows. */
-  fallbackFactor?: SelectedSourceVariantFallbackFactor | null;
+  fallbackFactor: SelectedSourceVariantFallbackFactor | null;
   /** The matcher's diagnostic wording; stays in the audit record, never on a comparison. */
   message: string;
 };
@@ -210,7 +203,7 @@ export type SelectedSourceVariantFieldFit = Omit<
 export function toSelectedSourceVariantFieldFit(
   comparison: SelectedSourceVariantFieldFit
 ): SelectedSourceVariantFieldFit {
-  const { field, role, state, sourceValue, targetValue, sourceFactState, targetFactState, fallbackDistance } = comparison;
+  const { field, role, state, sourceValue, targetValue, sourceFactState, targetFactState, fallbackFactor } = comparison;
   return {
     field,
     role,
@@ -219,11 +212,17 @@ export function toSelectedSourceVariantFieldFit(
     targetValue,
     sourceFactState,
     targetFactState,
-    fallbackDistance,
-    ...(comparison.fallbackFactor !== undefined && {
-      fallbackFactor: comparison.fallbackFactor,
-    }),
+    fallbackFactor,
   };
+}
+
+/** The single fallback field's factor value; null when none or several fields fall back, since unlike units never sum. */
+export function selectedSourceFallbackValue(
+  comparisons: readonly SelectedSourceVariantFieldFit[]
+): number | null {
+  const fallbacks = comparisons.filter(comparison => comparison.state === "fallback");
+  const factor = fallbacks.length === 1 ? fallbacks[0]?.fallbackFactor : null;
+  return factor && "value" in factor ? factor.value : null;
 }
 
 export type MaterializedSelectedSourceVariantMatchCandidate = {
@@ -241,7 +240,6 @@ export type MaterializedSelectedSourceVariantMatchCandidate = {
   classification: SelectedSourceVariantMatchClassification;
   rank: number;
   qualityRank: number;
-  fallbackDistance: number | null;
   matchedFields: string[];
   fieldComparisons: SelectedSourceVariantFieldComparison[];
   disclosureReasons: string[];
@@ -284,4 +282,16 @@ export type SelectedSourceVariantRowMatch = {
   candidate: MaterializedSelectedSourceVariantMatchCandidate | null;
   fieldComparisons: SelectedSourceVariantFieldComparison[];
   disclosureReasons: string[];
+  /**
+   * A row with no compatible option: what the product's nearest SKU has
+   * instead, per required field it fails. Never a price or a SKU.
+   */
+  nearestAvailable?: SelectedSourceNearestValue;
+};
+
+/** A required field the supplier can't make as picked, and the value it has nearest. */
+export type SelectedSourceNearestValue = {
+  field: string;
+  sourceValue: string | null;
+  targetValue: string | null;
 };

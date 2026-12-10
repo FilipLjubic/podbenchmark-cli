@@ -1,9 +1,3 @@
-/**
- * A supplier-native destination for one priced option. This module holds the
- * contract's constants, type and a plain reader so browser code can check a
- * link before using it as an href without loading a schema library. The zod
- * schema for stored and wire data is in `supplier-option-link.ts`.
- */
 import { readUnknownRecord } from "./record";
 import type { SupplierId } from "../kernel/suppliers";
 import type { SupplierOptionLinkTarget } from "./supplier-option-link";

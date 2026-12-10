@@ -17,10 +17,7 @@ import {
 export const PRINT_DECORATION_RESOLUTION_VERSION = "2026-11-09.1";
 
 const PRINT_DECORATION_METHODS = [
-  // DTG, or a print whose technique the supplier doesn't state.
   "print",
-  // A direct-to-film transfer: the same placement as a print, but a supplier
-  // that also prints DTG is priced on its DTG (readPrintMethodPreference).
   "dtf",
   "embroidery",
   "glitter",
@@ -96,8 +93,6 @@ const FRONT_DECORATION_CATEGORIES = new Set<string>([
   "quarter-zips",
   "vests",
 ]);
-// Every structured apparel picker category, plus tops compared from product
-// summaries. Dresses, swimwear and bottoms have no single standard placement.
 const FRONT_PRINT_CATEGORIES = new Set<string>(
   [
     ...T_SHIRT_PICKER_CATEGORIES,
@@ -109,6 +104,19 @@ const FRONT_PRINT_CATEGORIES = new Set<string>(
 
 /** The profile fact apparel offers are ranked by; read and published as one. */
 export const PRINT_DECORATION_FACT_FIELD = "printDecoration";
+
+/**
+ * Every canonical category whose standard print placement this module decides.
+ * Exported so the hand-written-ID integrity test can resolve each one against
+ * the canonical category seed.
+ */
+export const PRINT_DECORATION_CATEGORY_IDS: readonly string[] = [
+  ...new Set([
+    ...HEADWEAR_DECORATION_CATEGORIES,
+    ...FRONT_DECORATION_CATEGORIES,
+    ...FRONT_PRINT_CATEGORIES,
+  ]),
+];
 
 export function printDecorationSurfaceForCategory(
   categorySlug: string | null | undefined
@@ -139,11 +147,8 @@ function readMethod(
   return "print";
 }
 
-// Checked in order; the first matching area wins. Garment parts that are
-// neither the torso nor a sleeve (legs, hoods, waistbands, shoes) come first so
-// "back_left_leg" is not read as a back print.
 const AREA_PATTERNS: readonly [PrintDecorationArea, RegExp][] = [
-  ["front-back", /\+|^(all|multiple|both)$|front[-_](and[-_])?back|full[-_]wrap/],
+  ["front-back", /\+|^(all|multiple|both)$|^all[-_]over$|front[-_](and[-_])?back|full[-_]wrap/],
   [
     "other",
     /leg|hip|shoe|waist|hood|strap|gusset|tongue|placket|hem\b|trim|lining|panties|cup|(left|right)[-_]hat|^(left|right)([-_](dtf|dtg|side))?$/,
@@ -203,9 +208,6 @@ export function readPrintDecorationFact(
 
 type RankTable = Record<PrintDecorationArea, number>;
 
-// Distance from one standard front print. A single print on another side is
-// closest, then both sides, embroidery, special-effect inks, small placements,
-// and a neck label last: it prices a label, not the design.
 const FRONT_PRINT_AREA_RANKS: RankTable = {
   front: 0,
   unstated: 0,
@@ -217,8 +219,6 @@ const FRONT_PRINT_AREA_RANKS: RankTable = {
   neck: 7,
   other: 8,
 };
-// A left-chest logo, a centered front panel or a front print are all the
-// standard; anywhere else is further away.
 const FRONT_DECORATION_AREA_RANKS: RankTable = {
   front: 0,
   unstated: 0,
@@ -231,8 +231,6 @@ const FRONT_DECORATION_AREA_RANKS: RankTable = {
   other: 4,
 };
 
-// Embroidery and effect inks are further from a front print than a single
-// print on the back or on both sides, wherever they are placed.
 const FRONT_PRINT_METHOD_FLOORS: Record<PrintDecorationMethod, number> = {
   print: 0,
   dtf: 0,
@@ -267,9 +265,6 @@ export function readPrintDecorationRank(
       ? areaRank
       : areaRank + 1;
   }
-  // Tens are the distance; units order decorations at the same distance, so
-  // a front glitter print (40) comes before a back one (41) and a chest print
-  // (50) before chest embroidery (51).
   const areaRank = FRONT_PRINT_AREA_RANKS[area];
   const methodFloor = FRONT_PRINT_METHOD_FLOORS[method];
   return methodFloor > areaRank
@@ -343,7 +338,6 @@ const AREA_PHRASES: Record<PrintDecorationArea, string> = {
   other: " on another area",
 };
 
-/** What a seller gets instead of the standard decoration, else `null`. */
 function describePrintDecoration(
   value: string | null | undefined,
   surface: PrintDecorationSurface

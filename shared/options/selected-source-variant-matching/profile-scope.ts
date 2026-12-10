@@ -4,7 +4,10 @@ import {
   createSelectedSourceTargetVariantEvaluator,
   type SelectedSourceTargetVariantEvaluator,
 } from "./comparison";
-import { compareSelectedSourceVariantOptionFit } from "./ranking";
+import {
+  compareSelectedSourceVariantOptionFit,
+  failsRequiredSelectedSourceField,
+} from "./ranking";
 import type {
   SelectedSourceVariantFieldComparison,
   SelectedSourceVariantMatchClassification,
@@ -33,16 +36,6 @@ const PROFILE_SCOPE_CLASSIFICATION_PRIORITY: Record<
   "not-comparable": 5,
 };
 
-/**
- * When a product's best profiles already fail a required field (a landscape
- * size against a portrait-only product), none of them can be the option the
- * seller asked for: the row reports that the supplier has no compatible
- * option, and which non-match it carries is incidental. Keep a few, in id
- * order, instead of every tie: Prodigi Classic Frames tied 17,916 profiles on
- * a 40" x 26" pick, whose priced variants the caller then loaded.
- */
-const MAX_PROFILES_FOR_FAILED_REQUIRED_FIELD = 8;
-
 type ProfileScopeCandidate = {
   qualityRank: number;
   fieldComparisons: readonly SelectedSourceVariantFieldComparison[];
@@ -57,6 +50,8 @@ type EquivalentProfileGroup = {
  * Selects every profile tied for the best option fit per target product.
  * Pricing is deliberately absent at this stage: callers hydrate priced
  * variants only for these profiles and apply destination price afterwards.
+ * A product whose best fit fails a required field keeps no profile: selection
+ * never picks such a SKU, so its prices are never needed.
  */
 export function selectBestSelectedSourceTargetProfileIds(input: {
   sources: readonly SelectedSourceVariantProfileInput[];
@@ -75,14 +70,21 @@ export function selectBestSelectedSourceTargetProfileIds(input: {
   const colorMatchesFamily = input.policy.fields.some(
     field => field.field === "color" && field.fallback === "color-family-nearest"
   );
+  const canColorMatch = colorMatchesFamily
+    ? colorMatcherFor(evaluateTargetVariant)
+    : null;
   const sources = groupEquivalentProfiles(
     input.sources,
     evaluateTargetVariant.getEquivalentFactsIdentity
   ).map(group => group.representative);
-  // Equivalent targets never depend on the source, so group each product once
-  // instead of once per source.
   const targetGroupsByProduct = [...targetGroups.values()].map(targets =>
-    groupEquivalentProfiles(targets, evaluateTargetVariant.getEquivalentFactsIdentity)
+    groupEquivalentProfiles(targets, evaluateTargetVariant.getEquivalentFactsIdentity).map(
+      group => ({
+        ...group,
+        target: { ...group.representative, variantId: group.representative.variantProfileId },
+        color: group.representative.facts.find(fact => fact.field === "color") ?? null,
+      })
+    )
   );
 
   for (const source of sources) {
@@ -92,28 +94,17 @@ export function selectBestSelectedSourceTargetProfileIds(input: {
       const bestProfileIds: string[] = [];
 
       for (const targetGroup of targetGroups) {
-        const target = targetGroup.representative;
-        // Apply the final matcher's reachability before ranking, so an
-        // unresolved color cannot hide the shade that explains a miss.
-        if (
-          colorMatchesFamily &&
-          !canSelectedSourceColorMatch({
-            source: sourceColor,
-            target: target.facts.find(fact => fact.field === "color") ?? null,
-          })
-        ) {
+        if (canColorMatch && !canColorMatch(sourceColor, targetGroup.color)) {
           continue;
         }
         const evaluation = evaluateTargetVariant({
           sourceProfile: source,
-          target: {
-            ...target,
-            variantId: target.variantProfileId,
-          },
+          target: targetGroup.target,
           policy: input.policy,
         });
         if (
-          !acceptedClassifications.has(evaluation.classification)
+          !acceptedClassifications.has(evaluation.classification) ||
+          failsRequiredSelectedSourceField(evaluation.fieldComparisons)
         ) {
           continue;
         }
@@ -135,13 +126,7 @@ export function selectBestSelectedSourceTargetProfileIds(input: {
         }
       }
 
-      const retained =
-        bestCandidate && failsRequiredField(bestCandidate)
-          ? [...bestProfileIds]
-              .sort(compareUtf8Bytes)
-              .slice(0, MAX_PROFILES_FOR_FAILED_REQUIRED_FIELD)
-          : bestProfileIds;
-      for (const profileId of retained) {
+      for (const profileId of bestProfileIds) {
         selectedProfileIds.add(profileId);
       }
     }
@@ -150,11 +135,33 @@ export function selectBestSelectedSourceTargetProfileIds(input: {
   return [...selectedProfileIds].sort(compareUtf8Bytes);
 }
 
-function failsRequiredField(candidate: ProfileScopeCandidate): boolean {
-  return candidate.fieldComparisons.some(
-    comparison =>
-      comparison.role === "required" && comparison.state === "different"
-  );
+type ColorFact = SelectedSourceVariantProfileInput["facts"][number];
+type ColorMatcher = (source: ColorFact | null, target: ColorFact | null) => boolean;
+
+const colorMatchers = new WeakMap<SelectedSourceTargetVariantEvaluator, ColorMatcher>();
+
+function colorMatcherFor(
+  evaluator: SelectedSourceTargetVariantEvaluator
+): ColorMatcher {
+  const existing = colorMatchers.get(evaluator);
+  if (existing) return existing;
+  const bySource = new WeakMap<ColorFact, Map<ColorFact | null, boolean>>();
+  const matcher: ColorMatcher = (source, target) => {
+    if (!source) return canSelectedSourceColorMatch({ source, target });
+    let byTarget = bySource.get(source);
+    if (!byTarget) {
+      byTarget = new Map();
+      bySource.set(source, byTarget);
+    }
+    let matches = byTarget.get(target);
+    if (matches === undefined) {
+      matches = canSelectedSourceColorMatch({ source, target });
+      byTarget.set(target, matches);
+    }
+    return matches;
+  };
+  colorMatchers.set(evaluator, matcher);
+  return matcher;
 }
 
 function groupEquivalentProfiles(

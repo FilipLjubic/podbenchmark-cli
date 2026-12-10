@@ -87,7 +87,6 @@ const okSchema = PUBLIC_TOOLS.search_products.outputSchema.options[0];
 export const searchCommand = Command.make("search", searchFlags, config =>
   withSession(session =>
     Effect.gen(function* () {
-      // Each flag filters one catalog spec field.
       const specGroups: ReadonlyArray<readonly [string, readonly string[]]> = [
         ["fit", config.fit],
         ["material", config.material],

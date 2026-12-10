@@ -1,9 +1,9 @@
 ---
 name: podbenchmark
-description: Compare print-on-demand (POD) supplier prices for a product, size, color and destination with the podbenchmark CLI. Use when a seller asks which supplier is cheapest (Printify, Printful, Gelato, Prodigi, Apliiq, Artelo, CustomCat, Fourthwall, Inkthreadable or merchOne), what delivered cost or shipping a blank costs, how much they keep per sale on Etsy or Shopify, or which supplier fits their shop.
+description: Compare print-on-demand (POD) supplier prices for a product, size, color and destination with the podbenchmark CLI. Use when a seller asks which supplier is cheapest (Printify, Printful, Gelato, Prodigi, Apliiq, Artelo, CustomCat, Fourthwall, Inkthreadable, Lumaprints, Merchize, PODpartner, Podbase, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen or merchOne), what delivered cost or shipping a blank costs, how much they keep per sale on Etsy or Shopify, or which supplier fits their shop.
 ---
 
-<!-- Published by POD Benchmark for podbenchmark v0.1.2. Update with npx skills update, or npx podbenchmark skills add. -->
+<!-- Published by POD Benchmark for podbenchmark v0.1.3. Update with npx skills update, or npx podbenchmark skills add. -->
 
 # POD Benchmark
 
@@ -36,7 +36,7 @@ Never guess a size or color. Take values from `options`. If a value is rejected,
 ## Reading results
 
 - `null` or "—" means unknown, never 0. Do not treat a missing price as free or as the cheapest.
-- Product + shipping excludes duty and sales tax. Show duty separately: established (including zero), one labelled estimate, or unverified. Profit may deduct known or estimated duty; retain its qualification. Estimated/unverified duty and conditional design/setup prices do not support best-profit or gap claims in either profit mode.
+- Product + shipping excludes duty and sales tax. Cheapest and gaps add any duty the supplier bills the seller; duty the buyer pays on delivery is left out. Show duty separately: established (including zero), one labelled estimate, or unverified. Profit may deduct known or estimated duty; retain its qualification. Estimated/unverified duty and conditional design/setup prices do not support best-profit or gap claims in either profit mode.
 - Printify is a marketplace: a row can say "via" a print provider.
 - Exit codes: 0 ok, 1 bad flags or option values, 2 nothing to compare (unknown product, unresolved link), 3 service unreachable or rate limited (120 requests per minute; the error says how long to wait).
 - Link the full comparison on podbenchmark.com (`product.url` in compare results) when you answer the seller. Do not invent figures the output does not contain.

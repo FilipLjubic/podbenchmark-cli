@@ -3,6 +3,7 @@ export * from "./selected-source-variant-matching/policies";
 export * from "./selected-source-variant-matching/scope";
 export * from "./selected-source-variant-matching/ranking";
 export * from "./selected-source-variant-matching/profile-scope";
+export * from "./selected-source-variant-matching/nearest-available";
 export {
   buildSelectedSourceVariantFactsSignature,
   buildSelectedSourceVariantSemanticFactsSignature,

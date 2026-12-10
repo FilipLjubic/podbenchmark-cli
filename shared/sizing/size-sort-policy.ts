@@ -116,6 +116,7 @@ const SIZE_TOKEN_ALIASES = new Map<string, string>([
   ["os", "one-size"],
   ["osfa", "one-size"],
   ["o-s", "one-size"],
+  ["one-size-fits-all", "one-size"],
 ]);
 
 const APPAREL_ADULT_SYSTEMS = new Set([

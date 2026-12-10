@@ -77,12 +77,10 @@ const printFailure = (
     }
     if (failure.message === "") return;
     if (machine) {
-      // Scripts always get a JSON answer, even for failures the CLI found itself.
       const body =
         failure.body ?? bodyForExit(failure.exitCode, failure.message);
       yield* Console.log(JSON.stringify(body, null, 2));
     }
-    // A person piping JSON still deserves to see why it failed.
     const showText =
       !machine || (terminal.stderrIsTty && terminal.agent === null);
     if (!showText) return;
@@ -109,7 +107,6 @@ export const withSession = <R>(
       const machine = isMachine(globals, terminal);
       const home = homedir();
       const configFile = yield* configPath(process.env, home);
-      // `config reset` must still work when the file is what is broken.
       const file = yield* options.lenientConfig
         ? readConfigFile(configFile).pipe(
             Effect.catchTag("CliFailure", () => Effect.succeed({}))
@@ -123,8 +120,6 @@ export const withSession = <R>(
           process.env,
           file
         );
-      // The market is needed up front; seller settings resolve later with
-      // the command's own flags, so a flag always beats the environment.
       const base = yield* resolveSettings(
         { to: globals.to, currency: globals.currency },
         process.env,

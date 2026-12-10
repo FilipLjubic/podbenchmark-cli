@@ -2,11 +2,6 @@ import { z } from "zod";
 import { PRICING_TIER_KEYS } from "../pricing/types";
 import { DEFAULT_SUPPLIER_PRICE_TOLERANCE } from "./contracts";
 
-/**
- * What a request may set for a price analysis. The schema validates options
- * that arrive from outside (public API and tool inputs); the analysis itself
- * applies the same defaults with `resolveSupplierPriceAnalysisSettings`.
- */
 const tierSchema = z.enum(PRICING_TIER_KEYS);
 
 export const supplierPriceAnalysisOptionsSchema = z.strictObject({
@@ -24,7 +19,8 @@ export const supplierPriceAnalysisOptionsSchema = z.strictObject({
     .max(100)
     .default(0),
   competitorTier: tierSchema.default("base"),
-  categorySlug: z.string().trim().min(1).nullable().default(null),
+  /** A canonical category id from the cohort's categories; never its slug. */
+  categoryId: z.string().trim().min(1).nullable().default(null),
   search: z.string().trim().max(200).default(""),
   tolerance: z
     .discriminatedUnion("kind", [

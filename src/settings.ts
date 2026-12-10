@@ -66,7 +66,6 @@ const UPPERCASE: ReadonlySet<SettingKey> = new Set([
   "shopIn",
 ]);
 
-/** Accept `us`, `US`, `Etsy`, `etsy`: the case people type is never the problem. */
 const normalize = (key: SettingKey, value: string) =>
   UPPERCASE.has(key) ? value.trim().toUpperCase() : value.trim().toLowerCase();
 
@@ -103,7 +102,6 @@ export const resolveSettings = (
   flags: Partial<Record<SettingKey, string | undefined>>,
   env: Env,
   file: Settings,
-  /** Only these settings; others are not read, so a bad unused value can't fail. */
   keys: readonly SettingKey[] = SETTING_KEYS
 ) =>
   Effect.gen(function* () {

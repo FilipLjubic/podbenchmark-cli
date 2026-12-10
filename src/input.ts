@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import type { z } from "zod";
 import { usageFailure } from "./failure";
 
-/** The flag behind each API input field, so errors talk about what was typed. */
 const FIELD_FLAGS: Readonly<Record<string, string>> = {
   destination: "--to",
   currency: "--currency",
@@ -45,7 +44,6 @@ const MESSAGE_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["maxWeightOz", "the --weight maximum"],
 ];
 
-/** zod's `expected one of "a"|"b"` reads better as a plain list. */
 const plainChoices = (message: string) =>
   message.replace(
     /Invalid option: expected one of ((?:"[^"]*"\|?)+)/,

@@ -51,7 +51,6 @@ const SELECTED_SOURCE_PROFILE_FACT_FIELD_ALIASES = [
   { policyField: "pageCount", profileField: "pages" },
 ] as const;
 
-/** Decode a JSON-column fact value into raw scalar text; non-scalars stay unknown. */
 function isRawProfileFactScalar(
   value: unknown
 ): value is string | number | boolean {
@@ -73,7 +72,6 @@ export function selectedSourceProfileValueRowToFact(row: {
   evidencePath: string | null;
   confidence: number | null;
 }): SelectedSourceVariantProfileFact {
-  // Every decoded database row carries JSON-column evidence: plain data only.
   return markSelectedSourceProfileFactJsonTrusted({
     field: row.field,
     normalizedValue: row.normalizedValue,
@@ -147,11 +145,6 @@ type SelectedSourceFactSignatureMetrics = {
   ownerFact: SelectedSourceVariantProfileFact;
 };
 
-/**
- * Facts built from decoded database JSON are plain JSON.parse output. Their
- * value JSON cannot hold accessors, cycles, dates or non-finite numbers, so a
- * JSON text key safely identifies equal evidence before it is rendered.
- */
 const jsonTrustedFacts = new WeakSet<SelectedSourceVariantProfileFact>();
 
 function markSelectedSourceProfileFactJsonTrusted<T extends SelectedSourceVariantProfileFact>(
@@ -201,13 +194,6 @@ function selectedSourceVariantFactMetrics(
   return metrics;
 }
 
-/**
- * Reuse a rendered fact for equal trusted evidence. The projection's value JSON
- * is JSON-safe, so equal JSON text means equal canonical evidence; unequal key
- * order simply misses and renders again. A reused entry describes the fact
- * instance that rendered it, so this instance keeps only its own value JSON
- * root as a shareable container.
- */
 function selectedSourceVariantFactMetricsForProjection(
   fact: SelectedSourceVariantProfileFact,
   projection: SignatureFactProjection,
@@ -234,12 +220,6 @@ function selectedSourceVariantFactMetricsForProjection(
   return renderSelectedSourceVariantFact(projection, fact);
 }
 
-/**
- * Validate a profile's facts and return each fact's canonical metrics, in the
- * input order the canonical traversal visits them. Errors and aggregate bounds
- * match the full canonical walk: arrays stay dense and bounded, keys and nodes
- * stay within their limits, and no JSON object may cross facts.
- */
 function readSelectedSourceVariantFactMetrics(
   facts: readonly SelectedSourceVariantProfileFact[],
   cache: SelectedSourceFactSignatureCache | undefined
@@ -252,8 +232,6 @@ function readSelectedSourceVariantFactMetrics(
       "Selected-source canonical JSON exceeds the bounded array limit."
     );
   }
-  // Project every uncached fact before traversing any value JSON, so a broken
-  // projection reports before nested evidence does.
   const projections = facts.map(fact =>
     cache?.byFact.has(fact)
       ? null
@@ -278,8 +256,6 @@ function readSelectedSourceVariantFactMetrics(
       }
       containers.add(container);
     }
-    // The canonical walk charges a fact's wrapper and object keys before the
-    // nodes nested below them, so keys are checked first.
     keys += entry.keys;
     if (keys > CANONICAL_JSON_MAX_KEYS) {
       throw new Error(
@@ -331,8 +307,6 @@ function pushCanonicalFactChunk(
   chunk: string
 ): void {
   state.chars += chunk.length;
-  // UTF-8 is never shorter than the UTF-16 code units it encodes, so the byte
-  // budget cannot be met after this many characters.
   if (state.chars > CANONICAL_JSON_MAX_BYTES) {
     throw new Error(
       "Selected-source canonical JSON exceeds the bounded byte limit."
@@ -341,11 +315,6 @@ function pushCanonicalFactChunk(
   chunks.push(chunk);
 }
 
-/**
- * Render one fact exactly like the canonical profile walker, while counting
- * the nodes, keys and UTF-8 bytes that fact contributes and recording the
- * containers inside its value JSON for the cross-fact sharing guard.
- */
 function renderSelectedSourceVariantFact(
   projection: SignatureFactProjection,
   ownerFact: SelectedSourceVariantProfileFact
@@ -530,8 +499,6 @@ export function selectedSourcePolicyFieldForProfileField(input: {
   profileField: string;
   policyFields: readonly string[];
 }): string | null {
-  // Called per fact on every planned profile: a policy has a dozen or so
-  // fields, so scanning them beats building a set each call.
   if (input.policyFields.includes(input.profileField)) {
     return input.profileField;
   }
@@ -706,7 +673,6 @@ function readPageCountJsonScalar(value: unknown): number | string | null {
   return isNumberValue(value) || isTextValue(value) ? value : null;
 }
 
-/** Decode whichever page-count representation a stored value JSON uses. */
 function readPageCountJsonValue(value: unknown): number | string | null {
   const scalar = readPageCountJsonScalar(value);
   if (scalar !== null) return scalar;
@@ -721,9 +687,6 @@ function readPageCountJsonValue(value: unknown): number | string | null {
   return null;
 }
 
-// Facts are immutable, so profiles sharing one stored quantity fact share its
-// normalized form too. Matcher caches key on fact objects; a fresh copy per
-// profile made every planned profile pay its own signature and validation.
 const normalizedOrderedQuantityFacts = new WeakMap<
   SelectedSourceVariantProfileFact,
   SelectedSourceVariantProfileFact
@@ -801,11 +764,8 @@ function normalizeRawDeviceFitSizeFact(
     : null;
 }
 
-
 type SignatureFactProjection = ReturnType<typeof selectedSourceVariantFactSignatureProjection>;
 
-// These fresh wrappers have a fixed shape. Supplier values still use the full
-// generic traversal; specialization is carried by private work kinds only.
 const SIGNATURE_FACT_KEYS = [
   "confidence",
   "evidencePath",
@@ -836,7 +796,6 @@ const CANONICAL_JSON_MAX_KEYS = 100_000;
 const CANONICAL_JSON_MAX_CONTAINER_ENTRIES = 10_000;
 const CANONICAL_JSON_MAX_BYTES = 16 * 1024 * 1024;
 
-/** Any non-null object at the canonical-JSON traversal boundary. */
 function isCanonicalJsonContainer(value: unknown): value is object {
   return value !== null && typeof value === "object";
 }
@@ -890,7 +849,6 @@ function renderCanonicalJsonWork(initial: CanonicalJsonWork): string {
   return chunks.join("");
 }
 
-/** Traverse arbitrary supplier JSON under the canonical serialization guards. */
 function readCanonicalJsonWork(
   initial: CanonicalJsonWork,
   emit?: (token: string) => void

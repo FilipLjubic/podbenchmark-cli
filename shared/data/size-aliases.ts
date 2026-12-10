@@ -1,11 +1,9 @@
 export const SIZE_ALIASES = {
-	// Abbreviations published by AS Colour through Inkthreadable.
 	XSM: "XS",
 	SML: "S",
 	MED: "M",
 	LRG: "L",
 	XLG: "XL",
-	// Standard size variations - full words
 	Small: "S",
 	small: "S",
 	SMALL: "S",
@@ -16,12 +14,10 @@ export const SIZE_ALIASES = {
 	large: "L",
 	LARGE: "L",
 
-	// Standard size variations - single letters (lowercase)
 	s: "S",
 	m: "M",
 	l: "L",
 
-	// Extra Small variations
 	"2XS": "XXS",
 	"2xs": "XXS",
 	"2X-Small": "XXS",
@@ -44,7 +40,6 @@ export const SIZE_ALIASES = {
 	"X-Small": "XS",
 	"X-SMALL": "XS",
 
-	// Extra Large variations
 	xl: "XL",
 	"Extra Large": "XL",
 	"Extra-Large": "XL",
@@ -61,7 +56,6 @@ export const SIZE_ALIASES = {
 	"XL Tall": "XLT",
 	"xl tall": "XLT",
 
-	// 2XL variations
 	xxl: "2XL",
 	"2xl": "2XL",
 	XXL: "2XL",
@@ -79,7 +73,6 @@ export const SIZE_ALIASES = {
 	"2X-Large Tall": "2XLT",
 	"2x-large tall": "2XLT",
 
-	// 3XL variations
 	xxxl: "3XL",
 	"3xl": "3XL",
 	XXXL: "3XL",
@@ -97,7 +90,6 @@ export const SIZE_ALIASES = {
 	"3X-Large Tall": "3XLT",
 	"3x-large tall": "3XLT",
 
-	// 4XL variations
 	xxxxl: "4XL",
 	"4xl": "4XL",
 	XXXXL: "4XL",
@@ -113,7 +105,6 @@ export const SIZE_ALIASES = {
 	"4X-Large Tall": "4XLT",
 	"4x-large tall": "4XLT",
 
-	// 5XL variations
 	xxxxxl: "5XL",
 	"5xl": "5XL",
 	XXXXXL: "5XL",
@@ -121,21 +112,18 @@ export const SIZE_ALIASES = {
 	"5X-LARGE": "5XL",
 	"5X Large": "5XL",
 
-	// 6XL variations
 	"6xl": "6XL",
 	XXXXXXL: "6XL",
 	"6X-Large": "6XL",
 	"6X-LARGE": "6XL",
 	"6X Large": "6XL",
 
-	// 7XL variations
 	"7xl": "7XL",
 	XXXXXXXL: "7XL",
 	"7X-Large": "7XL",
 	"7X-LARGE": "7XL",
 	"7X Large": "7XL",
 
-	// Youth size variations
 	"Youth Small": "YS",
 	"Youth S": "YS",
 	"Youth-Small": "YS",
@@ -160,7 +148,6 @@ export const SIZE_ALIASES = {
 	"YOUTH XL": "YXL",
 	"YOUTH EXTRA LARGE": "YXL",
 
-	// Youth XS variations
 	"Youth XS": "YXS",
 	"Youth Extra Small": "YXS",
 	"Youth-XS": "YXS",
@@ -170,7 +157,6 @@ export const SIZE_ALIASES = {
 	"YOUTH XS": "YXS",
 	"YOUTH EXTRA SMALL": "YXS",
 
-	// Youth 2XS/2XL variations (lowercase keys match any casing)
 	"youth 2xs": "Y2XS",
 	"youth xxs": "Y2XS",
 	"youth-2xs": "Y2XS",
@@ -182,7 +168,6 @@ export const SIZE_ALIASES = {
 	"youth-xxl": "Y2XL",
 	yxxl: "Y2XL",
 
-	// One Size variations
 	OS: "One Size",
 	Os: "One Size",
 	os: "One Size",
@@ -194,11 +179,13 @@ export const SIZE_ALIASES = {
 	osfa: "One Size",
 	"One size": "One Size",
 	"One Size": "One Size",
+	"One size fits all": "One Size",
+	"one size fits all": "One Size",
+	"ONE SIZE FITS ALL": "One Size",
 	"onesize": "One Size",
 	"one size": "One Size",
 	"ONE SIZE": "One Size",
 
-	// Toddler size variations
 	"1-2T": "1-2T",
 	"1-2t": "1-2T",
 	"1/2T": "1-2T",
@@ -245,7 +232,6 @@ export const SIZE_ALIASES = {
 	"5/6T": "5-6T",
 	"5/6t": "5-6T",
 
-	// Baby size variations (months: 0-3M, 6M, 12M, 18M, 24M)
 	NB: "Newborn",
 	nb: "Newborn",
 	"N/B": "Newborn",
@@ -344,7 +330,6 @@ export const SIZE_ALIASES = {
 	"Newborn": "Newborn",
 	"newborn": "Newborn",
 
-	// Youth numeric variations (2y, 4y, 6y, 8y, 10y, 12y, 14y)
 	"2y": "2Y",
 	"2Y": "2Y",
 	"4y": "4Y",
@@ -402,7 +387,6 @@ export const SIZE_ALIASES = {
 	"6X": "6X",
 	"6x": "6X",
 
-	// Size ranges (when exact size not available)
 	"S/M": "S/M",
 	"s/m": "S/M",
 	"s-m": "S/M",
@@ -419,7 +403,6 @@ export const SIZE_ALIASES = {
 	"m/l": "M/L",
 	"m-l": "M/L",
 
-	// Standard t-shirt (generic)
 	"std-t": "Standard",
 	"STD-T": "Standard",
 	"Standard": "Standard",
@@ -431,7 +414,6 @@ export const SIZE_ALIASES = {
  * Used for validation and lookup.
  */
 export const CANONICAL_SIZES = [
-	// Adult sizes
 	"XXS",
 	"LT",
 	"XS",
@@ -449,7 +431,6 @@ export const CANONICAL_SIZES = [
 	"5XL",
 	"6XL",
 	"7XL",
-	// Youth sizes
 	"Y2XS",
 	"YXS",
 	"YS",
@@ -457,7 +438,6 @@ export const CANONICAL_SIZES = [
 	"YL",
 	"YXL",
 	"Y2XL",
-	// Toddler sizes
 	"1-2T",
 	"2-3T",
 	"3-4T",
@@ -469,7 +449,6 @@ export const CANONICAL_SIZES = [
 	"6T",
 	"7T",
 	"5-6T",
-	// Baby sizes (months)
 	"Preemie",
 	"0-3M",
 	"0-6M",
@@ -486,7 +465,6 @@ export const CANONICAL_SIZES = [
 	"24M",
 	"24-36M",
 	"Newborn",
-	// Youth numeric
 	"2Y",
 	"3Y",
 	"4Y",
@@ -518,14 +496,12 @@ export const CANONICAL_SIZES = [
 	"6T",
 	"7T",
 	"5-6T",
-	// Size ranges
 	"S/M",
 	"M/L",
 	"L/XL",
 	"XS/S",
 	"XL/2XL",
 	"3XL/4XL",
-	// Other
 	"One Size",
 	"Standard",
 ] as const;

@@ -1,4 +1,3 @@
-/** Locale-independent UTF-8 byte ordering, matching PostgreSQL COLLATE "C". */
 const UTF8_ENCODER = new TextEncoder();
 
 export function compareUtf8Bytes(left: string, right: string): number {
@@ -10,16 +9,12 @@ export function compareUtf8Bytes(left: string, right: string): number {
 		const rightCodeUnit = right.charCodeAt(index);
 		if (leftCodeUnit === rightCodeUnit) continue;
 
-		// UTF-8 preserves ASCII byte order, and every non-ASCII sequence starts
-		// above ASCII. Most runtime keys and IDs therefore need no allocations.
 		if (leftCodeUnit <= 0x7f || rightCodeUnit <= 0x7f) {
 			return leftCodeUnit - rightCodeUnit;
 		}
 		return compareEncodedUtf8Bytes(left, right);
 	}
 
-	// Equal UTF-16 prefixes also have equal UTF-8 prefixes, including the
-	// replacement encoding TextEncoder uses for matching lone surrogates.
 	return left.length - right.length;
 }
 

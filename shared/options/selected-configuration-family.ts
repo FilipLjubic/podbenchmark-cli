@@ -23,7 +23,6 @@ type Family = {
   dimensions: readonly VariantPickerDimension[];
   required?: readonly string[];
 };
-// Literal canonical class facts, not supplier labels or inferred title matches.
 const FAMILIES: readonly Family[] = [
   {
     id: "uniform-acoustic-panel", category: "home-decor", type: "home-decor", version: "2026-11-12.1",
@@ -42,8 +41,26 @@ const FAMILIES: readonly Family[] = [
     subtypes: ["greeting-card"], dimensions: ["size", "quantity", "envelopeColor"], required: ["size", "quantity"],
   },
   {
-    id: "pet-garment", category: "pet-apparel", type: "pet-products",
-    subtypes: ["cotton-pet-recovery-suit", "cotton-pet-shirt", "dog-cooling-vest", "dog-raincoat", "fleece-pet-vest", "pet-bandana", "pet-hawaiian-shirt", "pet-hoodie", "polyester-mesh-dog-shirt", "stretch-dog-dress"], dimensions: ["size"], required: ["size"],
+    id: "pet-garment",
+    category: "pet-apparel",
+    type: "pet-products",
+    subtypes: [
+      "cotton-pet-recovery-suit",
+      "cotton-pet-shirt",
+      "dog-cooling-vest",
+      "dog-raincoat",
+      "fleece-pet-vest",
+      "pet-bandana",
+      "pet-bathrobe",
+      "pet-hawaiian-shirt",
+      "pet-hoodie",
+      "pet-hooded-cape",
+      "polyester-mesh-dog-shirt",
+      "polyester-pet-sweatshirt",
+      "stretch-dog-dress",
+    ],
+    dimensions: ["size"],
+    required: ["size"],
   },
   {
     id: "boot", category: "shoes", type: "accessories",
@@ -62,8 +79,6 @@ const FAMILIES: readonly Family[] = [
     subtypes: ["pencil-case", "faux-leather-pencil-case"], dimensions: ["size", "color", "hardwareFinish"],
   },
   {
-    // Cover color is a real seller choice; page count and interior layout are
-    // compared only when the picked planner states them (Nov 16).
     id: "planner", category: "office-supplies", type: "stationery", version: "2026-11-16.1",
     subtypes: ["planner"], dimensions: ["size", "pageCount", "pageStyle", "color"], required: ["size"],
   },
@@ -99,7 +114,6 @@ const FAMILIES: readonly Family[] = [
     id: "graduation-stole", category: "personal-accessories", type: "apparel",
     version: "2026-11-06.1", subtypes: ["stole"], dimensions: ["size", "construction"],
   },
-  // Measured sizes (width × height with a unit) shared across suppliers; Nov 6.
   {
     id: "car-magnet", category: "magnets", type: "accessories", version: "2026-11-06.1",
     subtypes: ["car-magnet"], dimensions: ["size"], required: ["size"],
@@ -112,13 +126,17 @@ const FAMILIES: readonly Family[] = [
     id: "desk-mat", category: "mouse-pads", type: "accessories", version: "2026-11-06.1",
     subtypes: ["desk-mat"], dimensions: ["size"], required: ["size"],
   },
-  // Nov 7: options the unpickable-options health check found, now normalized.
   { id: "patch", category: "patches", type: "accessories", version: "2026-11-07.1", subtypes: ["patch"], dimensions: ["shape", "size"], required: ["size"] },
   { id: "pet-feeding-mat", category: "pet-products", type: "pet-products", version: "2026-11-07.1", subtypes: ["feeding-mat"], dimensions: ["shape", "size"], required: ["size"] },
   { id: "jigsaw-puzzle", category: "puzzles", type: "accessories", version: "2026-11-07.1", subtypes: ["jigsaw-puzzle"], dimensions: ["size"], required: ["size"] },
   { id: "work-pants", category: "pants", type: "apparel", version: "2026-11-07.1", subtypes: ["pants"], dimensions: ["size", "color"], required: ["size"] },
   { id: "car-floor-mat", category: "car-accessories", type: "accessories", version: "2026-11-07.1", subtypes: ["car-floor-mat"], dimensions: ["size"], required: ["size"] },
   { id: "duffel-bag", category: "duffel-bags", type: "bags", version: "2026-11-07.1", subtypes: ["duffel-bag"], dimensions: ["size", "color"], required: ["size"] },
+  { id: "measured-backpack", category: "backpacks", type: "bags", version: "2026-12-10.1", subtypes: ["backpack"], dimensions: ["size"], required: ["size"] },
+  { id: "measured-gym-bag", category: "duffel-bags", type: "bags", version: "2026-12-10.1", subtypes: ["gym-bag"], dimensions: ["size"], required: ["size"] },
+  { id: "measured-shopping-bag", category: "tote-bags", type: "bags", version: "2026-12-10.1", subtypes: ["shopping-bag"], dimensions: ["size"], required: ["size"] },
+  { id: "measured-apron", category: "aprons", type: "apparel", version: "2026-12-10.1", subtypes: ["apron"], dimensions: ["size"], required: ["size"] },
+  { id: "strap-sized-fanny-pack", category: "fanny-packs", type: "bags", version: "2026-12-10.1", subtypes: ["fanny-pack"], dimensions: ["size"], required: ["size"] },
   { id: "suitcase", category: "luggage", type: "bags", version: "2026-11-07.1", subtypes: ["suitcase"], dimensions: ["size", "color"], required: ["size"] },
   { id: "sports-headband", category: "sports-accessories", type: "accessories", version: "2026-11-07.1", subtypes: ["headband"], dimensions: ["size"], required: ["size"] },
   { id: "hair-headband", category: "hair-accessories", type: "accessories", version: "2026-11-07.1", subtypes: ["headband"], dimensions: ["size"], required: ["size"] },
@@ -195,6 +213,32 @@ const FAMILIES: readonly Family[] = [
     dimensions: ["shadeRingIncluded", "finish", "quantity"],
   },
   {
+    id: "golf-tee-holder",
+    category: "sports-accessories",
+    type: "accessories",
+    version: "2026-11-20.1",
+    subtypes: ["golf-tee-holder-tag"],
+    dimensions: ["color"],
+  },
+  {
+    id: "velvet-ring-box",
+    category: "jewelry-storage",
+    type: "accessories",
+    version: "2026-11-20.1",
+    subtypes: ["velvet-ring-box"],
+    dimensions: ["size", "color"],
+    required: ["size"],
+  },
+  {
+    id: "magnetic-phone-card-holder",
+    category: "personal-accessories",
+    type: "accessories",
+    version: "2026-11-20.1",
+    subtypes: ["magnetic-phone-card-holder"],
+    dimensions: ["size"],
+    required: ["size"],
+  },
+  {
     id: "fabric-pet-harness",
     category: "pet-products",
     type: "pet-products",
@@ -209,8 +253,6 @@ const FAMILIES: readonly Family[] = [
     subtypes: ["guitar-pick"],
     dimensions: ["thicknessMm"],
   },
-  // Complete source profile proof: exact/equivalent self-match, no cheaper different-selection substitution.
-  // Evidence: scraper/state/printkk/profile-readiness/picker-policy-inventory/family-proof.json.
   {"id": "catalog-accessories-ffe644c3", "category": "accessories", "type": "accessories", "subtypes": ["luggage-cover", "tablet-case"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-activewear-eef06750", "category": "apparel", "type": "apparel", "subtypes": ["cheerleading-set", "romper"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-apparel-04458145", "category": "apparel", "type": "apparel", "subtypes": ["jumpsuit", "top-skirt-set", "cape"], "dimensions": ["size"], "required": ["size"]},
@@ -230,12 +272,14 @@ const FAMILIES: readonly Family[] = [
   {"id": "catalog-crossbody-sling-bags-3ea1f7ab", "category": "crossbody-sling-bags", "type": "bags", "subtypes": ["crossbody-bag", "faux-leather-crossbody-bag"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-drawstring-bags-83d00a66", "category": "drawstring-bags", "type": "bags", "subtypes": ["drawstring-bag"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-dresses-6f49812d", "category": "dresses", "type": "apparel", "subtypes": ["skater-dress", "dress", "blazer-dress", "bodycon-dress", "t-shirt-dress"], "dimensions": ["size"], "required": ["size"]},
-  {"id": "catalog-jerseys-93d850fd", "category": "jerseys", "type": "apparel", "subtypes": ["soccer-jersey", "jersey", "basketball-jersey", "jersey-short-set"], "dimensions": ["size"], "required": ["size"]},
+  {"id": "catalog-jerseys-93d850fd", "category": "jerseys", "type": "apparel", "subtypes": ["soccer-jersey", "jersey", "basketball-jersey", "football-jersey", "jersey-short-set"], "dimensions": ["size"], "required": ["size"]},
+  {"id": "catalog-joggers-youth", "category": "joggers", "type": "apparel", "subtypes": ["youth-joggers"], "dimensions": ["size"], "required": ["size"]},
+  {"id": "catalog-joggers-aop-adult", "category": "joggers", "type": "apparel", "subtypes": ["adult-joggers", "womens-joggers"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-jewelry-5ab24987", "category": "jewelry", "type": "accessories", "subtypes": ["photo-cuban-link-bracelet", "rhinestone-photo-pendant-necklace"], "dimensions": ["hardwareFinish", "size"], "required": ["size"]},
   {"id": "catalog-jewelry-bce85033", "category": "jewelry", "type": "accessories", "subtypes": ["jewelry-cufflinks"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-keychains-0b3dc89f", "category": "keychains", "type": "accessories", "subtypes": ["keychain"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-laptop-sleeves-46085f14", "category": "laptop-sleeves", "type": "bags", "subtypes": ["laptop-sleeve"], "dimensions": ["size"], "required": ["size"]},
-  {"id": "catalog-leggings-3ddb4e24", "category": "leggings", "type": "apparel", "subtypes": ["leggings", "flare-leggings"], "dimensions": ["size"], "required": ["size"]},
+  {"id": "catalog-leggings-3ddb4e24", "category": "leggings", "type": "apparel", "subtypes": ["leggings", "flare-leggings", "capri-leggings", "plus-size-leggings"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-luggage-cd368aa4", "category": "accessories", "type": "accessories", "subtypes": ["luggage-tag"], "dimensions": ["size", "quantity"], "required": []},
   {"id": "catalog-lunch-bags-fb39efda", "category": "lunch-bags", "type": "bags", "subtypes": ["lunch-bag"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-magnets-e250208a", "category": "magnets", "type": "home-decor", "subtypes": ["acrylic-fridge-magnet"], "dimensions": ["size"], "required": ["size"]},
@@ -282,8 +326,6 @@ const FAMILIES: readonly Family[] = [
   {"id": "catalog-tableware-c8840d0f", "category": "tableware", "type": "home-decor", "subtypes": ["placemat"], "dimensions": ["size", "quantity"], "required": []},
   {"id": "catalog-tableware-eaa66455", "category": "tableware", "type": "home-decor", "subtypes": ["diatomaceous-earth-coaster", "napkin"], "dimensions": ["size", "quantity"], "required": ["size", "quantity"]},
   {"id": "catalog-tableware-50540471", "category": "tableware", "type": "home-decor", "subtypes": ["picnic-table-bench-cover-set"], "dimensions": ["size", "quantity"], "required": ["size"]},
-  {"id": "catalog-tank-tops-7f29fb93", "category": "tank-tops", "type": "apparel", "subtypes": ["tube-top"], "dimensions": ["size"], "required": ["size"]},
-  {"id": "catalog-tank-tops-0dfcb6f0", "category": "tank-tops", "type": "apparel", "subtypes": ["tank-top"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-tech-491060df", "category": "tech", "type": "accessories", "subtypes": ["phone-stand"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-tote-bags-43710593", "category": "tote-bags", "type": "bags", "subtypes": ["tote-bag", "faux-leather-tote-pouch-set", "faux-leather-tote-bag"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-toys-ae5bf920", "category": "toys", "type": "accessories", "subtypes": ["faux-leather-dice-tray"], "dimensions": ["size"], "required": ["size"]},
@@ -371,6 +413,12 @@ export function getRecordedSelectedConfigurationFamily(
         bundle.representative.id === representativePolicyId
     ) ?? null
   );
+}
+
+export function getRecordedSelectedConfigurationFamiliesForCategory(
+  categorySlug: string
+) {
+  return BUNDLES.filter(bundle => bundle.family.category === categorySlug);
 }
 
 export function getRecordedFamilyMatchingPolicy(

@@ -1,0 +1,49 @@
+import { describe, expect, test } from "bun:test";
+
+const MAIN = new URL("../src/main.ts", import.meta.url).pathname;
+
+async function run(args: readonly string[]) {
+  const child = Bun.spawn(["bun", MAIN, ...args], {
+    env: { ...process.env, NO_COLOR: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { stdout, stderr, exitCode };
+}
+
+describe("podbenchmark parse errors", () => {
+  test("print the usage error alone, with no blank help line", async () => {
+    const { stdout, stderr, exitCode } = await run(["compare", "--bogus"]);
+    expect(exitCode).toBe(1);
+    expect(stdout.startsWith("{")).toBe(true);
+    expect(JSON.parse(stdout)).toMatchObject({
+      ok: false,
+      error: { code: "invalid_input" },
+    });
+    expect(stderr).toBe(
+      "error: Unrecognized flag: --bogus\nRun podbenchmark compare --help for the flags.\n"
+    );
+  });
+
+  test("name an unknown command", async () => {
+    const { stdout, stderr, exitCode } = await run(["frobnicate"]);
+    expect(exitCode).toBe(1);
+    expect(stdout.startsWith("{")).toBe(true);
+    expect(stderr).toBe(
+      'error: Unknown command "frobnicate".\nRun podbenchmark --help for the flags.\n'
+    );
+  });
+});
+
+describe("podbenchmark --version", () => {
+  test("prints the version on one line", async () => {
+    const { stdout, exitCode } = await run(["--version"]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toMatch(/^podbenchmark v\d+\.\d+\.\d+\n$/);
+  });
+});

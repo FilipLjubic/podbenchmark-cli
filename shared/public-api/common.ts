@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CurrencySchema } from "../pricing/schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { SUPPLIER_IDS } from "../kernel/suppliers";
+import { canonicalPathSegmentSchema } from "../product-search/identity-schema";
 
 /**
  * The public API is the one contract behind the public MCP tools and the npm
@@ -20,19 +21,45 @@ export const PUBLIC_SUPPLIER_IDS = SUPPLIER_IDS;
 export const publicIdSchema = z.string().trim().min(1).max(200);
 export const destinationSchema = z
   .enum(TARGET_DESTINATIONS)
-  .describe("Where the buyer lives: US, GB, DE, CA or AU.");
+  .describe(
+    "The buyer's country, where the order ships. Product cost, shipping and duty depend on it."
+  );
 export const optionalCurrencySchema = CurrencySchema.optional().describe(
   "Currency for every price. Defaults to the destination's own currency."
 );
 export const supplierIdSchema = z.enum(PUBLIC_SUPPLIER_IDS);
+export const canonicalProductIdSchema = canonicalPathSegmentSchema.describe(
+  "A product id from search_products or resolve_supplier_link, such as `cotton-ringer-tee`."
+);
+export const currencySchema = CurrencySchema.describe(
+  "Currency for every price, such as USD, GBP or EUR."
+);
+export const limitDescription = "How many results to return.";
+export const offsetDescription =
+  "How many results to skip. Pass nextOffset from the previous page.";
 
 export const pageInputShape = {
-  limit: z.number().int().min(1).max(50).default(10),
-  offset: z.number().int().min(0).max(100000).default(0),
+  limit: z.number().int().min(1).max(50).default(10).describe(limitDescription),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .default(0)
+    .describe(offsetDescription),
 };
 export const pageOutputShape = {
-  totalCount: z.number().int().nonnegative(),
-  nextOffset: z.number().int().nonnegative().nullable(),
+  totalCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe("How many results match in total, across every page."),
+  nextOffset: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .describe("Offset to pass for the next page; null on the last page."),
 };
 
 const PUBLIC_ERROR_CODES = [
@@ -48,11 +75,19 @@ export type PublicErrorCode = (typeof PUBLIC_ERROR_CODES)[number];
 
 export const publicErrorSchema = z.strictObject({
   ok: z.literal(false),
-  error: z.strictObject({
-    code: z.enum(PUBLIC_ERROR_CODES),
-    message: z.string(),
-    retryable: z.boolean(),
-  }),
+  error: z
+    .strictObject({
+      code: z
+        .enum(PUBLIC_ERROR_CODES)
+        .describe("The machine-readable reason the call failed."),
+      message: z
+        .string()
+        .describe("What went wrong, in words, and what to do next."),
+      retryable: z
+        .boolean()
+        .describe("Whether calling again could succeed."),
+    })
+    .describe("The error this call returned instead of a result."),
 });
 export type PublicError = z.infer<typeof publicErrorSchema>;
 

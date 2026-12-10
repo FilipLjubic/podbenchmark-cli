@@ -47,7 +47,7 @@ export const PUBLIC_TOOLS = {
   list_categories: {
     title: "List product categories",
     description:
-      "Use this to browse POD Benchmark's product categories, with product counts and starting delivered prices for a destination. Pass a category id to search_products to list its products.",
+      "Use this when a seller wants to browse what POD Benchmark compares, or needs a category id to narrow search_products. Returns each category's id, name, parent, product count, supplier count and starting delivered price for the destination. Pass parent to list subcategories.",
     inputSchema: listCategoriesInputSchema,
     outputSchema: listCategoriesOutputSchema,
     cacheSeconds: 3600,
@@ -69,7 +69,7 @@ export const PUBLIC_TOOLS = {
   },
   compare_product: {
     title: "Compare print-on-demand suppliers",
-    description: `Use this when a seller asks which print-on-demand (POD) supplier costs less for a product, wants a Printify vs Printful product comparison, or needs to compare product prices, shipping costs, delivered totals or estimated delivery times. Compares ${SUPPLIERS} wherever the product has supplier offers. Useful for Etsy and Shopify sellers choosing where to fulfill T-shirts, hoodies, mugs and other POD products. Compare one product and configuration for a destination and currency. Search products first; for a specified size or color pass choices or an optionKey from get_product_options. With neither, it uses the product's usual configuration and returns its label. Unknown costs remain null; similar products stay separate; affiliate links never change rankings. Paid plans must be explicitly requested; base is standard pricing. supplier shows one supplier's every product and print provider for the choice. Optional seller context, passed only when the seller already said it and never guessed: yourSupplier (the supplier they use now, so it is pinned first and every other row shows the difference per sale), and sellingPrice in the chosen currency, or targetMargin in percent to get the price to charge, with salesChannel (etsy, shopify, woocommerce, tiktok-shop) and shopLocation (the country their shop is in) to apply approved platform fees. Whenever the seller mentions their supplier, selling price, margin or platform, call this tool again with those fields instead of estimating profit yourself. If a price or margin arrives without salesChannel or shopLocation, the result lists what to ask. Profit is an estimate before tax from approved fee research. ${DESTINATIONS} Comparison totals and rankings are product + shipping. Supplier-billed duty is separate: an established amount, zero, bounded estimate or unverified amount. Profit deducts established duty or a converted estimate. Show one estimated duty amount using the converted upper endpoint, or the native upper endpoint marked not converted; do not narrate min–max ranges. Unverified duty or an unconverted native estimate leaves profit before that charge. Estimated or unverified duty never supports a best actual-profit claim in either profit mode; conditional design/setup prices do not establish a winner or gap. VAT, sales tax and customer-paid import charges are excluded or explicitly marked unknown. Do not use for ordering, store integrations, print-quality rankings or unsupported destinations.`,
+    description: `Use this when a seller asks which print-on-demand (POD) supplier costs less for a product, wants a Printify vs Printful comparison, or needs product prices, shipping, delivered totals or delivery times. Compares ${SUPPLIERS} for one product and configuration, destination and currency. Search products first; for a specific size or color pass choices or an optionKey from get_product_options, otherwise it uses the product's usual configuration and returns its label. Totals are product + shipping; rankings add any duty the supplier bills; unknown costs stay null; similar products stay separate; affiliate links never change rankings. pricingTier base is standard pricing; use paid plans only when asked. supplier lists one supplier's every product and print provider for the choice. Seller context, only when the seller already said it: yourSupplier pins their current supplier first with the difference per sale; sellingPrice or targetMargin with salesChannel and shopLocation applies approved platform fees. When the seller mentions any of these, call again with them instead of estimating profit yourself; if salesChannel or shopLocation is missing, the result lists what to ask. Profit is an estimate before tax. Supplier-billed duty is separate: established, zero, a bounded estimate or unverified. Profit deducts established duty or a converted estimate; unverified duty or an unconverted native estimate leaves profit before that charge. Show one estimated duty amount (the converted upper endpoint, or the native one marked not converted), never a min–max range. Estimated or unverified duty and conditional design/setup prices never support a winner, gap or best-profit claim. VAT, sales tax and customer-paid import charges are excluded or marked unknown. ${DESTINATIONS} Not for ordering, store integrations, print-quality rankings or other destinations.`,
     inputSchema: compareProductInputSchema,
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,
@@ -85,7 +85,7 @@ export const PUBLIC_TOOLS = {
   list_suppliers: {
     title: "List suppliers",
     description:
-      "Use this to list the print-on-demand suppliers POD Benchmark compares, with their type and website.",
+      "Use this when a seller asks which print-on-demand suppliers POD Benchmark covers, or needs a supplier id for get_supplier, get_supplier_prices or compare_product. Returns each supplier's id, name, whether it prints orders itself or routes them to print providers, its website and its POD Benchmark profile. Filter by name with query.",
     inputSchema: listSuppliersInputSchema,
     outputSchema: listSuppliersOutputSchema,
     cacheSeconds: 3600,
@@ -93,7 +93,7 @@ export const PUBLIC_TOOLS = {
   get_supplier: {
     title: "Read a supplier's facts",
     description:
-      "Use this when a seller asks how a supplier works: plans and monthly fees, custom branding, who handles checkout, support and refunds, where it prints, or which print providers a marketplace uses. Facts carry their verification date and sources. Production locations are what the supplier reports, not a promise that a given product ships from there.",
+      "Use this when a seller asks how a supplier works: plans and monthly fees, custom branding, who handles checkout, support and refunds, where it prints, or which print providers a marketplace uses. Choose what to return with include: facts (plans, fees, branding, who handles checkout, support and refunds), locations (where it reports printing) or providers (a marketplace's print providers). Facts carry their verification date and sources. Production locations are what the supplier reports, not a promise that a given product ships from there.",
     inputSchema: getSupplierInputSchema,
     outputSchema: getSupplierOutputSchema,
     cacheSeconds: 3600,
@@ -101,7 +101,7 @@ export const PUBLIC_TOOLS = {
   get_supplier_prices: {
     title: "Where a supplier is cheapest",
     description:
-      "Use this when a seller asks how a supplier's prices compare overall, by category, or against one other supplier: how many products it is the cheapest for, where it costs more, and by how much. Uses each product's usual configuration delivered to the destination; checkedAt is the supplier's latest price scrape.",
+      "Use this when a seller asks how a supplier's prices compare overall, by category, or against one other supplier: how many products it is cheapest on, where it costs more, and by how much. Uses each product's usual configuration delivered to the destination. Prices include product, shipping and any import duty the supplier bills the seller on top. Products with unknown billed duty are left out of the counts. checkedAt is when that supplier's prices were last checked. For one product's prices, use compare_product.",
     inputSchema: getSupplierPricesInputSchema,
     outputSchema: getSupplierPricesOutputSchema,
     cacheSeconds: 3600,
@@ -129,7 +129,6 @@ export const PUBLIC_TOOL_NAMES = [
   "get_supplier_prices",
   "supplier_guide",
 ] as const satisfies readonly PublicToolName[];
-// Every registered tool is listed above.
 type UnlistedTools = Exclude<
   PublicToolName,
   (typeof PUBLIC_TOOL_NAMES)[number]

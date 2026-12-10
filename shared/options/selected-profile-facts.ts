@@ -22,20 +22,10 @@ type SelectedProfileFactResolution =
 export function resolveSelectedProfileFact(input: {
   field: string;
   productValue: unknown;
-  facts: readonly SelectedSourceVariantProfileFact[] | undefined;
+  facts: readonly SelectedSourceVariantProfileFact[];
 }): SelectedProfileFactResolution {
   const cardinality = getProfileFactCardinalityPolicy(input.field).cardinality;
   if (cardinality === "product-invariant") {
-    return {
-      state: "product-invariant",
-      value: input.productValue,
-      fact: null,
-    };
-  }
-
-  if (input.facts === undefined) {
-    // Backward-compatible only for callers that have not selected a profile.
-    // Selected-offer callers pass an explicit bundle, including an empty one.
     return {
       state: "product-invariant",
       value: input.productValue,

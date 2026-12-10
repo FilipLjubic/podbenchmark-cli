@@ -37,7 +37,6 @@ interface Reply {
   text: string;
 }
 
-/** A failure worth one more try: the network dropped or the service had a hiccup. */
 class Transient extends Data.TaggedError("Transient")<{
   readonly reason: string;
   readonly reply?: Reply;
@@ -70,7 +69,6 @@ async function send(
     method: "POST",
     headers,
     body,
-    // AbortSignal.timeout's timer doesn't hold the process open after the reply.
     signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
   });
   return {
@@ -93,7 +91,6 @@ const serviceFailure = (message: string, hint?: string) =>
     body: localErrorBody("network", message),
   });
 
-/** The service names its own tools; the CLI names its commands. */
 const TOOL_WORDS: ReadonlyArray<readonly [string, string]> = [
   ["get_product_options", "`podbenchmark options`"],
   ["search_products", "`podbenchmark search`"],

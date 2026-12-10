@@ -5,7 +5,6 @@ import {
   type PublicToolName,
 } from "shared/public-api/tools";
 
-/** The API tool behind each command, for `--schema`. */
 const COMMAND_TOOLS = {
   search: "search_products",
   categories: "list_categories",
@@ -40,7 +39,6 @@ const isCommandWithTool = (name: string): name is keyof typeof COMMAND_TOOLS =>
  */
 export function answerSchemaRequest(argv: readonly string[]): SchemaAnswer {
   if (!argv.includes("--schema")) return { kind: "none" };
-  // The first known command name: a flag value such as `--to GB` is not one.
   const command = argv.find(isCommandWithTool);
   const toolless = argv.find(token => token === "config" || token === "skills");
   if (command === undefined && toolless !== undefined)

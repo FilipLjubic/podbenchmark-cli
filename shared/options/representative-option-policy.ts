@@ -1,4 +1,5 @@
 import { resolveSelectedConfigurationFamily, type SelectedConfigurationClass } from "./selected-configuration-family";
+import type { RepresentativeOptionCanonicalIdentity } from "./representative-option";
 import {
   CANVAS_PRINT_PICKER_CATEGORIES,
   HEADWEAR_MATCHING_CATEGORIES,
@@ -56,6 +57,7 @@ export type RepresentativeOptionCategoryPolicy = {
     kind: "verified-branded-identity";
     reasonCode: string;
     reason: string;
+    adultUnisexOnly?: true;
   };
   axes: readonly RepresentativeOptionAxisPolicy[];
   minimumTupleAxisCount?: number;
@@ -76,8 +78,6 @@ const ALL_OVER_PRINT_COLOR_EXCLUSION = {
   reasonCode: "decoration-mode-is-not-a-representative-color",
 } as const satisfies RepresentativeOptionImplicitDefaultExclusion;
 
-// 12×16 in (≈ 30×40 cm) sits among the sizes most wall-art products offer:
-// 12×12, 11×14, 12×18 and 16×20 in.
 const TYPICAL_WALL_ART_SIZE_PREFERENCE = {
   field: "size",
   kind: "closest-typical-area",
@@ -139,9 +139,6 @@ export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
   typicalValuePreferences: [TYPICAL_WALL_ART_SIZE_PREFERENCE],
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
-// Quantity, frame style, frame assembly and hanging hardware are not picker axes
-// ([why](./variant-picker-policy.ts)); matching holds each supplier to its
-// standard version instead.
 export const WALL_ART_REPRESENTATIVE_OPTION_POLICY = {
   id: "wall-art-representative-option",
   version: "2026-11-08.1",
@@ -194,8 +191,6 @@ export const WALL_ART_REPRESENTATIVE_OPTION_POLICY = {
   typicalValuePreferences: [TYPICAL_WALL_ART_SIZE_PREFERENCE],
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
-// Metal and acrylic prints compare like other wall art without print type, which
-// each supplier fixes as a production process.
 const PANEL_PRINT_REPRESENTATIVE_OPTION_POLICY = {
   ...WALL_ART_REPRESENTATIVE_OPTION_POLICY,
   id: "panel-print-representative-option",
@@ -205,9 +200,6 @@ const PANEL_PRINT_REPRESENTATIVE_OPTION_POLICY = {
   stableTupleOrder: WALL_ART_REPRESENTATIVE_OPTION_POLICY.stableTupleOrder,
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
-// Posters compare like other wall art, except Printify's paper, which repeats
-// the finish every supplier lists. Quantity and hanging hardware stay out for
-// the reasons given at WALL_ART_VARIANT_PICKER_DIMENSIONS.
 export const POSTER_REPRESENTATIVE_OPTION_POLICY = {
   id: "poster-representative-option",
   version: "2026-11-08.1",
@@ -277,7 +269,7 @@ export const DRINKWARE_REPRESENTATIVE_OPTION_POLICY = {
 export const MULTIPACK_REPRESENTATIVE_OPTION_POLICY = {
   id: "card-pack-representative-option",
   version: "2026-11-07.2",
-  categorySlugs: ["cards", "greeting-cards", "postcards"],
+  categorySlugs: ["cards", "postcards"],
   readiness: { status: "ready" },
   axes: [
     { field: "size", requirement: "required", equivalence: "exact" },
@@ -354,6 +346,26 @@ const BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY = {
   ],
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
+const TANK_TOP_REPRESENTATIVE_OPTION_POLICY = {
+  ...BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY,
+  id: "branded-tank-top-representative-option",
+  version: "2026-11-19.1",
+  categorySlugs: ["tank-tops"],
+  canonicalEligibility: {
+    ...BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY.canonicalEligibility,
+    adultUnisexOnly: true,
+  },
+} as const satisfies RepresentativeOptionCategoryPolicy;
+
+export function isCanonicalAudienceEvidenceBlocked(
+  policy: RepresentativeOptionCategoryPolicy | null
+): boolean {
+  return (
+    policy?.canonicalEligibility?.adultUnisexOnly === true &&
+    policy.readiness.status !== "ready"
+  );
+}
+
 const HEADWEAR_REPRESENTATIVE_OPTION_POLICY = {
   ...BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY,
   id: "headwear-representative-option",
@@ -383,7 +395,6 @@ const PAPER_SIZE_REPRESENTATIVE_OPTION_POLICY = {
     "calendars",
     "commercial",
     "flyers",
-    "paper-products",
     "stationery",
   ],
   readiness: { status: "ready" },
@@ -798,7 +809,6 @@ const GENERIC_APPAREL_REPRESENTATIVE_OPTION_POLICY = {
     "swimwear",
     "sweaters",
     "sweatpants",
-    "tank-tops",
     "underwear",
     "vests",
     "visors",
@@ -861,7 +871,6 @@ const DEVICE_ADJACENT_REPRESENTATIVE_OPTION_POLICY = {
   version: "2026-07-18.1",
   categorySlugs: [
     "earphone-cases",
-    "electronics-accessories",
     "laptop-sleeves",
     "tablet-cases",
   ],
@@ -995,6 +1004,7 @@ export const REPRESENTATIVE_OPTION_POLICIES = [
   MULTIPACK_REPRESENTATIVE_OPTION_POLICY,
   T_SHIRT_REPRESENTATIVE_OPTION_POLICY,
   BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY,
+  TANK_TOP_REPRESENTATIVE_OPTION_POLICY,
   HEADWEAR_REPRESENTATIVE_OPTION_POLICY,
   PAPER_SIZE_REPRESENTATIVE_OPTION_POLICY,
   WRAPPING_PAPER_REPRESENTATIVE_OPTION_POLICY,
@@ -1053,21 +1063,80 @@ function indexPoliciesByCategory(
   return result;
 }
 
-/** A native selector is usable without claiming shared garment fit or inheriting canonical audience. */
+const EXPLICIT_AUDIENCE_AGE_GROUPS = new Set(["adult", "youth", "toddler", "baby"]);
+const EXPLICIT_AUDIENCE_GENDER_FITS = new Set(["unisex", "mens", "womens"]);
+
+/** Every exact listing of a generic canonical with a named age group and gender fit was reviewed for that audience, so its sizes compare across suppliers. */
+export function hasExplicitCanonicalAudience(identity?: {
+  audienceAgeGroup?: string | null;
+  audienceGenderFit?: string | null;
+}): boolean {
+  return (
+    EXPLICIT_AUDIENCE_AGE_GROUPS.has(identity?.audienceAgeGroup ?? "") &&
+    EXPLICIT_AUDIENCE_GENDER_FITS.has(identity?.audienceGenderFit ?? "")
+  );
+}
+
 export function representativePolicyForCanonical(
   policy: RepresentativeOptionCategoryPolicy | null,
-  identity?: { comparisonClass: string }
+  identity?: RepresentativeOptionCanonicalIdentity
 ): RepresentativeOptionCategoryPolicy | null {
+  if (policy?.canonicalEligibility?.adultUnisexOnly) {
+    const adultUnisex =
+      identity?.audienceAgeGroup === "adult" &&
+      identity.audienceGenderFit === "unisex";
+    if (
+      adultUnisex &&
+      identity.comparisonClass === "branded" &&
+      identity.brand?.trim() &&
+      identity.model?.trim()
+    ) {
+      return policy;
+    }
+    if (adultUnisex && identity.comparisonClass === "generic") {
+      return genericCanonicalAudiencePolicy(policy);
+    }
+    return {
+      ...policy,
+      readiness: GENERIC_APPAREL_REPRESENTATIVE_OPTION_POLICY.readiness,
+    };
+  }
   if (identity?.comparisonClass !== "generic" || policy?.canonicalEligibility?.kind !== "verified-branded-identity") return policy;
+  return hasExplicitCanonicalAudience(identity)
+    ? genericCanonicalAudiencePolicy(policy)
+    : genericProductLocalPolicy(policy);
+}
+
+function withoutAudienceAxes(
+  policy: RepresentativeOptionCategoryPolicy
+): Omit<RepresentativeOptionCategoryPolicy, "canonicalEligibility"> {
   const { canonicalEligibility: _eligibility, ...base } = policy;
   return {
     ...base,
-    id: `${policy.id}-generic-product-local`,
-    version: "2026-11-03.1",
     axes: policy.axes.filter(axis => axis.field !== "audienceAgeGroup" && axis.field !== "audienceGenderFit"),
     stableTupleOrder: policy.stableTupleOrder.filter(field => field !== "audienceAgeGroup" && field !== "audienceGenderFit"),
-    requireSupplierProductSize: true,
     implicitDefaultExclusions: [],
+  };
+}
+
+function genericCanonicalAudiencePolicy(
+  policy: RepresentativeOptionCategoryPolicy
+): RepresentativeOptionCategoryPolicy {
+  return {
+    ...withoutAudienceAxes(policy),
+    id: `${policy.id}-generic-canonical-audience`,
+    version: "2026-12-10.1",
+  };
+}
+
+function genericProductLocalPolicy(
+  policy: RepresentativeOptionCategoryPolicy
+): RepresentativeOptionCategoryPolicy {
+  return {
+    ...withoutAudienceAxes(policy),
+    id: `${policy.id}-generic-product-local`,
+    version: "2026-11-03.1",
+    requireSupplierProductSize: true,
   };
 }
 

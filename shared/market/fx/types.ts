@@ -34,16 +34,14 @@ export interface FxSnapshot extends Readonly<FxContext> {
 	snapshotId: string;
 }
 
-/** Per-variant metadata stored in ProductVariant.data.fx. */
+/** Per-offer metadata stored in the offer evidence as `fx`. */
 export interface FxProvenance {
-	// ── REQUIRED ──────────────────────────────────────────────
 	fxRateUsed: number;
 	fxRateDate: string;
 	fxPolicyVersion: string;
 	fxSourceMode: FxSourceMode;
 	capturedAt: string;
 
-	// ── OPTIONAL (enrichment) ─────────────────────────────────
 	fxFromCurrency?: Currency;
 	fxToCurrency?: Currency;
 	fxFallbackReason?: string;
@@ -55,7 +53,7 @@ export interface ConvertedPriceResult {
 	/** Converted amount, rounded to nearest cent (Math.round(x * 100) / 100). */
 	amount: number;
 
-	/** Full provenance metadata ready to store in ProductVariant.data.fx. */
+	/** Full provenance metadata ready to store in the offer evidence as `fx`. */
 	provenance: FxProvenance;
 }
 

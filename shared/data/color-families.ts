@@ -45,7 +45,6 @@ export const CANONICAL_COLOR_FAMILIES = [
 ] as const;
 
 export const COLOR_FAMILIES = {
-	// Whites
 	White: "white",
 	white: "white",
 	WHITE: "white",
@@ -67,7 +66,6 @@ export const COLOR_FAMILIES = {
 	Snow: "white",
 	Eggshell: "white",
 
-	// Blacks
 	Black: "black",
 	black: "black",
 	BLACK: "black",
@@ -78,7 +76,6 @@ export const COLOR_FAMILIES = {
 	Onyx: "black",
 	Ebony: "black",
 
-	// Grays
 	Gray: "gray",
 	gray: "gray",
 	GRAY: "gray",
@@ -121,7 +118,6 @@ export const COLOR_FAMILIES = {
 	Gunmetal: "gray",
 	"Heather Charcoal": "gray",
 
-	// Navy
 	Navy: "navy",
 	navy: "navy",
 	NAVY: "navy",
@@ -137,7 +133,6 @@ export const COLOR_FAMILIES = {
 	"Classic Navy": "navy",
 	"Deep Navy": "navy",
 
-	// Blues
 	Blue: "blue",
 	blue: "blue",
 	BLUE: "blue",
@@ -181,7 +176,6 @@ export const COLOR_FAMILIES = {
 	"Pacific Blue": "blue",
 	"Denim Blue": "blue",
 
-	// Reds
 	Red: "red",
 	red: "red",
 	RED: "red",
@@ -220,7 +214,6 @@ export const COLOR_FAMILIES = {
 	"Antique Cherry Red": "red",
 	Cranberry: "red",
 
-	// Greens
 	Green: "green",
 	green: "green",
 	GREEN: "green",
@@ -271,7 +264,6 @@ export const COLOR_FAMILIES = {
 	Seafoam: "green",
 	Pistachio: "green",
 
-	// Yellows
 	Yellow: "yellow",
 	yellow: "yellow",
 	YELLOW: "yellow",
@@ -307,7 +299,6 @@ export const COLOR_FAMILIES = {
 	Goldenrod: "yellow",
 	Honey: "yellow",
 
-	// Oranges
 	Orange: "orange",
 	orange: "orange",
 	ORANGE: "orange",
@@ -344,7 +335,6 @@ export const COLOR_FAMILIES = {
 	Papaya: "orange",
 	Cantaloupe: "orange",
 
-	// Purples
 	Purple: "purple",
 	purple: "purple",
 	PURPLE: "purple",
@@ -379,7 +369,6 @@ export const COLOR_FAMILIES = {
 	Wisteria: "purple",
 	Aubergine: "purple",
 
-	// Pinks
 	Pink: "pink",
 	pink: "pink",
 	PINK: "pink",
@@ -424,7 +413,6 @@ export const COLOR_FAMILIES = {
 	Carnation: "pink",
 	Azalea: "pink",
 
-	// Browns
 	Brown: "brown",
 	brown: "brown",
 	BROWN: "brown",
@@ -470,7 +458,6 @@ export const COLOR_FAMILIES = {
 	Fawn: "brown",
 	Cocoa: "brown",
 
-	// Neutrals (heathers, mixed)
 	Heather: "neutral",
 	heather: "neutral",
 	Oatmeal: "neutral",
@@ -507,7 +494,6 @@ export const COLOR_FAMILIES = {
 	Bone: "neutral",
 	Ecru: "neutral",
 
-	// Multicolor
 	"Tie Dye": "multicolor",
 	"tie dye": "multicolor",
 	"Tie-Dye": "multicolor",

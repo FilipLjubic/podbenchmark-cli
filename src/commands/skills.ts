@@ -11,7 +11,6 @@ const AGENTS = ["claude", "codex", "opencode", "cursor"] as const;
 type Agent = (typeof AGENTS)[number];
 const agentChoice = z.enum([...AGENTS, "all"]);
 
-/** Where each agent reads personal and project skills (checked against each agent's docs, October 2026). */
 const SKILL_ROOTS = {
   claude: {
     personal: [".claude", "skills"],
@@ -26,7 +25,6 @@ const SKILL_ROOTS = {
   opencode: {
     personal: [".config", "opencode", "skills"],
     project: [".opencode", "skills"],
-    // One path: a bare ~/.config says nothing about OpenCode.
     marker: [".config/opencode"],
   },
   cursor: {

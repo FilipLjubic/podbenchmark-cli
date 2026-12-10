@@ -127,9 +127,6 @@ function resolveContextualApparelSize(
 	const hasExplicitYearSuffix = YEAR_SUFFIX_RE.test(size);
 	const hint = options.apparelAgeGroupHint ?? null;
 
-	// Explicit year labels describe toddler/youth sizing even when a broad
-	// canonical category is currently tagged as baby. Keep this ahead of the
-	// baby-context return so values such as "2-3 yrs" do not become unknown.
 	if (
 		hasExplicitYearSuffix &&
 		(normalizedToken === "1-2" || normalizedToken === "2-3")

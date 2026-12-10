@@ -59,7 +59,6 @@ export const parseDimensions = (sizeString: string): Dimensions | null => {
 	);
 
 	if (dimensionMatch) {
-		// Both number groups are required by the pattern.
 		const width = parseMatchedNumber(dimensionMatch, 1);
 		const height = parseMatchedNumber(dimensionMatch, 3);
 		if (width <= 0 || height <= 0) {

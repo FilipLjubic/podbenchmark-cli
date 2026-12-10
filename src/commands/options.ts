@@ -23,7 +23,6 @@ import {
 const okSchema = PUBLIC_TOOLS.get_product_options.outputSchema.options[0];
 type OptionsOutput = z.output<typeof okSchema>;
 const MAX_PAGES = 100;
-/** The service's largest options page; --all reads whole pages. */
 const ALL_PAGE_SIZE = 100;
 const asRecord = z.record(z.string(), jsonValueSchema);
 
@@ -81,7 +80,6 @@ export const optionsCommand = Command.make(
           );
         }
         if (session.machine) return yield* printJson(mergePages(pages, remaining));
-        // Each page is read on its own: together they exceed one page's size limit.
         const parsed = yield* Effect.forEach(pages, page =>
           readReply(okSchema, page)
         );
@@ -122,7 +120,6 @@ export const optionsCommand = Command.make(
   ])
 );
 
-/** Every page's options in one answer, as if the service had returned them at once. */
 function mergePages(
   pages: readonly JsonValue[],
   nextOffset: number | null
@@ -170,7 +167,6 @@ function renderOptions(
   );
   for (const field of data.fields) {
     const values = field.values.map(value => value.value);
-    // Long lists (colours) show a sample unless --all asks for every value.
     const shown =
       showAll || values.length <= VALUE_SAMPLE
         ? values

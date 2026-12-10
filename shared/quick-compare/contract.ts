@@ -1,8 +1,8 @@
-import type { QUICK_COMPARE_PICKER_SELECTION_AUTHORITY_VERSION } from "./wire/identifiers";
 import type { PricingTierKey } from "../pricing/types";
 import type { ProductionEstimate } from "../offers/production-estimate";
 import type { SupplierDutyEstimateProjection } from "../pricing/duty";
 import type {
+  SelectedSourceNearestValue,
   SelectedSourceVariantFieldFit,
   SelectedSourceVariantMatchClassification,
   SelectedSourceVariantRowMatch,
@@ -77,6 +77,12 @@ export type QuickCompareRow = {
   candidateOrigins?: string[];
   basePrice: number | null;
   shippingPrice: number | null;
+  /**
+   * What each further unit of this same offer adds to shipping in one order,
+   * in this row's currency. Information only: never in a total or ranking.
+   * Absent or null means the supplier states no such rate.
+   */
+  additionalItemShippingPrice?: number | null;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
@@ -197,6 +203,8 @@ export type QuickCompareComparison =
       materializationStatus: SelectedSourceVariantRowMatch["materializationStatus"];
       missingFields: string[];
       fieldComparisons: SelectedSourceVariantFieldFit[];
+      /** What the supplier has nearest instead; never priced. */
+      nearestAvailable?: SelectedSourceNearestValue;
     };
 
 export type QuickCompareSelectedSourceVariantMatchSummary = {
@@ -208,6 +216,8 @@ export type QuickCompareSelectedSourceVariantMatchSummary = {
   selectedVariantProfileId: string | null;
   matchedFields: string[];
   fieldComparisons: SelectedSourceVariantFieldFit[];
+  /** A row with no compatible option: what the supplier has nearest instead. */
+  nearestAvailable?: SelectedSourceNearestValue;
 };
 
 export type QuickCompareVariantPickerField = {
@@ -239,6 +249,11 @@ export type QuickCompareVariantPickerOption = {
   values: QuickCompareVariantPickerOptionValue[];
   productIds: string[];
   supplierIds: string[];
+  /**
+   * The suppliers of `supplierIds` that sell this option in a destination,
+   * listed only for destinations where that is fewer than all of them.
+   */
+  marketSupplierIds?: Partial<Record<Destination, string[]>>;
 };
 
 export type QuickCompareVariantPickerSelection = {
@@ -262,6 +277,12 @@ export type QuickCompareVariantPickerSelection = {
   candidateOrigins?: string[];
   basePrice: number;
   shippingPrice: number | null;
+  /**
+   * What each further unit of this same offer adds to shipping in one order,
+   * in this row's currency. Information only: never in a total or ranking.
+   * Absent or null means the supplier states no such rate.
+   */
+  additionalItemShippingPrice?: number | null;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
@@ -285,31 +306,6 @@ export type QuickCompareVariantPickerSelection = {
   pricedBasis?: QuickComparePricedBasis;
 };
 
-export type QuickCompareVariantPickerSelectionAuthorityCandidate = {
-  productId: string;
-  supplierId: string;
-  variantId: string;
-  variantProfileId: string;
-  matchKind: "exact" | "reviewed-size-equivalence";
-};
-
-type QuickCompareVariantPickerSelectedSourceAuthority = {
-  productId: string;
-  supplierId: string;
-  variantId: string;
-  variantProfileId: string;
-  classification: SelectedSourceVariantMatchClassification;
-  materializationStatus: SelectedSourceVariantRowMatch["materializationStatus"];
-};
-
-export type QuickCompareVariantPickerSelectionAuthority = {
-  version: typeof QUICK_COMPARE_PICKER_SELECTION_AUTHORITY_VERSION;
-  optionKey: string;
-  candidates: QuickCompareVariantPickerSelectionAuthorityCandidate[];
-  selectedSourceSelections: QuickCompareVariantPickerSelectedSourceAuthority[];
-  inputFingerprint: string;
-};
-
 export type QuickCompareVariantPickerDataForDestination = {
   enabled: boolean;
   /**
@@ -328,7 +324,7 @@ export type QuickCompareVariantPickerDataForDestination = {
    * on `defaultOptionKey`.
    */
   marketDefaultOptionKeys?: Partial<Record<Destination, string | null>>;
-  representativeOption: RepresentativeOptionResult;
+  representativeOption?: RepresentativeOptionResult;
   renderedValuesByField?: Partial<
     Record<VariantPickerDimension, string[]>
   >;
@@ -341,10 +337,6 @@ export type QuickCompareVariantPickerDataForDestination = {
   selectionsByOptionKey: Record<
     string,
     Record<string, QuickCompareVariantPickerSelection>
-  >;
-  selectionAuthorityByOptionKey?: Record<
-    string,
-    QuickCompareVariantPickerSelectionAuthority
   >;
   selectedSourceMatchesByOptionKey?: Record<
     string,
@@ -391,6 +383,12 @@ export type SelectedVariantRow = {
   /** The design basis of the variant whose price this summary shows. */
   pricingContext?: SupplierPricingContext;
   shippingPrice: number | null;
+  /**
+   * What each further unit of this same offer adds to shipping in one order,
+   * in this row's currency. Information only: never in a total or ranking.
+   * Absent or null means the supplier states no such rate.
+   */
+  additionalItemShippingPrice?: number | null;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;

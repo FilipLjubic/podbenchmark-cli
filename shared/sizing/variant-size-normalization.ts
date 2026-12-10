@@ -34,6 +34,7 @@ import {
 } from "./size-equivalence-policy";
 import { captureGroup } from "../kernel/required";
 import { soleMember } from "../kernel/sole-member";
+import { createBagBoxToken } from "./bag-size";
 
 const dimensionalSizeNormalizationCategorySet = new Set<string>(
 	DIMENSIONAL_SIZE_NORMALIZATION_CATEGORIES,
@@ -50,9 +51,6 @@ const ISO_DIMENSION_ALIAS_RE = /\ba[0-5]\b/i;
 const ISO_DIMENSION_RE = /^\s*a[0-5]\s*$/i;
 const US_PAPER_SIZES = new Set(["letter", "legal", "tabloid", "ledger"]);
 const APPAREL_MULTI_SIZE_TOKENS = new Set(["S/M", "M/L", "L/XL", "Standard"]);
-// Suppliers use plain alpha labels for youth garments. Keep those labels in
-// the resolved product age context, including kids listings under an all-ages
-// generic canonical. Other products retain the adult alpha-size default.
 const YOUTH_ALPHA_SIZE_ALIASES = new Map<string, string>([
 	["2xs", "Y2XS"],
 	["xxs", "Y2XS"],
@@ -64,13 +62,11 @@ const YOUTH_ALPHA_SIZE_ALIASES = new Map<string, string>([
 	["2xl", "Y2XL"],
 	["xxl", "Y2XL"],
 ]);
-// These retained Inkthreadable size guides explicitly label the numeric half
-// as age/years. Preserve that literal range, without equating youth alpha fit.
 const REVIEWED_INKTHREADABLE_DUAL_AGE_PRODUCTS = new Set([
-	"inkthreadable:49061508", // AT002J: Age, years
-	"inkthreadable:2296290", // JH001B: Age
-	"inkthreadable:2301293", // GD01B: Age, years
-	"inkthreadable:28028929", // Mini Bolter: Years / Height
+	"inkthreadable:49061508",
+	"inkthreadable:2296290",
+	"inkthreadable:2301293",
+	"inkthreadable:28028929",
 ]);
 const REVIEWED_HEADWEAR_RANGE_CATEGORIES = new Set([
 	"hats",
@@ -145,7 +141,6 @@ const GELATO_HOME_STATIONERY_FORMAT_ALIASES = new Map<string, string>([
 	["a6", "10.5 x 14.8 cm"],
 	["dl", "9.9 x 21 cm"],
 	["a5l", "paper:a5-long"],
-	// Gelato's cached FormatSize selector provides these exact dimensions.
 	["lt", "8.5 x 11 in"],
 	["lg", "5.5 x 8.5 in"],
 	["dx", "3.67 x 8.5 in"],
@@ -158,8 +153,6 @@ const GELATO_HOME_STATIONERY_FORMAT_ALIASES = new Map<string, string>([
 	["xl11x16-5-inch", "11 x 16.5 in"],
 ]);
 
-// The exact live selector UIDs and retained selected FormatSize metadata agree.
-// These card codes are not general stationery or cross-supplier aliases.
 const GELATO_BUSINESS_CARD_FORMAT_ALIASES = new Map<string, string>([
 	["bb", "5.0 x 9.0 cm"],
 	["bc", "5.5 x 9.0 cm"],
@@ -196,15 +189,57 @@ const lookupReviewedLegacyIphoneCompatibilitySet = createClosedStringLookup(
 	REVIEWED_LEGACY_IPHONE_COMPATIBILITY_SETS,
 );
 
+const REVIEWED_SHARED_DEVICE_COMPATIBILITY_SETS = {
+	"pixel 9/9 pro": "google-pixel-9-9-pro",
+	"pixel 10/10 pro": "google-pixel-10-10-pro",
+	"galaxy a52/a52s": "samsung-galaxy-a52-a52s",
+	"galaxy z flip6/z flip7 fe": "samsung-galaxy-z-flip-6-z-flip-7-fe",
+	"xiaomi 11t/11t pro": "xiaomi-11t-11t-pro",
+	"xiaomi 12t/12t pro": "xiaomi-12t-12t-pro",
+	"xiaomi 13t/13t pro": "xiaomi-13t-13t-pro",
+} satisfies Record<string, string>;
+const lookupReviewedSharedDeviceCompatibilitySet = createClosedStringLookup(
+	REVIEWED_SHARED_DEVICE_COMPATIBILITY_SETS,
+);
+
+const REVIEWED_KINDLE_DEVICE_FIT_ALIASES = {
+	"kindle colorsoft (1st gen)": "amazon-kindle-colorsoft-1st-gen",
+	"kindle colorsoft signature edition (1st gen)":
+		"amazon-kindle-colorsoft-signature-edition-1st-gen",
+	"paperwhite 5 (11th gen)": "amazon-kindle-paperwhite-5-11th-gen",
+	"paperwhite 6 (12th gen)": "amazon-kindle-paperwhite-6-12th-gen",
+	"paperwhite 6 signature edition (12th gen)":
+		"amazon-kindle-paperwhite-6-signature-edition-12th-gen",
+} satisfies Record<string, string>;
+const lookupReviewedKindleDeviceFitAlias = createClosedStringLookup(
+	REVIEWED_KINDLE_DEVICE_FIT_ALIASES,
+);
+
 const REVIEWED_IPAD_DEVICE_FIT_ALIASES = {
 	"ipad (a16/10th gen)": "apple-ipad-a16-10th-generation",
+	"ipad 10.2 (9th/8th/7th gen)": "apple-ipad-10-2-9th-8th-7th-generation",
+	"ipad 10.9 (10th gen)": "apple-ipad-10-9-10th-generation",
+	"ipad 11 a16 (11th gen)": "apple-ipad-11-a16-11th-generation",
+	"ipad air 10.9 (5th/4th gen)": "apple-ipad-air-10-9-5th-4th-generation",
+	"ipad air 11 (7th/6th gen)": "apple-ipad-air-11-7th-6th-generation",
+	"ipad air 11 (8th gen)": "apple-ipad-air-11-8th-generation",
 	"ipad air 11inch (m3/m2/5th/4th gen)":
 		"apple-ipad-air-11-inch-m3-m2-5th-4th-generation",
+	"ipad air 13 (7th/6th gen)": "apple-ipad-air-13-7th-6th-generation",
+	"ipad air 13 (8th gen)": "apple-ipad-air-13-8th-generation",
 	"ipad air 13inch (m3/m2)": "apple-ipad-air-13-inch-m3-m2",
 	"ipad mini (a17 pro)": "apple-ipad-mini-a17-pro",
 	"ipad pro 11": "apple-ipad-pro-11",
+	"ipad pro 11 (4th/3rd/2nd/1st gen)":
+		"apple-ipad-pro-11-4th-3rd-2nd-1st-generation",
+	"ipad pro 11 (6th gen)": "apple-ipad-pro-11-6th-generation",
+	"ipad pro 11 (8th gen)": "apple-ipad-pro-11-8th-generation",
 	"ipad pro 11inch (m4)": "apple-ipad-pro-11-inch-m4",
 	"ipad pro 12.9": "apple-ipad-pro-12-9",
+	"ipad pro 12.9 (6th/5th/4th/3rd gen)":
+		"apple-ipad-pro-12-9-6th-5th-4th-3rd-generation",
+	"ipad pro 13 (7th gen)": "apple-ipad-pro-13-7th-generation",
+	"ipad pro 13 (8th gen)": "apple-ipad-pro-13-8th-generation",
 	"ipad pro 13inch (m4)": "apple-ipad-pro-13-inch-m4",
 } satisfies Record<string, string>;
 const lookupReviewedIpadDeviceFitAlias = createClosedStringLookup(
@@ -432,9 +467,6 @@ function createGelatoHomeStationeryFormatToken(
 	return createDimensionalToken(alias);
 }
 
-// This card's FormatSize selector and Gelato's matching-envelope guide identify
-// A5. Preserve its protected format before reading the display dimensions.
-// Source and scope: docs/research/2026-11-12-residual-format-normalization.md.
 function createGelatoCardPaperFormatToken(
 	rawSize: string,
 	context: SizeNormalizationResolverInput,
@@ -446,11 +478,6 @@ function createGelatoCardPaperFormatToken(
 	return createHomeStationeryPaperFormatToken("A5");
 }
 
-// Inkthreadable's greeting card 42939450 labels its two selectable sizes "Regular - A6" and
-// "Large - A5"; its size guide states 105 x 148 mm and 148 x 210 mm. Route each label to the
-// representation other suppliers already use for that format (Gelato's A6 is dimensional, bare
-// A5 is a paper size), so the comparison keeps one key per format. Product-scoped: "Regular"
-// and "Large" are not sizes.
 function createInkthreadableCardFormatToken(
 	rawSize: string,
 	context: SizeNormalizationResolverInput,
@@ -484,9 +511,6 @@ function createPrintifyHomeStationeryFormatToken(
 	if (context.productId?.trim().toLowerCase() !== "printify:1041") return null;
 	if (rawSize.trim().toLowerCase() !== "b5") return null;
 
-	// Printify's cached size guide for blueprint 1041 gives a closed width of
-	// 176 mm and height of 246 mm. Keep the alias product-scoped because bare
-	// B5 is ambiguous between incompatible paper standards.
 	return createDimensionalToken("176 x 246 mm");
 }
 
@@ -516,8 +540,6 @@ function createApparelToken(
 		typeof context === "string"
 			? context.trim().toLowerCase()
 			: context?.categorySlug?.trim().toLowerCase();
-	// C809's checked supplier options are fitted-cap ranges. Other dad hats
-	// can carry fixed SKU size codes, so keep this exception product-scoped.
 	if (
 		typeof context === "object" && context !== null &&
 		context.productId?.trim().toLowerCase() === "printify:5183" &&
@@ -585,8 +607,6 @@ function reviewedProductScopedApparelSize(
 		const aliased = aliasRule?.aliases[normalizedRawSize];
 		if (aliased) return aliased;
 	}
-	// These exact Gelato junior styles expose nominal year ranges. Preserve
-	// the range in the existing youth namespace, without inferring alpha fit.
 	if (
 		typeof context !== "string" &&
 		(context.productId === "gelato:kids-hooded-sweatshirt-tee-jays-5152b" ||
@@ -602,16 +622,12 @@ function reviewedProductScopedApparelSize(
 	return rawSize;
 }
 
-// Inkthreadable labels the only size of its single-variant products "One" or
-// "ONE". Keep the reading supplier-scoped: bare "One" is not a universal alias.
 function reviewedSupplierOneSizeLabel(
 	context: SizeNormalizationResolverInput,
 	rawSize: string,
 ): string | null {
 	if (!context || typeof context === "string") return null;
 	const supplierId = context.supplierId?.trim().toLowerCase();
-	// merchOne's size ladder runs "S to XL", "2X", "3X" … on the same garments
-	// it labels 2XL, 3XL elsewhere (Gildan 5000 US): "2X" there is 2XL.
 	if (supplierId === "merchone") {
 		const plus = /^([2-5])X$/i.exec(rawSize.trim());
 		return plus ? `${plus[1]}XL` : null;
@@ -637,8 +653,6 @@ function createReviewedGroupedApparelToken(
 		/^\d+$/.test(captureGroup(match, 1)) && /^\d+xl$/i.test(captureGroup(match, 2))
 			? `${match[1]}XL`
 			: captureGroup(match, 1);
-	// A hyphenated single size such as "one-size" is not a grouped range.
-	// Probe without reporting its fragments as unknown supplier sizes.
 	if (!isKnownSize(inheritedXlLeft) || !isKnownSize(captureGroup(match, 2))) return null;
 	const left = normalizeSize(inheritedXlLeft);
 	const right = normalizeSize(captureGroup(match, 2));
@@ -864,9 +878,6 @@ function createIphoneDeviceFitToken(rawSize: string): string | null {
 	const normalized = normalizeDeviceFitCandidate(rawSize)
 		.toLowerCase()
 		.replace(DEVICE_VENDOR_PREFIX_RE, "");
-	// Apple calls this model "iPhone Air" while POD suppliers commonly expose
-	// the same case fit as "iPhone 17 Air". Preserve the established token so
-	// both exact selector labels remain comparable across suppliers.
 	if (normalized === "iphone air") {
 		return "iphone-17-air";
 	}
@@ -896,7 +907,6 @@ function createIphoneDeviceFitToken(rawSize: string): string | null {
 	}
 
 	const modelNumber = match[1];
-	// Gelato writes "iphone-15promax"; every other supplier separates Pro Max.
 	const suffix = match[2]?.toLowerCase().replace(/^pro[\s-]*max$/, "pro max").replace(/[\s-]+/g, "-") ?? null;
 	if (suffix === "e") {
 		return `iphone-${modelNumber}e`;
@@ -910,19 +920,24 @@ function createGalaxyDeviceFitToken(rawSize: string): string | null {
 		.replace(DEVICE_VENDOR_PREFIX_RE, "");
 
 	const sOrAMatch = normalized.match(
-		/^galaxy[\s-]+([sa])[\s-]*(\d+)(?:[\s-]*(e|fe|fan[\s-]*edition|plus|ultra|5g))?$/i,
+		/^galaxy[\s-]+([sa])[\s-]*(\d+)(?:[\s-]*(e|edge|fe|fan[\s-]*edition|plus|ultra))?(?:[\s-]*(5g))?$/i,
 	);
 	if (sOrAMatch) {
 		const series = sOrAMatch[1];
 		const modelNumber = sOrAMatch[2];
-		const rawSuffix = sOrAMatch[3]?.replace(/[\s-]+/g, "-") ?? null;
-		const suffix = rawSuffix === "fan-edition" ? "fe" : rawSuffix;
-		const family = suffix === "e" ? `${series}${modelNumber}e` : `${series}${modelNumber}`;
-		if (!suffix || suffix === "e") {
+		const rawVariant = sOrAMatch[3]?.replace(/[\s-]+/g, "-") ?? null;
+		const variantSuffix = rawVariant === "fan-edition" ? "fe" : rawVariant;
+		const networkSuffix = sOrAMatch[4]?.toLowerCase() ?? null;
+		const family = variantSuffix === "e" ? `${series}${modelNumber}e` : `${series}${modelNumber}`;
+		const suffixes = [
+			...(variantSuffix && variantSuffix !== "e" ? [variantSuffix] : []),
+			...(networkSuffix ? [networkSuffix] : []),
+		];
+		if (suffixes.length === 0) {
 			return `samsung-galaxy-${family}`;
 		}
 
-		return `samsung-galaxy-${family}-${suffix}`;
+		return `samsung-galaxy-${family}-${suffixes.join("-")}`;
 	}
 
 	const noteMatch = normalized.match(
@@ -978,6 +993,39 @@ function createReviewedLegacyIphoneCompatibilitySetToken(rawSize: string): strin
 	return lookupReviewedLegacyIphoneCompatibilitySet(normalized) ?? null;
 }
 
+function createReviewedSharedDeviceCompatibilitySetToken(rawSize: string): string | null {
+	const normalized = normalizeReviewedIphoneCompatibilityLabel(rawSize);
+	return lookupReviewedSharedDeviceCompatibilitySet(normalized) ?? null;
+}
+
+function createOneplusDeviceFitToken(rawSize: string): string | null {
+	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+	const match = normalized.match(/^oneplus\s+(\d+)(?:\s+(pro|t|r|ultra))?$/i);
+	if (!match) return null;
+	return match[2] ? `oneplus-${match[1]}-${match[2]}` : `oneplus-${match[1]}`;
+}
+
+function createXiaomiDeviceFitToken(rawSize: string): string | null {
+	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+	const redmiNote = normalized.match(
+		/^xiaomi\s+redmi\s+note\s+(\d+)(?:\s+(lite|plus|pro(?:\s+plus)?))?$/i,
+	);
+	if (redmiNote) {
+		const suffixParts = redmiNote[2] ? redmiNote[2].split(/\s+/) : [];
+		return ["xiaomi-redmi-note", captureGroup(redmiNote, 1), ...suffixParts].join("-");
+	}
+	const numbered = normalized.match(
+		/^xiaomi\s+(?:(mi)\s+)?(\d+t?)(?:\s+(lite|pro|ultra))?$/i,
+	);
+	if (!numbered) return null;
+	return [
+		"xiaomi",
+		...(numbered[1] ? ["mi"] : []),
+		captureGroup(numbered, 2),
+		...(numbered[3] ? [numbered[3]] : []),
+	].join("-");
+}
+
 function normalizeReviewedIphoneCompatibilityLabel(rawSize: string): string {
 	return normalizeDeviceFitCandidate(rawSize)
 		.toLowerCase()
@@ -1005,7 +1053,18 @@ function createReviewedProductDeviceFitToken(
 }
 
 function createAirpodsDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+	const normalized = normalizeDeviceFitCandidate(rawSize)
+		.toLowerCase()
+		.replace(DEVICE_VENDOR_PREFIX_RE, "")
+		.replace(/\s+(?:tough\s+)?case$/i, "")
+		.trim();
+	if (/^airpods\s+1\s*\/\s*2$/i.test(normalized)) {
+		return "apple-airpods-1-2";
+	}
+	const maxModel = /^airpods\s+max(?:\s+(\d+))?$/i.exec(normalized);
+	if (maxModel) {
+		return maxModel[1] ? `apple-airpods-max-${maxModel[1]}` : "apple-airpods-max";
+	}
 	const namedModel = /^airpods(?:\s+(pro))?\s+(\d+)$/i.exec(normalized);
 	if (namedModel) return `apple-airpods${namedModel[1] ? "-pro" : ""}-${namedModel[2]}`;
 	const match = normalized.match(
@@ -1016,10 +1075,22 @@ function createAirpodsDeviceFitToken(rawSize: string): string | null {
 	return match[2] ? `${family}-generation-${Number(match[2])}` : family;
 }
 
+function createSamsungBudsDeviceFitToken(rawSize: string): string | null {
+	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+	const match = normalized.match(
+		/^samsung\s+buds\s+(fe|live|plus|pro(?:\s+2)?|2)$/i,
+	);
+	if (!match) return null;
+	return `samsung-galaxy-buds-${captureGroup(match, 1).replace(/\s+/g, "-")}`;
+}
+
+function createKindleDeviceFitToken(rawSize: string): string | null {
+	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+	return lookupReviewedKindleDeviceFitAlias(normalized) ?? null;
+}
+
 function createAppleWatchDeviceFitToken(rawSize: string, context: SizeNormalizationResolverInput): string | null {
 	if (!context || typeof context === "string" || context.categorySlug !== "watch-bands") return null;
-	// A watch case size or range as labelled ("38mm", "38 - 41 mm"): literal fit,
-	// no claim about which other case sizes the band also fits.
 	const caseRange = /^(\d{2})\s*(?:-\s*(\d{2})\s*)?mm$/i.exec(rawSize.trim());
 	if (caseRange) return `watch-case-${caseRange[1]}${caseRange[2] ? `-${caseRange[2]}` : ""}mm`;
 	if (!/apple watch band/i.test(context.productName ?? "")) return null;
@@ -1027,18 +1098,26 @@ function createAppleWatchDeviceFitToken(rawSize: string, context: SizeNormalizat
 	return literalSet ? `apple-watch-${rawSize.toLowerCase().replaceAll("/", "-")}` : null;
 }
 
-/** A laptop sleeve labelled 13″ fits a 13-inch laptop: the screen class, not a length. */
 function createLaptopScreenFitToken(rawSize: string, context: SizeNormalizationResolverInput): string | null {
 	if (!context || typeof context === "string" || context.categorySlug !== "laptop-sleeves") return null;
-	const inches = /^(\d{1,2}(?:\.\d)?)\s*(?:″|"|''|in|inch|inches)$/i.exec(rawSize.trim());
+	const inches = /^(?:laptop\s+sleeve\s+)?(\d{1,2}(?:\.\d)?)\s*(?:″|"|''|in|inch|inches)$/i.exec(rawSize.trim());
 	return inches ? `laptop-${captureGroup(inches, 1).replace(".", "-")}in` : null;
 }
 
 function createMacbookDeviceFitToken(rawSize: string): string | null {
 	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
-	const match = normalized.match(/^macbook\s+(air|pro)\s+(\d+(?:\.\d+)?)$/i);
+	const match = normalized.match(
+		/^macbook\s+(air|pro|neo)\s+(\d+(?:\.\d+)?)(?:\s+(m\d+(?:\/m\d+)*))?(?:\s+\[(a\d{4}(?:\/a\d{4})*)\])?$/i,
+	);
 	if (!match) return null;
-	return `apple-macbook-${match[1]}-${captureGroup(match, 2).replace(".", "-")}`;
+	const parts = [
+		"apple-macbook",
+		captureGroup(match, 1),
+		captureGroup(match, 2).replace(".", "-"),
+	];
+	if (match[3]) parts.push(match[3].replaceAll("/", "-"));
+	if (match[4]) parts.push(match[4].replaceAll("/", "-"));
+	return parts.join("-");
 }
 
 function createIpadDeviceFitToken(rawSize: string): string | null {
@@ -1059,7 +1138,9 @@ function createDeviceFitToken(
 		return null;
 	}
 
-	const reviewedCompatibilitySet = createReviewedLegacyIphoneCompatibilitySetToken(trimmed);
+	const reviewedCompatibilitySet =
+		createReviewedLegacyIphoneCompatibilitySetToken(trimmed) ??
+		createReviewedSharedDeviceCompatibilitySetToken(trimmed);
 	if (reviewedCompatibilitySet) {
 		return reviewedCompatibilitySet;
 	}
@@ -1074,6 +1155,8 @@ function createDeviceFitToken(
 		createLaptopScreenFitToken(trimmed, context) ??
 		createAppleWatchDeviceFitToken(trimmed, context) ??
 		createAirpodsDeviceFitToken(trimmed) ??
+		createSamsungBudsDeviceFitToken(trimmed) ??
+		createKindleDeviceFitToken(trimmed) ??
 		createMacbookDeviceFitToken(trimmed) ??
 		createIpadDeviceFitToken(trimmed);
 	if (exactNonPhoneDeviceToken) {
@@ -1090,7 +1173,9 @@ function createDeviceFitToken(
 	return (
 		createIphoneDeviceFitToken(trimmed) ??
 		createGalaxyDeviceFitToken(trimmed) ??
-		createPixelDeviceFitToken(trimmed)
+		createPixelDeviceFitToken(trimmed) ??
+		createOneplusDeviceFitToken(trimmed) ??
+		createXiaomiDeviceFitToken(trimmed)
 	);
 }
 
@@ -1223,7 +1308,7 @@ function resolveApparelAgeGroupHint(
 	if (fields.productName?.includes("toddler")) {
 		return "toddler";
 	}
-	if (/\b(kids?|youth)\b/.test(fields.productName ?? "")) {
+	if (/\b(kids?|youth|child(?:ren)?(?:['’]?s)?)\b/.test(fields.productName ?? "")) {
 		return "youth";
 	}
 	return null;
@@ -1274,13 +1359,6 @@ const NOMINAL_WAIST_CATEGORIES = new Set([
 	"swimwear",
 ]);
 
-/**
- * Bottoms sold by nominal waist label: "30" is label 30 and "3032" (work
- * pants) label 30 with a 32 inseam. These labels are not body measurements.
- * Within one canonical every listing is the
- * same garment, so the manufacturer's label is the size identity; the bounds
- * keep kids' numeric sizes (≤ 20) and women's 0–20 out.
- */
 function createNominalWaistToken(
 	rawSize: string,
 	context: SizeNormalizationResolverInput,
@@ -1305,9 +1383,17 @@ function createNominalWaistToken(
 		: null;
 }
 
-/** Inkthreadable labels kids sizes "L / 9-11": the age range is the size. */
 function kidsAgeBesideLetterSize(rawSize: string): string | null {
 	return /^\d*x{0,3}[sml]\s*\/\s*(\d+\s*-\s*\d+)$/i.exec(rawSize)?.[1] ?? null;
+}
+
+function createWallArtToken(rawSize: string): string | null {
+	return (
+		resolveReviewedSizeEquivalenceToken("wall-art", rawSize) ??
+		createWallArtDiameterToken(rawSize) ??
+		createWallArtSupplierDimensionPairToken(rawSize) ??
+		createDimensionalToken(rawSize)
+	);
 }
 
 function createNormalizedToken(
@@ -1319,17 +1405,11 @@ function createNormalizedToken(
 ): string | null {
 	switch (namespace) {
 		case "wall-art":
-			return (
-				resolveReviewedSizeEquivalenceToken("wall-art", rawSize) ??
-				createWallArtSupplierDimensionPairToken(rawSize) ??
-				createDimensionalToken(rawSize)
-			);
+			return createWallArtToken(rawSize);
 		case "apparel": {
 			if (isReviewedNonSizeApparelAxis(context, rawSize)) {
 				return null;
 			}
-			// Resolve exact reviewed labels before generic numeric/paired-label
-			// parsing; a supplier's age suffix alone is not alpha-size authority.
 			const reviewedLabel = reviewedProductScopedApparelSize(rawSize, context);
 			const waist = createNominalWaistToken(reviewedLabel, context);
 			if (waist) return waist;
@@ -1348,7 +1428,6 @@ function createNormalizedToken(
 
 			const apparelToken = createApparelToken(sizeLabel, context, normalizeOptions);
 			if (!apparelToken && !sizeLabelIsKnown) {
-				// Report only values no reviewed range or product alias resolved.
 				normalizeSize(sizeLabel, normalizeOptions);
 			}
 			return apparelToken;
@@ -1398,10 +1477,9 @@ function createNormalizedSizeValue(
 			label => label.toLowerCase() === trimmedSize.toLowerCase(),
 		);
 		if (reviewedLabel) {
-			// A separate opaque namespace keeps bag letters, nominal waists,
-			// [L] selectors and supplier ranges out of shared fit/capacity scales.
 			return supplierSizeToken(context.productId, productRule.labelTokens?.[reviewedLabel] ?? slugifyOpaqueToken(reviewedLabel));
 		}
+		if (productRule.supplierId === "printkk") return null;
 	}
 
 	const entry = resolveSizeNormalizationRegistryEntry(context);
@@ -1419,11 +1497,6 @@ function createNormalizedSizeValue(
 		: createMeasuredDimensionValue(context, entry, trimmedSize);
 }
 
-/**
- * A jigsaw's size selector chooses its piece count ("252 pieces",
- * "10″ × 8″ (110 pcs)", "520 pcs (Vertical)"): the count is what a seller picks
- * and what suppliers share; print dimensions and orientation vary by supplier.
- */
 function createPuzzlePieceCountValue(rawSize: string): string | null {
 	const match = soleMember(rawSize.matchAll(/(\d+)\s*(?:pcs?|pieces?)\b/gi));
 	if (!match) return null;
@@ -1433,30 +1506,27 @@ function createPuzzlePieceCountValue(rawSize: string): string | null {
 
 const EXPLICIT_DIMENSION_UNIT_RE = /(?:\d\s*(?:mm|cm|in|inch|inches)\b|["″“”]|'')/i;
 const FOOT_MARK_RE = /(?<!')'(?!')/;
+const NAMED_METRIC_IMPERIAL_PARENTHETICAL_RE =
+	/^[a-z]+(?:\s+[a-z]+)*\s*\(\s*\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*cm\s*\/\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*in\s*\)$/i;
 
-/**
- * A size printed as width × height with an explicit unit is a physical
- * measurement whatever the product is: a 50" × 4" stole, a 10" × 8" mouse
- * pad, a 15" × 15" tote. Exact unit conversion makes it safe to compare, so
- * when the category's own size class has no reading for it (or the category
- * has none), it gets the shared dimensional token. Matching stays exact; a
- * picker still needs a reviewed policy that asks for size.
- */
 function createMeasuredDimensionValue(
 	context: SizeNormalizationResolverInput,
 	entry: SizeNormalizationRegistryEntry | null,
 	rawSize: string,
 ): string | null {
 	if (!hasProductClassContext(context)) return null;
-	// Deferred classes (pack counts) and wall art, whose sizes are already decided.
 	if (entry?.status === "deferred" || entry?.status === "predecessor-complete") return null;
 	if (!EXPLICIT_DIMENSION_UNIT_RE.test(rawSize) || FOOT_MARK_RE.test(rawSize)) return null;
 
 	const length = createSingleLengthToken(rawSize);
 	if (length) return length;
-	// The home-stationery class already read width × height labels its own way.
+	const box = typeof context === "string" ? null : createBagBoxToken(context?.categorySlug, rawSize);
+	if (box) return box;
 	if (entry?.status === "active" && entry.normalizationClass === "home-stationery") return null;
-	const candidate = normalizeDimensionCandidate(rawSize);
+	const parentheticalPair = NAMED_METRIC_IMPERIAL_PARENTHETICAL_RE.exec(rawSize.trim());
+	const candidate = parentheticalPair
+		? `${parentheticalPair[1]} x ${parentheticalPair[2]} in`
+		: normalizeDimensionCandidate(rawSize);
 	if (!SIMPLE_DIMENSION_RE.test(candidate)) return null;
 	const token = createDimensionalToken(candidate);
 	return token ? createNamespacedNormalizedValue("home-stationery", token) : null;
@@ -1464,18 +1534,25 @@ function createMeasuredDimensionValue(
 
 const SINGLE_LENGTH_RE = /^\s*(\d+(?:\.\d+)?)\s*(″|"|“|”|''|in|inch|inches|mm|cm)\s*$/i;
 
-/**
- * One measurement with its unit: a pin's 1.25″ diameter, an award's 8″
- * height. What it measures is the product's own (one canonical sells one kind
- * of thing), so the token only records the length, in tenths of a millimetre.
- */
-function createSingleLengthToken(rawSize: string): string | null {
+function createWallArtDiameterToken(rawSize: string): string | null {
+	const match = /^(?:diameter\s+|[⌀Ø]\s*)(.+)$/i.exec(rawSize);
+	const tenthsMm = match?.[1] ? readSingleLengthTenthsMm(match[1]) : null;
+	return tenthsMm ? `diam:${tenthsMm}` : null;
+}
+
+function readSingleLengthTenthsMm(rawSize: string): number | null {
 	const match = SINGLE_LENGTH_RE.exec(rawSize);
 	if (!match) return null;
 	const value = Number(match[1]);
 	const unit = captureGroup(match, 2).toLowerCase();
 	const millimetres = unit === "mm" ? value : unit === "cm" ? value * 10 : value * 25.4;
-	return millimetres > 0 ? lengthSizeToken(Math.round(millimetres * 10)) : null;
+	const tenthsMm = Math.round(millimetres * 10);
+	return tenthsMm > 0 && Number.isSafeInteger(tenthsMm) ? tenthsMm : null;
+}
+
+function createSingleLengthToken(rawSize: string): string | null {
+	const tenthsMm = readSingleLengthTenthsMm(rawSize);
+	return tenthsMm === null ? null : lengthSizeToken(tenthsMm);
 }
 
 function hasProductClassContext(context: SizeNormalizationResolverInput): boolean {

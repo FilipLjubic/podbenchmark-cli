@@ -53,7 +53,7 @@ type SelectedSourceMeasurementPolicyEntry = {
   resultContract: {
     classification: string;
     equivalenceBasis: string;
-    fallbackDistance: string;
+    fallbackFactor: string;
     policyId: string;
     disclosureReasons: string;
     evidenceRequirement: string;
@@ -88,7 +88,6 @@ type SelectedSourceMeasurementMatchResult = {
   policyVersion: string;
   canonicalValueModel: string;
   equivalenceBasis: string | null;
-  fallbackDistance: number | null;
   fallbackFactor: SelectedSourceVariantFallbackFactor | null;
   evidenceRequirement: string;
   disclosureReason: string;
@@ -148,10 +147,6 @@ type ColorFactEvidence =
     }
   | { ok: false; reason: SelectedSourcePerceptualColorWithholdReason };
 
-/**
- * Everything a closest-color shade needs except its swatch: a true solid
- * color of a known owner, with an exact normalized value and provenance.
- */
 function inspectColorFactEvidence(
   fact: SelectedSourceMeasurementMatchInput["source"]
 ): ColorFactEvidence {
@@ -249,12 +244,6 @@ export function classifySelectedSourceNamedColorShade(
   return classifyPickerColor({ label: shade.label, hexes: [] });
 }
 
-/**
- * Whether a swatch-less shade can stand in for a requested swatch: a known
- * single family, the same on both sides, and the same interchangeable look
- * (solid for solid, heather for heather). Another look needs a distance
- * bound that a shade without a swatch cannot give.
- */
 function namedColorFamilyOf(
   sourceSwatch: Pick<SelectedSourceColorSwatch, "label" | "hex">,
   shade: Pick<SelectedSourceNamedColorShade, "label">
@@ -276,7 +265,7 @@ function namedColorFamilyOf(
 const RESULT_CONTRACT = {
   classification: "classification selected from exact/equivalent/defaulted/fallback/not-comparable/normalization-needed",
   equivalenceBasis: "raw-token-exact, exact-unit-conversion, supplier-declared-pair, reviewed-nominal-alias, protected-standard, advisory-only, or normalization-needed",
-  fallbackDistance: "legacy scalar mirror only when one reviewed field-local fallback applies",
+  fallbackFactor: "typed field-local factor (kind, unit, value) when a reviewed fallback applies",
   policyId: "stable policy id and version used for materialized #69 candidates",
   disclosureReasons: "auditable disclosure reason strings for UI and review",
   evidenceRequirement: "required VariantProfileValue evidence and provenance state",
@@ -351,7 +340,7 @@ export const SELECTED_SOURCE_MEASUREMENT_POLICY_MATRIX = [
     defaulting:
       "Quantity/pageCount can be required or defaultable only when category policy declares the role; missing required facts are not guessed.",
     disclosure:
-      "Disclose ordered count, unitKind, fallbackDistance, exact-only pack identity, and defaulted/missing states.",
+      "Disclose ordered count, unitKind, fallback factor, exact-only pack identity, and defaulted/missing states.",
     evidence:
       "Requires normalized VariantProfileValue numericValue or valueJson.count plus unitKind and normalizationStatus.",
     resultContract: RESULT_CONTRACT,
@@ -466,7 +455,7 @@ export const SELECTED_SOURCE_MEASUREMENT_POLICY_MATRIX = [
     fields: [
       "color",
       "finish",
-      "frameIncluded",
+      "decorativeFrameIncluded",
       "frameMaterial",
       "material",
       "printType",
@@ -479,7 +468,7 @@ export const SELECTED_SOURCE_MEASUREMENT_POLICY_MATRIX = [
       "labelType",
     ],
     canonicalValueModel:
-      "Categorical token or structured valueJson with field roles required/defaultable/cosmetic context/display/unsupported/excluded. Finish, frameIncluded, frameMaterial, printType, printPosition, paperType, caseType, protection, style, scent, labelType, material, and color are exact/context decisions, not numeric axes.",
+      "Categorical token or structured valueJson with field roles required/defaultable/cosmetic context/display/unsupported/excluded. Finish, decorativeFrameIncluded, frameMaterial, printType, printPosition, paperType, caseType, protection, style, scent, labelType, material, and color are exact/context decisions, not numeric axes.",
     equivalence: [
       "raw-token-exact only after normalized field ownership is known",
       "reviewed-alias for explicitly approved categorical aliases",
@@ -574,7 +563,6 @@ const ALWAYS_SOURCE_LOCAL_FACT_FIELDS = new Set(
   ].map(normalizeKey),
 );
 
-// The axis vocabulary adds picker fields to the same normalized source-local facts.
 const SOURCE_LOCAL_AXIS_KEYS = new Set([
   ...ALWAYS_SOURCE_LOCAL_FACT_FIELDS,
   "finish",
@@ -592,15 +580,6 @@ const APPAREL_CATEGORY_TERMS = [
   "sock",
 ];
 const WALL_ART_CATEGORY_TERMS = ["canvas", "poster", "print", "wall-art", "wallart"];
-/**
- * Closest options are compared by ratio, so one step costs the same at any
- * size and in either orientation (a 3:4 to 2:3 change is 0.118 whichever way
- * the print hangs). A ladder step is about x1.25; past x2 or /2 the option is
- * another product, not the closest one. Aspect drift beyond 30% changes the
- * shape (8x24 stands in for 8x30; 12x36 doesn't for 10x44). Distances are
- * rounded so two neighbours one ratio step away tie exactly and price decides
- * between them.
- */
 const MAX_WALL_ART_NEAREST_LOG_ASPECT_DRIFT = Math.log(1.3);
 const MAX_NEAREST_LOG_RATIO = Math.log(2) + 1e-9;
 const NEAREST_LOG_DISTANCE_PRECISION = 1000;
@@ -1035,7 +1014,6 @@ function evaluateWallArtSize(
     policyId: "wall-art-2d-size",
     canonicalValueModel: "wall-art widthMm/heightMm/orientation",
     equivalenceBasis: "advisory-only",
-    fallbackDistance: nearest.distance,
     fallbackFactor: {
       kind: "wall-art-size",
       unit: "log-ratio",
@@ -1263,17 +1241,16 @@ function evaluateOrderedCount(
     });
   }
 
-  const fallbackDistance = roundedLogDistance(logRatio);
+  const distance = roundedLogDistance(logRatio);
   return result({
     classification: "fallback",
     policyId: "ordered-quantity-and-page-count",
     canonicalValueModel: "ordered count plus unitKind",
     equivalenceBasis: "advisory-only",
-    fallbackDistance,
     fallbackFactor: {
       kind: "ordered-count",
       unit: "log-ratio",
-      value: fallbackDistance,
+      value: distance,
     },
     disclosure:
       field === "pagecount"
@@ -1311,6 +1288,26 @@ function evaluateApparelOrFootwearSize(
         "same reviewed apparel/footwear size system and token match by raw-token-exact; size-chart closest fallback remains deferred/no-nearest for cross-token or cross-system comparisons.",
       evidenceRequirement:
       "Requires VariantProfileValue.valueJson system/token and reviewed normalizedValue for both sides; size-chart facts are required before any nearest fallback.",
+    });
+  }
+
+  if (
+    sourceSize &&
+    targetSize &&
+    sourceNormalized &&
+    targetNormalized &&
+    (readStatedSizeEquivalents(source).includes(targetNormalized) ||
+      readStatedSizeEquivalents(target).includes(sourceNormalized))
+  ) {
+    return result({
+      classification: "equivalent",
+      policyId: "apparel-footwear-size-chart-deferral",
+      canonicalValueModel: "apparel/footwear size the supplier's own chart pairs across systems",
+      equivalenceBasis: "supplier-declared-pair",
+      disclosure:
+        "One supplier's size chart states this size equals the other's size in another system; no other chart or conversion is assumed.",
+      evidenceRequirement:
+        "Requires VariantProfileValue.valueJson.statedEquivalents read from the supplier's own size chart row.",
     });
   }
 
@@ -1713,8 +1710,6 @@ function evaluatePerceptualColorFallback(
     input.target
   );
   if (!sourceInspection.eligible || !targetInspection.eligible) {
-    // The supplier's shade has no swatch at all: its name places it in a
-    // family, so it can still stand in for a pick that has one.
     if (sourceInspection.eligible && !targetInspection.eligible) {
       const named = evaluateNamedColorFamily({
         sourceSwatch: sourceInspection.swatch,
@@ -1735,11 +1730,11 @@ function evaluatePerceptualColorFallback(
   const sourceSwatch = sourceInspection.swatch;
   const targetSwatch = targetInspection.swatch;
 
-  const fallbackDistance = srgbHexOklabDelta(
+  const deltaEOk = srgbHexOklabDelta(
     sourceSwatch.hex,
     targetSwatch.hex
   );
-  if (fallbackDistance === null) {
+  if (deltaEOk === null) {
     return result({
       classification: "normalization-needed",
       policyId: "color-option-kind-owner",
@@ -1752,10 +1747,8 @@ function evaluatePerceptualColorFallback(
     });
   }
 
-  // Only a shade of the same family stands in, however near another
-  // family's shade is.
   return (
-    evaluateSameColorFamily({ sourceSwatch, targetSwatch, fallbackDistance }) ??
+    evaluateSameColorFamily({ sourceSwatch, targetSwatch, deltaEOk }) ??
     outsideColorFamilyResult()
   );
 }
@@ -1820,14 +1813,10 @@ export function canSelectedSourceColorMatch(input: {
   );
 }
 
-/**
- * A shade of the same family and look (solid for solid, heather for heather)
- * stands in for a requested shade the supplier doesn't sell, at any distance.
- */
 function evaluateSameColorFamily(input: {
   sourceSwatch: SelectedSourceColorSwatch;
   targetSwatch: SelectedSourceColorSwatch;
-  fallbackDistance: number;
+  deltaEOk: number;
 }): SelectedSourceMeasurementMatchResult | null {
   const source = classifySelectedSourceColorSwatch(input.sourceSwatch);
   const target = classifySelectedSourceColorSwatch(input.targetSwatch);
@@ -1841,11 +1830,9 @@ function evaluateSameColorFamily(input: {
   const sameLook =
     source.texture === target.texture &&
     INTERCHANGEABLE_PICKER_COLOR_TEXTURES.has(source.texture);
-  // Another look of the family stands in only where it reads as the same
-  // shade (Cool Blue → Heather Cool Blue), and after every same-look shade.
   if (
     !sameLook &&
-    input.fallbackDistance > MAX_SELECTED_SOURCE_COLOR_DELTA_E_OK
+    input.deltaEOk > MAX_SELECTED_SOURCE_COLOR_DELTA_E_OK
   ) {
     return null;
   }
@@ -1854,11 +1841,10 @@ function evaluateSameColorFamily(input: {
     policyId: "color-option-kind-owner",
     canonicalValueModel: "provenance-backed solid sRGB swatch in OKLab",
     equivalenceBasis: "advisory-only",
-    fallbackDistance: input.fallbackDistance,
     fallbackFactor: {
       kind: "perceptual-color",
       unit: "delta-e-ok",
-      value: input.fallbackDistance,
+      value: input.deltaEOk,
       maximum: sameLook ? null : MAX_SELECTED_SOURCE_COLOR_DELTA_E_OK,
       colorFamily: source.family,
       requested: input.sourceSwatch,
@@ -1870,11 +1856,6 @@ function evaluateSameColorFamily(input: {
   });
 }
 
-/**
- * A swatch-less shade of the picked family stands in for the pick, named in
- * words. It has no distance, so it ranks after every shade that has a swatch.
- * Null leaves the fact withheld exactly as before.
- */
 function evaluateNamedColorFamily(input: {
   sourceSwatch: SelectedSourceColorSwatch;
   target: SelectedSourceMeasurementMatchInput["target"];
@@ -1925,9 +1906,6 @@ function evaluateColor(input: SelectedSourceMeasurementMatchInput): SelectedSour
   const ownerResult = evaluateColorOwnerIssue(sourceMeta.owner, targetMeta.owner);
   if (ownerResult) return ownerResult;
 
-  // Exact normalized tokens remain authoritative. Perceptual-only safety gates
-  // must not reinterpret or reject a supplier/canonical alias that has already
-  // been resolved upstream.
   const sameNormalizedColor =
     normalizedValue(input.source) &&
     normalizedValue(input.source) === normalizedValue(input.target);
@@ -1950,7 +1928,6 @@ function result(input: {
   equivalenceBasis: string | null;
   disclosure: string;
   evidenceRequirement: string;
-  fallbackDistance?: number | null;
   fallbackFactor?: SelectedSourceVariantFallbackFactor | null;
 }): SelectedSourceMeasurementMatchResult {
   return {
@@ -1959,7 +1936,6 @@ function result(input: {
     policyVersion: SELECTED_SOURCE_MEASUREMENT_POLICY_VERSION,
     canonicalValueModel: input.canonicalValueModel,
     equivalenceBasis: input.equivalenceBasis,
-    fallbackDistance: input.fallbackDistance ?? null,
     fallbackFactor: input.fallbackFactor ?? null,
     evidenceRequirement: input.evidenceRequirement,
     disclosureReason: input.disclosure,
@@ -2065,12 +2041,17 @@ function isWallArtSize(
     normalizedValue(target)?.startsWith("wall-art:") === true;
 }
 
+/** Sizes in these categories compare only as apparel/footwear system tokens. */
+export function isApparelOrFootwearSizeCategory(categorySlug: string): boolean {
+  return APPAREL_CATEGORY_TERMS.some(term => categorySlug.includes(term));
+}
+
 function isApparelOrFootwear(
   categorySlug: string,
   source: MatchFact | null,
   target: MatchFact | null,
 ): boolean {
-  return APPAREL_CATEGORY_TERMS.some(term => categorySlug.includes(term)) ||
+  return isApparelOrFootwearSizeCategory(categorySlug) ||
     normalizedValue(source)?.startsWith("apparel:") === true ||
     normalizedValue(target)?.startsWith("apparel:") === true ||
     normalizedValue(source)?.startsWith("footwear:") === true ||
@@ -2103,7 +2084,8 @@ function isProtectedPaperComparison(
   );
 }
 
-function readDimensions(
+/** A size fact's width and height in mm, when its evidence states both. */
+export function readDimensions(
   fact: MatchFact | null,
   inspectionCache?: MatchFactInspectionCache,
 ): { widthMm: number; heightMm: number; orientation?: string } | null {
@@ -2144,7 +2126,8 @@ function orientation(value: { widthMm: number; heightMm: number; orientation?: s
   return value.widthMm > value.heightMm ? "landscape" : "portrait";
 }
 
-function readCapacityMl(
+/** A capacity fact in ml, when its evidence states it. */
+export function readCapacityMl(
   fact: MatchFact | null,
   inspectionCache?: MatchFactInspectionCache,
 ): number | null {
@@ -2208,6 +2191,13 @@ function orderedCountInternalConflictReason(fact: MatchFact | null): string | nu
     return "ordered quantity/page-count has internal valueJson.count versus numericValue conflict; resolve the structured count evidence before exact or nearest fallback matching.";
   }
   return null;
+}
+
+function readStatedSizeEquivalents(fact: MatchFact | null): readonly string[] {
+  const equivalents = readRecord(fact?.valueJson)?.statedEquivalents;
+  return Array.isArray(equivalents)
+    ? equivalents.filter((value): value is string => typeof value === "string")
+    : [];
 }
 
 function readApparelOrFootwearSize(fact: MatchFact | null): { system: string; token: string } | null {
@@ -2336,7 +2326,6 @@ type StructuredColorMeta = {
   displayColor?: string;
   hex?: string;
   swatchHexes: string[];
-  /** A supplier's option-bound swatch image: a textured chip, not a solid color. */
   hasSwatchImage: boolean;
 };
 

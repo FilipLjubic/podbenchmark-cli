@@ -43,11 +43,6 @@ export type JsonTraversalValue =
   | JsonTraversalValue[]
   | { [key: string]: JsonTraversalValue };
 
-/**
- * Normalize one traversal leaf. Primitive values, including `undefined`, pass
- * through; symbols, bigints, functions, and objects become `undefined` for the
- * caller's recursive walker to omit or replace.
- */
 function isJsonTraversalPrimitive(
   value: unknown
 ): value is string | number | boolean | null | undefined {

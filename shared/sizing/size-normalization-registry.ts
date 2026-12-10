@@ -1,4 +1,4 @@
-import { PRINTKK_REVIEWED_SIZE_SELECTORS } from "../data/printkk-size-selectors";
+import printkkSizeSelectorFile from "../data/printkk-size-selectors.json";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import type { ReviewedSizeEquivalencePolicySlice } from "./size-equivalence-policy";
 
@@ -59,16 +59,7 @@ type ProductScopedSizeNormalizationRule = {
 
 const APLIIQ_UNSTATED_KIDS_SIZES = ["2", "4"] as const;
 
-// Reviewed selector identities, not category-wide aliases or fit equivalence.
-// Evidence: docs/reports/2026-10-22-inkthreadable-option-normalization.md.
-// NN500's guide does not explicitly bind [L] to an inseam. Plain waist labels
-// on bottoms ("30") now share apparel:waist tokens (variant-size-normalization).
-// Product aliases that change the size token's class (adult-tall, device fit)
-// are reviewed in reviewed-product-size-aliases.ts, not here.
 export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
-  // Nov 6, 2026: single-listing selectors the unpickable-options health check
-  // found (nominal bag/accessory letters, regular-length shirt sizes, women's
-  // numeric trousers, ring sizes, mat and can variants). Choice identity only.
   "printify:4073": {
     supplierId: "printify", model: "CS20",
     sourceUrl: "https://printify.com/app/products/4073/red-kap/short-sleeve-striped-industrial-work-shirt",
@@ -164,8 +155,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
     sourceUrl: "https://printify.com/app/products/365/generic-brand/crew-socks",
     supportedLabels: ["Ankle", "3/4 Crew", "Crew"],
   },
-  // SKUs PIN-BDG-SML* and PIN-BDG-LRG*; Prodigi labels the large badge "l" or
-  // "large" depending on the pack size, so both are one size.
   "prodigi:pin-badges": {
     supplierId: "prodigi", model: "PIN-BDG",
     sourceUrl: "https://www.prodigi.com/products/accessories/patches-and-badges/pin-badges/",
@@ -202,7 +191,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
     sourceUrl: "https://www.printkk.com/product/info/poker-table-top",
     supportedLabels: ['47"x24"'],
   },
-  // Single quoted side lengths do not prove a second dimension or a shared format.
   "printkk:ac8b54": {
     supplierId: "printkk",
     model: "AC8B54",
@@ -224,9 +212,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
     supportedLabels: ["S", "M", "L", "XL"],
   },
 
-	// Preserve both halves of the 5000B/JC007J selectors: neither establishes
-	// literal years. JH030J's reviewed manufacturer aliases live in
-	// reviewed-product-size-aliases.ts instead.
 	"inkthreadable:44191886": {
 		supplierId: "inkthreadable",
 		model: "GD05B",
@@ -239,8 +224,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 		sourceUrl: "https://www.inkthreadable.co.uk/awdis-just-cool-kids-cool-vest",
 		supportedLabels: ["XS / 3-4", "S / 5-6", "M / 7-8", "L / 9-11", "XL / 12-13"],
 	},
-	// The exact BC615 tab states this adjustable range. Preserve the full label
-	// without introducing a shared headwear range or One Size equivalence.
 	"inkthreadable:25419090": {
 		supplierId: "inkthreadable",
 		model: "BC615",
@@ -273,12 +256,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 		sourceUrl: "https://www.inkthreadable.co.uk/womens-cropped-oversized-hoodie",
 		supportedLabels: ["S/M", "L/XL"],
 	},
-	// Apliiq's retained SizeOptions are bare supplier labels with no unit. Each
-	// rule lists only labels the shared normalizers leave unresolved, so kids
-	// "6"/"8" years, "2 toddler", alpha sizes and LT/XLT keep their shared tokens.
-	// Bare 30-40 are nominal waists, not inches or alpha fit.
-	// Kids "2" and "4" are not stated as years or toddler sizes, so only the
-	// literal selector is kept.
 	"apliiq:1112": {
 		supplierId: "apliiq",
 		model: "3007",
@@ -309,8 +286,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 		sourceUrl: "https://www.apliiq.com/customize/kids-babies/tshirts/Organic-Kids-T-Shirt",
 		supportedLabels: APLIIQ_UNSTATED_KIDS_SIZES,
 	},
-	// "4 youth" and "6 youth" sit beside "2 toddler" as literal supplier labels;
-	// no source ties them to the shared youth-year scale.
 	"apliiq:697": {
 		supplierId: "apliiq",
 		model: "PRM10TSBZ",
@@ -318,11 +293,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 			"https://www.apliiq.com/customize/kids-babies/hoodies/Toddler-Lightweight-Special-Blend-Raglan-Zip-Hood",
 		supportedLabels: ["4 youth", "6 youth"],
 	},
-	// Hoodies are not an approved grouped-range category, so S/M and L/XL stay
-	// supplier selectors, as for the Inkthreadable hoodie above. TriDri publishes
-	// this as TD085 in North America and TR085 in Europe with a different size
-	// range and no statement that they are one SKU (docs/research/2026-11-07),
-	// so fit across the two is unproved. The shared xs and xxl tokens are unchanged.
 	"apliiq:868": {
 		supplierId: "apliiq",
 		model: "TD085",
@@ -330,9 +300,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 			"https://www.apliiq.com/customize/womens/hoodies/Ladies-Cropped-Oversize-Hooded-Sweatshirt",
 		supportedLabels: ["S/M", "L/XL"],
 	},
-	// Apliiq labels the tall sizes 2XT-4XT. No retained source states they are the
-	// shared 2XLT-4XLT, and the canonical research flags the LT-4XT range as
-	// conflicting, so they stay opaque while LT and XLT keep the shared tall tokens.
 	"apliiq:1003": {
 		supplierId: "apliiq",
 		model: "SHMHSST",
@@ -341,10 +308,16 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 	},
 } as const satisfies Record<string, ProductScopedSizeNormalizationRule>;
 
-const lookupPrintkkSizeSelector = createClosedStringLookup<ProductScopedSizeNormalizationRule>(PRINTKK_REVIEWED_SIZE_SELECTORS);
+/**
+ * Reviewed native PrintKK selector identities (shared/data/printkk-size-selectors.json,
+ * validated by printkk-size-selectors.test.ts). No measured dimensions, units or
+ * shared garment fit are inferred.
+ */
+export const PRINTKK_REVIEWED_SIZE_SELECTORS: Readonly<Record<string, ProductScopedSizeNormalizationRule>> =
+	printkkSizeSelectorFile.selectors;
 
-// Product ids are matched lowercased; key the lookup the same way so a rule
-// written with the id's original casing still applies.
+const lookupPrintkkSizeSelector =createClosedStringLookup<ProductScopedSizeNormalizationRule>(PRINTKK_REVIEWED_SIZE_SELECTORS);
+
 const PRODUCT_SCOPED_RULES_BY_LOWERCASE_ID: Readonly<
 	Record<string, ProductScopedSizeNormalizationRule>
 > = Object.fromEntries(
@@ -485,6 +458,7 @@ const DEVICE_FIT_SIZE_NORMALIZATION_CATEGORIES = [
 	"watch-bands",
 	"phone-cases",
 	"earphone-cases",
+	"e-reader-cases",
 	"laptop-cases",
 	"laptop-sleeves",
 	"tablet-cases",
@@ -661,11 +635,13 @@ export const SIZE_NORMALIZATION_CATEGORY_REGISTRY = {
 		supportedExamples:
 			category === "earphone-cases"
 				? ["AirPods Gen 2", "AirPods Pro"]
-				: category === "laptop-cases"
-					? ["MacBook Air 13.6"]
-					: category === "tablet-cases"
-						? ["iPad Pro 11inch (M4)"]
-						: ["iPhone 15"],
+				: category === "e-reader-cases"
+					? ["Paperwhite 6 (12th Gen)", "Kindle Colorsoft (1st Gen)"]
+					: category === "laptop-cases"
+						? ["MacBook Air 13.6"]
+						: category === "tablet-cases"
+							? ["iPad Pro 11inch (M4)"]
+							: ["iPhone 15"],
 		nullKeyExamples: [],
 		sourceOfTruthSignals: [
 			"supplier variant selectors expose exact buyer-visible device compatibility labels",
@@ -828,8 +804,6 @@ export function resolveSizeNormalizationRegistryEntry(
 		return null;
 	}
 
-  // Measured accessory sizes may use dimensional tokens. This establishes no
-  // category picker or fit equivalence; only reviewed families admit a picker.
   if (
     input.categorySlug === "sports-accessories" &&
     input.specType === "accessories"

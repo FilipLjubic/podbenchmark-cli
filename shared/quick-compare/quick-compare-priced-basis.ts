@@ -7,6 +7,7 @@ import {
 } from "./quick-compare-picker-labels";
 import { NO_BLANK_COLOR_OPTION_KIND } from "../options/variant-picker-profile-evidence";
 import { soleMember } from "../kernel/sole-member";
+import { readWallArtLayoutToken } from "../sizing/wall-art-layout";
 
 /**
  * What a summary-selected price was quoted for. A summary row prices one stored
@@ -42,13 +43,6 @@ export const PRICED_BASIS_FACT_FIELDS = [
   "substrateWeightGsm",
 ] as const;
 
-/**
- * Stationery listings sold as a printed run or pack, keyed by `specs.subtype`.
- * The supplier quotes one product UID with no included count, so these rows say
- * the count is unavailable instead of implying one item. Notebooks, calendars
- * and single-unit products are deliberately absent: a missing count there is
- * not a missing price basis.
- */
 const readPrintRunUnitBySubtype = createClosedStringLookup({
   letterhead: "sheet",
   "business-card": "card",
@@ -63,6 +57,35 @@ type PricedBasisFact = {
   /** Source evidence the fact was normalized from, when the read carried it. */
   valueJson?: unknown;
 };
+
+/** A printed-run unit ("card", "sheet"): its count is part of what the price buys. */
+export function isQuickComparePrintRunUnit(unit: string): boolean {
+  return unit === "card" || unit === "sheet";
+}
+
+/**
+ * The unit a page counts every row in, or null when no row needs a count.
+ * When any row prices a multi-unit count, or the product is sold by printed
+ * run, every row states its count or says it is unknown, in the printed-run
+ * unit when there is one; otherwise no row states a count, because one item
+ * needs none.
+ */
+export function readQuickComparePageCountUnit(
+  bases: readonly (QuickComparePricedBasis | null | undefined)[]
+): string | null {
+  const quantities = bases.flatMap(basis =>
+    basis?.quantity ? [basis.quantity] : []
+  );
+  const printRunUnit = quantities.find(quantity =>
+    isQuickComparePrintRunUnit(quantity.unit)
+  )?.unit;
+  if (printRunUnit) return printRunUnit;
+  return quantities.some(
+    quantity => quantity.state === "count" && quantity.count > 1
+  )
+    ? "item"
+    : null;
+}
 
 export function readQuickCompareCanonicalPrintRunUnit(
   canonicalId: string
@@ -79,7 +102,6 @@ type PricedBasisSource = {
   specs: ProductSpecs | null;
 };
 
-/** A single ready value for the field; several distinct values are ambiguous. */
 function readSingleValue(
   facts: readonly PricedBasisFact[],
   field: string
@@ -96,7 +118,6 @@ function readSingleValue(
   return values.size === 1 ? ([...values][0] ?? null) : null;
 }
 
-/** The priced variant's paper name and weight, each only when the supplier states it. */
 function readPaper(
   facts: readonly PricedBasisFact[]
 ): QuickComparePricedBasis["paper"] {
@@ -110,7 +131,6 @@ function readPaper(
   return { ...(label && { label }), ...(weightGsm !== null && { weightGsm }) };
 }
 
-/** The ready fact behind the single value, whose stored evidence spells labels the token cannot. */
 function readSingleValueFact(
   facts: readonly PricedBasisFact[],
   field: string,
@@ -125,7 +145,6 @@ function readSingleValueFact(
       );
 }
 
-/** The count in a normalized quantity value ("25", "quantity:25"), if any. */
 function readQuickCompareQuantityCount(
   normalizedValue: string
 ): number | null {
@@ -134,8 +153,11 @@ function readQuickCompareQuantityCount(
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-/** What a counted bundle holds when the product names it; a mug bundle buys mugs, not "items". */
-function readBundleUnit(specs: ProductSpecs | null): string | null {
+function readBundleUnit(source: PricedBasisSource, count: number): string | null {
+  const sizeValue = readSingleValue(source.facts, "size");
+  const layout = sizeValue ? readWallArtLayoutToken(sizeValue) : null;
+  if (layout?.quantity === count) return "print";
+  const { specs } = source;
   return specs?.type === "drinkware" && specs.shape === "mug" ? "mug" : null;
 }
 
@@ -198,12 +220,8 @@ export function buildQuickComparePricedBasis(
 ): QuickComparePricedBasis | null {
   const configuration = (["size", "color"] as const).flatMap(field => {
     const normalizedValue = readSingleValue(source.facts, field);
-    // The no-blank-color sentinel is matching evidence, not a color the seller
-    // would name: the priced tuple omits it and the fact itself stays intact.
     if (field === "color" && normalizedValue === NO_BLANK_COLOR_VALUE)
       return [];
-    // The size is the priced variant's own, named by its token or source
-    // evidence; a range from the product's other variants is never borrowed.
     const label =
       field === "size"
         ? formatQuickComparePricedSizeLabel({
@@ -231,13 +249,12 @@ export function buildQuickComparePricedBasis(
     fact.field === "quantity" ||
     (fact.field === completion.field && fact.normalizedValue === completion.normalizedValue)
   );
-  // A completed no-value read discloses unknown; it never creates a count.
   const quantity: QuickComparePricedBasis["quantity"] | undefined =
     count !== null
       ? {
           state: "count",
           count,
-          unit: unit ?? readBundleUnit(source.specs) ?? "item",
+          unit: unit ?? readBundleUnit(source, count) ?? "item",
         }
       : count === null && (unit !== null || owesQuantity)
         ? { state: "unavailable", unit: unit ?? "item" }

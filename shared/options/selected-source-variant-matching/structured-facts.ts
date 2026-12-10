@@ -36,10 +36,6 @@ export type SelectedSourceStructuredVariantFactField =
   | "pageCount"
   | "size";
 
-/**
- * Policies are module constants (or one request's derived copy), and the
- * planners ask once per profile: tens of thousands of times per request.
- */
 const structuredFieldsByPolicy = new WeakMap<
   SelectedSourceVariantMatchingPolicy,
   readonly SelectedSourceStructuredVariantFactField[]
@@ -414,7 +410,6 @@ function isSelectedSourceText(value: unknown): value is string {
   return typeof value === "string";
 }
 
-/** Decode a string leaf from unparsed product or variant data. */
 function readSelectedSourceString(value: unknown): string | null {
   return isSelectedSourceText(value) ? value : null;
 }
@@ -590,7 +585,6 @@ type SelectedSourcePrintfulPostcardConsumer = {
   variantCount: number;
 };
 
-/** The printful postcard shape both single-quantity readers depend on. */
 function readSelectedSourcePrintfulPostcardConsumer(
   productData: unknown
 ): SelectedSourcePrintfulPostcardConsumer | null {

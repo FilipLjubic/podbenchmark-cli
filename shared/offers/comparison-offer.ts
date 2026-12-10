@@ -77,6 +77,8 @@ export type DestinationOffer = {
     readonly usesBaseTierFallback: boolean;
     readonly product: number | null;
     readonly shipping: number | null;
+    /** Each further unit of this offer in one order; information only, never in `deliveredTotal`. */
+    readonly additionalItemShipping?: number | null;
     readonly duty: number | null;
     readonly dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
     readonly dutyEstimate?: SupplierDutyEstimateProjection | null;
@@ -105,6 +107,7 @@ export type DestinationOffer = {
 export type ResolutionDecidingFactor =
   | "only-offer"
   | "option-fit"
+  | "selected-variant"
   | "option-fit-factor"
   | "current-comparable-quote"
   | "comparison-price"

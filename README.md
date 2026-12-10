@@ -1,6 +1,6 @@
 # podbenchmark
 
-Compare the same print-on-demand product across suppliers from your terminal: product cost, shipping, delivered total and delivery time for Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo and merchOne. Built for sellers, developers and AI agents.
+Compare the same print-on-demand product across suppliers from your terminal: product cost, shipping, delivered total and delivery time for Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo, Lumaprints, Merchize, Podbase, PODpartner, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen and merchOne. Built for sellers, developers and AI agents.
 
 ```sh
 npx podbenchmark compare bella-canvas-3001 --size m --color black --to US
@@ -8,7 +8,7 @@ npx podbenchmark compare bella-canvas-3001 --size m --color black --to US
 
 Prices come from [POD Benchmark](https://podbenchmark.com), which checks each supplier's price and shipping for the destination you pick. Full interactive comparison: <https://podbenchmark.com>.
 
-merchOne size-band prices are reference-only; configured winners, savings and profit exclude them.
+merchOne size-band prices are reference-only and excluded from lowest-price picks, savings and profit.
 
 ## Install
 
@@ -72,7 +72,7 @@ CustomCat                     Bella + Canvas Unisex J…     $4.99     $16.46  3
 Printful                      Unisex Staple T-Shirt |…     $4.69     $16.61  6–9 days       +$0.93
 Prodigi                       Bella+Canvas 3001           $10.75     $22.75  3–8 days       +$7.07
 
-Product + shipping excludes duty and sales tax; duty is shown separately.
+Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills.
 Prices checked 2026-09-30 to 2026-10-21.
 
 Full comparison  https://podbenchmark.com/t-shirts/bella-canvas-3001?destination=US&currency=USD&configuration=size%3Dapparel%253Aadult%253Am%26color%3Dblack
@@ -119,7 +119,7 @@ Prodigi                          $22.75    -$1.28       -$6.14
 
 You keep = $24.00 − (product + shipping) − deducted duty − $2.53 Etsy fees (Transaction fee $1.56 + Etsy Payments percentage $0.72 + Etsy Payments fixed charge $0.25). Before tax.
 Etsy fees checked 2026-08-19.
-Product + shipping excludes duty and sales tax; duty is shown separately.
+Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills.
 Prices checked 2026-09-30 to 2026-10-21.
 ```
 
@@ -315,7 +315,7 @@ With `--json` (or when piped), failures print the error as JSON on stdout (`{"ok
 
 ## About the numbers
 
-- Prices are supplier quotes checked on the dates shown (`Prices checked …`), in the destination's currency, before sales tax. Delivered is product plus shipping. Supplier-billed duty is separate: an established amount (including zero), one labelled estimate, or unverified. Profit deducts established duty or a converted estimate and retains its qualification. Estimated/unverified duty and conditional design/setup prices do not establish a best-profit winner or gap, including in target-margin mode.
+- Prices are supplier quotes checked on the dates shown (`Prices checked …`), in the destination's currency, before sales tax. Delivered is product plus shipping. Cheapest and price gaps add any duty the supplier bills; duty the buyer pays on delivery is left out. Supplier-billed duty is shown separately: an established amount (including zero), one labelled estimate, or unverified. Profit deducts established duty or a converted estimate and retains its qualification. Estimated/unverified duty and conditional design/setup prices do not establish a best-profit winner or gap, including in target-margin mode.
 - A price we do not have shows as `—`. It is never counted as zero and never as the cheapest.
 - Printify is a marketplace: each row shows the print provider it would route the order to ("via Printify Choice"). Use `--supplier printify` to see every provider.
 - A product a supplier does not list for your destination or size is not in the table.

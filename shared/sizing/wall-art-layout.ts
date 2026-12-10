@@ -17,7 +17,6 @@ type WallArtLayout = {
 
 const WALL_ART_LAYOUT_PREFIX = "wall-art:layout:v1:";
 
-// This schema-free parser also serves picker labeling in browser import paths.
 export function readWallArtLayout(value: unknown): WallArtLayout | null {
   const row = readUnknownRecord(value);
   if (

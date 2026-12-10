@@ -29,7 +29,6 @@ export interface CompareView {
 const supplierCell = (offer: ComparisonOffer, indent = false) =>
   `${indent ? "  " : ""}${offer.supplier}${offer.provider ? ` via ${offer.provider}` : ""}${offer.isYourSupplier ? " (yours)" : ""}`;
 
-/** A group's own offer, plus its other providers when one supplier was asked for. */
 const flatten = (groups: readonly ComparisonGroup[], expand: boolean) =>
   groups.flatMap(group => [
     { offer: group.offer, indent: false },
@@ -38,8 +37,93 @@ const flatten = (groups: readonly ComparisonGroup[], expand: boolean) =>
       : []),
   ]);
 
-const hasPrice = (offer: ComparisonOffer) =>
+type GapOffer = Pick<
+  ComparisonOffer,
+  | "available"
+  | "delivered"
+  | "duty"
+  | "comparable"
+  | "currency"
+  | "pricingContext"
+  | "cheapest"
+  | "isYourSupplier"
+  | "versusYours"
+>;
+
+const hasPrice = (offer: Pick<ComparisonOffer, "available" | "delivered">) =>
   offer.available && offer.delivered !== null;
+
+const billedCost = (offer: Pick<ComparisonOffer, "delivered" | "duty">) =>
+  offer.delivered === null || offer.duty === null
+    ? null
+    : Math.round((offer.delivered + offer.duty) * 100) / 100;
+
+/**
+ * The VS column of the product + shipping table, one cell per row, and which
+ * rows it marks best. Rows rank on product + shipping + supplier-billed duty.
+ */
+export function deliveredGaps(
+  data: Pick<CompareProductSuccess, "currency" | "yourSupplier"> & {
+    /** `--supplier`: the rows are one supplier's print providers. */
+    providerMode: boolean;
+  },
+  offers: readonly GapOffer[]
+): { flagged: boolean; rows: { gap: string; best: boolean }[] } {
+  const eligible = (offer: GapOffer) =>
+    hasPrice(offer) &&
+    offer.comparable &&
+    offer.currency === data.currency &&
+    !isConditionalSupplierPricingContext(offer.pricingContext);
+  const unconditional = offers.every(
+    offer => !isConditionalSupplierPricingContext(offer.pricingContext)
+  );
+  const flagged =
+    unconditional && offers.some(offer => offer.cheapest && eligible(offer));
+  const known = offers.flatMap(offer =>
+    eligible(offer) ? [billedCost(offer) ?? Infinity] : []
+  );
+  const lowest = Math.min(...known);
+  const dutyCouldFlip = offers.some(
+    offer =>
+      eligible(offer) &&
+      offer.duty === null &&
+      offer.delivered !== null &&
+      Math.round(offer.delivered * 100) <= Math.round(lowest * 100)
+  );
+  const providerMinimum =
+    data.providerMode &&
+    unconditional &&
+    Number.isFinite(lowest) &&
+    !dutyCouldFlip;
+  const canCompare = flagged || providerMinimum;
+  const floor = flagged
+    ? Math.min(
+        ...offers.flatMap(offer => {
+          const offerCost = billedCost(offer);
+          return offer.cheapest && offerCost !== null ? [offerCost] : [];
+        })
+      )
+    : lowest;
+  const isBest = (offer: GapOffer) =>
+    canCompare &&
+    eligible(offer) &&
+    (flagged ? offer.cheapest : billedCost(offer) === lowest);
+  const current = data.yourSupplier?.sellsProduct ? data.yourSupplier : null;
+  const cells = offers.map(offer => {
+    const offerCost = billedCost(offer);
+    const gap = current
+      ? versusCurrent(offer, data.currency, "delivered")
+      : !canCompare || !eligible(offer) || offerCost === null
+        ? UNKNOWN
+        : isBest(offer)
+          ? flagged
+            ? "cheapest"
+            : "lowest"
+          : signedMoney(offerCost - floor, data.currency);
+    return { gap, best: isBest(offer) };
+  });
+  return { flagged, rows: cells };
+}
 
 function deliveredTable(
   session: Session,
@@ -48,38 +132,14 @@ function deliveredTable(
 ) {
   const { style, terminal } = session;
   const wide = terminal.columns >= NARROW;
-  const eligible = (offer: ComparisonOffer) =>
-    hasPrice(offer) &&
-    offer.comparable &&
-    offer.currency === data.currency &&
-    !isConditionalSupplierPricingContext(offer.pricingContext);
-  const unconditional = rows.every(
-    row => !isConditionalSupplierPricingContext(row.offer.pricingContext)
+  const { flagged, rows: gaps } = deliveredGaps(
+    {
+      currency: data.currency,
+      yourSupplier: data.yourSupplier,
+      providerMode: data.supplier !== null,
+    },
+    rows.map(row => row.offer)
   );
-  const flagged =
-    unconditional &&
-    rows.some(row => row.offer.cheapest && eligible(row.offer));
-  // An explicit supplier focus may compare its own comparable providers.
-  const providerMinimum = data.supplier !== null && unconditional;
-  const canCompare = flagged || providerMinimum;
-  const known = rows.flatMap(row =>
-    eligible(row.offer) ? [row.offer.delivered ?? Infinity] : []
-  );
-  const lowest = Math.min(...known);
-  const floor = flagged
-    ? Math.min(
-        ...rows.flatMap(row =>
-          row.offer.cheapest && row.offer.delivered !== null
-            ? [row.offer.delivered]
-            : []
-        )
-      )
-    : lowest;
-  const isBest = (offer: ComparisonOffer) =>
-    canCompare &&
-    eligible(offer) &&
-    (flagged ? offer.cheapest : offer.delivered === lowest);
-  // With the seller's own supplier, every row is measured against it.
   const current = data.yourSupplier?.sellsProduct ? data.yourSupplier : null;
   const columns: Column[] = [
     { header: "SUPPLIER", maxWidth: 44 },
@@ -100,17 +160,9 @@ function deliveredTable(
       align: "right",
     },
   ];
-  const tableRows: TableRow[] = rows.map(({ offer, indent }) => {
+  const tableRows: TableRow[] = rows.map(({ offer, indent }, index) => {
     const priced = hasPrice(offer);
-    const gap = current
-      ? versusCurrent(offer, data.currency, "delivered")
-      : !canCompare || !eligible(offer) || offer.delivered === null
-        ? UNKNOWN
-        : isBest(offer)
-          ? flagged
-            ? "cheapest"
-            : "lowest"
-          : signedMoney(offer.delivered - floor, data.currency);
+    const { gap, best } = gaps[index] ?? { gap: UNKNOWN, best: false };
     return {
       cells: [
         supplierCell(offer, indent),
@@ -124,18 +176,14 @@ function deliveredTable(
         priced ? days(offer.deliveryDaysMin, offer.deliveryDaysMax) : UNKNOWN,
         gap,
       ],
-      paint: isBest(offer) ? line => style.bold(style.green(line)) : undefined,
+      paint: best ? line => style.bold(style.green(line)) : undefined,
     };
   });
   return renderTable(columns, tableRows, style.dim);
 }
 
-/**
- * One row against the seller's own supplier, from the service's `versusYours`
- * (positive: better for the seller), worded so the sign can't be misread.
- */
 function versusCurrent(
-  offer: ComparisonOffer,
+  offer: Pick<ComparisonOffer, "isYourSupplier" | "versusYours">,
   currency: string,
   measure: "delivered" | "keep" | "charge"
 ) {
@@ -335,8 +383,6 @@ export function renderCompare(
     style.bold([data.product.name, ...choices, where].join(" · ")),
   ];
   const { profit } = data;
-  // The response decides the view: a target margin shows prices to charge,
-  // whichever command asked for it.
   const priceMode =
     profit.status === "ready" && profit.mode === "target-margin";
   const context: string[] = [];
@@ -364,7 +410,7 @@ export function renderCompare(
 
   const footer: string[] = profitFooter(session, data, offers);
   footer.push(
-    "Product + shipping excludes duty and sales tax; duty is shown separately."
+    "Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills."
   );
   for (const offer of offers) {
     footer.push(...pricingDisclosures(offer, data.currency));

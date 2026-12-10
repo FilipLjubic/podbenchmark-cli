@@ -5,10 +5,14 @@ import {
   buildSelectedSourceVariantFactsSignature,
   createSelectedSourceFactSignatureCache,
 } from "./facts";
-import { compareSelectedSourceVariantOptionFit } from "./ranking";
+import {
+  compareSelectedSourceVariantOptionFit,
+  failsRequiredSelectedSourceField,
+} from "./ranking";
 import type {
   MaterializedSelectedSourceVariantMatchCandidate,
   SelectedSourceTargetVariantInput,
+  SelectedSourceNearestValue,
   SelectedSourceVariantLookupSource,
   SelectedSourceVariantMatchClassification,
   SelectedSourceVariantMatchingPolicy,
@@ -53,10 +57,6 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
 }): MaterializedSelectedSourceVariantMatchCandidate[] {
   const materializedAt = input.materializedAt ?? new Date().toISOString();
   const evaluateTargetVariant = createSelectedSourceTargetVariantEvaluator();
-  // Facts stay immutable for this call: render each fact once, and evaluate
-  // each distinct target fact set once. Thousands of candidate variants share
-  // a few hundred fact sets across products; only the reviewed supplier-product
-  // size rule also reads the target's owner, so those keep their product.
   const signatureCache = createSelectedSourceFactSignatureCache();
   const evaluationByTargetFacts = new Map<string, TargetEvaluationCacheEntry>();
   const sourceFactsSignature = buildSelectedSourceVariantFactsSignature(
@@ -138,7 +138,6 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
         classification: evaluation.classification,
         rank: 0,
         qualityRank: MATCH_CLASSIFICATION_PRIORITY[evaluation.classification],
-        fallbackDistance: evaluation.fallbackDistance,
         matchedFields: evaluation.matchedFields,
         fieldComparisons: evaluation.fieldComparisons,
         disclosureReasons: evaluation.disclosureReasons,
@@ -160,7 +159,6 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
   return rankedCandidates;
 }
 
-/** Reviewed supplier-product sizes compare the target's own product with the source's. */
 function hasOwnerScopedSize(target: SelectedSourceTargetVariantInput): boolean {
   return target.facts.some(
     fact => fact.field === "size" && (fact.normalizedValue ?? "").startsWith("supplier-size:")
@@ -180,6 +178,8 @@ export function resolveSelectedSourceVariantRowMatches(input: {
   candidates: readonly MaterializedSelectedSourceVariantMatchCandidate[];
   expectedMaterialization: SelectedSourceVariantMaterializationExpectation;
   missingCandidateOutcome?: "materialization-missing" | "no-compatible-option";
+  /** What each product with no compatible option has nearest; see selectNearestAvailableValue. */
+  nearestValueByProductId?: ReadonlyMap<string, SelectedSourceNearestValue>;
 }): SelectedSourceVariantRowMatch[] {
   const lookup = buildSelectedSourceVariantCandidateLookup(input.candidates);
   const expectedMaterialization = {
@@ -220,7 +220,10 @@ export function resolveSelectedSourceVariantRowMatches(input: {
 
     if (!rowCandidates || rowCandidates.length === 0) {
       if (input.missingCandidateOutcome === "no-compatible-option") {
-        return buildNoCompatibleOptionRow(row);
+        return buildNoCompatibleOptionRow(
+          row,
+          input.nearestValueByProductId?.get(row.productId)
+        );
       }
       return buildMaterializationBlockedRow({
         row,
@@ -234,7 +237,17 @@ export function resolveSelectedSourceVariantRowMatches(input: {
       isCandidateFresh(candidate, expectedMaterialization)
     );
 
-    const candidate = [...freshCandidates].sort(compareMaterializedCandidates)[0];
+    const candidate = freshCandidates
+      .filter(
+        fresh => !failsRequiredSelectedSourceField(fresh.fieldComparisons)
+      )
+      .sort(compareMaterializedCandidates)[0];
+    if (!candidate && freshCandidates.length > 0) {
+      return buildNoCompatibleOptionRow(
+        row,
+        input.nearestValueByProductId?.get(row.productId)
+      );
+    }
     if (!candidate) {
       return buildMaterializationBlockedRow({
         row,
@@ -261,7 +274,8 @@ export function resolveSelectedSourceVariantRowMatches(input: {
 }
 
 function buildNoCompatibleOptionRow(
-  row: SelectedSourceVariantVisibleRow
+  row: SelectedSourceVariantVisibleRow,
+  nearestAvailable?: SelectedSourceNearestValue
 ): SelectedSourceVariantRowMatch {
   return {
     productId: row.productId,
@@ -277,6 +291,7 @@ function buildNoCompatibleOptionRow(
     disclosureReasons: [
       "No compatible selected option is available for this visible row.",
     ],
+    ...(nearestAvailable && { nearestAvailable }),
   };
 }
 

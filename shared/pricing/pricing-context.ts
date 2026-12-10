@@ -1,11 +1,5 @@
 import type { SupplierPricingContext } from "./required-charges";
 
-/**
- * The schema-free half of the required-charges contract: bases, predicates
- * and the typed eligibility check that browser code imports. The schemas and
- * the readers that validate stored data live in `required-charges.ts`.
- */
-
 /** The unit price requires the supplier's own compatible, reusable digitised file. */
 export const EXISTING_SUPPLIER_DESIGN_BASIS = "existing-supplier-digitised-design";
 export const INCLUDED_SUPPLIER_DIGITISATION_BASIS = "digitisation-included";

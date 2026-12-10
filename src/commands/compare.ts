@@ -79,7 +79,6 @@ interface CompareConfig {
 
 const isLink = (text: string) => /^https?:\/\//i.test(text);
 
-/** Turns a pasted supplier link into the product, its choices and the supplier. */
 const resolveLink = (session: Session, url: string) =>
   Effect.gen(function* () {
     const input = yield* parseInput(
@@ -151,7 +150,6 @@ function compareProgram(
       );
     }
     const hasPrice = sellFor !== undefined || margin !== undefined;
-    // The link's own supplier is the most specific answer to "who do you use now".
     const yourSupplier = Option.isSome(config.current)
       ? settings.values.current
       : (link?.supplier ?? settings.values.current);

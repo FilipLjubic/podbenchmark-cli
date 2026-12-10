@@ -6,15 +6,12 @@
 
 export type UnknownRecord = Record<string, unknown>;
 
-/** A plain object: non-null, not an array, no class prototype to leak. */
 type ObjectRecord = { [key: string]: unknown };
 
 function isObjectRecordValue(value: unknown): value is ObjectRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
-  // Parsed JSON and module namespaces are plain (or null-prototype) records;
-  // a Date, Error, or class instance is not one, so callers still see absence.
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }

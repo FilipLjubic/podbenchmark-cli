@@ -1,6 +1,7 @@
 import { convertPrice } from "../market/fx/convert";
 import { SUPPORTED_CURRENCIES } from "../market/fx/types";
 import { readUnknownRecord } from "../schemas/record";
+import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import type { Currency, FxContext } from "../market/fx/types";
 
 /**
@@ -93,13 +94,9 @@ export function projectSupplierDutyEstimate(
 	const fromRate = native.currency === "EUR" ? 1 : fxContext.rates[native.currency];
 	const toRate = targetCurrency === "EUR" ? 1 : fxContext.rates[targetCurrency];
 	if (!Number.isFinite(fromRate) || !Number.isFinite(toRate) || fromRate <= 0 || toRate <= 0) return result;
-	try {
-		const min = convertPrice(native.min, native.currency, targetCurrency, fxContext).amount;
-		const max = convertPrice(native.max, native.currency, targetCurrency, fxContext).amount;
-		result.converted = readDutyRange({ min, max, currency: targetCurrency });
-	} catch {
-		// The goods price can still be usable when independent duty FX is absent.
-	}
+	const min = convertPrice(native.min, native.currency, targetCurrency, fxContext).amount;
+	const max = convertPrice(native.max, native.currency, targetCurrency, fxContext).amount;
+	result.converted = readDutyRange({ min, max, currency: targetCurrency });
 	return result;
 }
 
@@ -124,7 +121,7 @@ export function describeSupplierDuty(input: {
 	return estimate ? `Estimated duty ${formatSupplierDutyEstimate(estimate)} (separate)` : "Duty unverified (separate)";
 }
 
-/** Rule inputs and results, stored verbatim in `ProductVariant.data.duty`. */
+/** Rule inputs and results, stored verbatim in the offer evidence as `duty`. */
 type SellerDutyEvidenceBase = {
 	ruleId: string;
 	ruleVersion: string;
@@ -138,6 +135,8 @@ type SellerDutyEvidenceBase = {
 	evidenceId?: string;
 	/** The supplier's own charge, in the currency its rule is written in. */
 	source?: { amount: number; currency: Currency; basis: string };
+	/** Customs fees the supplier bills with the duty, each in its own currency. */
+	fees?: readonly { amount: number; currency: Currency; basis: string }[];
 	/** Comparison scope; this is not the seller's actual customs declaration. */
 	assumptions?: readonly string[];
 	/** Supplier-price feasibility guard, not a declared retail value. */
@@ -158,6 +157,8 @@ type SellerDutyEvidenceBase = {
 		fxProvider: string;
 		fxSnapshotId: string | null;
 	};
+	/** How each fee in another currency became the offer currency. */
+	feeConversions?: readonly NonNullable<SellerDutyEvidenceBase["conversion"]>[];
 };
 
 export type SellerDutyEvidence = SellerDutyEvidenceBase & (
@@ -248,6 +249,67 @@ function convertDuty(
 }
 
 /**
+ * Destinations that levy no customs duty on a low-value consignment of
+ * ordinary goods, as their customs authorities publish it (read 2026-12-09):
+ * - GB: no Customs Duty on non-excise goods worth £135 or less
+ *   (https://www.gov.uk/goods-sent-from-abroad/tax-and-duty). Northern
+ *   Ireland's "at risk" rule is out of scope.
+ * - AU: goods of AUD 1,000 or less generally pay no duties, taxes or charges
+ *   at the border; GST is charged at the point of sale
+ *   (https://www.abf.gov.au/buying-online/buying-online).
+ *
+ * A duty the destination does not levy is one no supplier can bill, so the
+ * seller-billed duty is none whoever ships it. Like the Printify EU rule, this
+ * is the comparison scenario of one item; the supplier price is only a guard
+ * that rules out goods already worth more than the limit.
+ */
+export const LOW_VALUE_DUTY_RELIEF = {
+	GB: {
+		limit: 135,
+		currency: "GBP",
+		evidenceId: "gov-uk-low-value-goods",
+		assumptions: ["one_item", "great_britain_address", "declared_value_at_most_gbp_135"],
+	},
+	AU: {
+		limit: 1000,
+		currency: "AUD",
+		evidenceId: "abf-low-value-imports",
+		assumptions: ["one_item", "declared_value_at_most_aud_1000"],
+	},
+} as const satisfies Record<string, { limit: number; currency: Currency; evidenceId: string; assumptions: readonly string[] }>;
+
+export type LowValueDutyRelief = (typeof LOW_VALUE_DUTY_RELIEF)[keyof typeof LOW_VALUE_DUTY_RELIEF];
+
+const lowValueDutyReliefFor = createClosedStringLookup<LowValueDutyRelief>(LOW_VALUE_DUTY_RELIEF);
+
+/** An offer's own goods price, the guard the low-value relief checks. */
+export type DutyGoodsValue = {
+	amount: number;
+	currency: Currency;
+	fx: DutyFxEnvironment | null;
+};
+
+/** The destination's published relief for this one item, or null when none applies or the price cannot be compared. */
+export function findLowValueDutyRelief(
+	destination: string,
+	goods: DutyGoodsValue | null | undefined,
+): LowValueDutyRelief | null {
+	return compareWithLowValueLimit(destination, goods) === "within" ? (lowValueDutyReliefFor(destination) ?? null) : null;
+}
+
+/** Whether this one item is within the destination's low-value limit; null when it has none or the price cannot be compared. */
+export function compareWithLowValueLimit(
+	destination: string,
+	goods: DutyGoodsValue | null | undefined,
+): "within" | "over" | null {
+	const relief = lowValueDutyReliefFor(destination);
+	if (!goods || !relief) return null;
+	const converted = convertDuty(goods.amount, goods.currency, relief.currency, goods.fx);
+	if (!converted) return null;
+	return converted.amount <= relief.limit ? "within" : "over";
+}
+
+/**
  * Printify bills EU deliveries from outside the EU a temporary customs duty:
  * EUR 3 per commodity code per parcel, on parcels under EUR 150, since
  * 2026-07-01 (https://printify.com/blog/eu-customs-duty/, modified 2026-10-05).
@@ -266,28 +328,103 @@ export const PRINTIFY_EU_IMPORT_DUTY = {
 } as const;
 
 /**
- * A duty billed as a fixed amount in its own currency. The stored `dutyPrice`
- * is only our conversion of it into the offer currency.
+ * PrintKK collects the EU's transitional customs duty in advance at checkout
+ * on items shipped to the EU from outside it: EUR 3 per customs-classified
+ * item under EUR 150 intrinsic value, declared through PrintKK's own IOSS, from
+ * 2026-07-01 to 2028-06-30. Full tariff rates apply after that
+ * (https://www.printkk.com/help/billing-taxes/1821347686071095071, read
+ * 2026-12-10). A comparison prices one item.
  */
-function fixedSupplierDutyCharge(input: {
-	supplierId: string;
-	destination: string;
-	dutyPrice: number | null;
-}): { amount: number; currency: Currency } | null {
-	if (input.dutyPrice === null || input.dutyPrice <= 0) return null;
-	if (input.supplierId !== "printify" || !EU_MEMBER_COUNTRIES.has(input.destination)) return null;
-	return { amount: PRINTIFY_EU_IMPORT_DUTY.perCommodityCode + PRINTIFY_EU_IMPORT_DUTY.perParcel, currency: PRINTIFY_EU_IMPORT_DUTY.currency };
-}
+export const PRINTKK_EU_IMPORT_DUTY = {
+	ruleId: "printkk-eu-import-duty",
+	ruleVersion: "2026-07-01",
+	currency: "EUR",
+	perItem: 3,
+	itemValueLimit: 150,
+	lastDay: "2028-06-30",
+} as const;
 
-/** The duty has its own currency basis, independent of supplier catalog FX. */
-export function supplierDutySource(input: {
+/**
+ * Subliminator bills orders to the EU two separate customs lines, in USD
+ * (https://help.subliminator.com/en/articles/15634416, updated 2026-10-29,
+ * read 2026-12-10): the EU import duty, EUR 3 per product type on orders with
+ * a customs value up to EUR 150, converted at the billing day's rate, from
+ * 2026-07-01 until 2028; and the EU customs handling fee, a flat USD 2.50 per
+ * order placed from 2026-11-01. It says the customer pays nothing at delivery.
+ * A comparison prices one item, so one product type and one order.
+ *
+ * Over EUR 150 Subliminator drops the EUR 3 but does not say who pays the
+ * ordinary duty, so that stays unknown. The flat-rate end date is the EU
+ * regulation's, as PrintKK states it.
+ */
+export const SUBLIMINATOR_EU_IMPORT_DUTY = {
+	ruleId: "subliminator-eu-import-duty",
+	ruleVersion: "2026-11-01",
+	currency: "EUR",
+	perProductType: 3,
+	orderValueLimit: 150,
+	lastDay: "2028-06-30",
+	handlingFee: { amount: 2.5, currency: "USD", firstDay: "2026-11-01" },
+} as const;
+
+type DutyCharge = { amount: number; currency: Currency };
+
+type FlatEuImportDuty = {
+	ruleId: string;
+	ruleVersion: string;
+	amount: number;
+	valueLimit: number;
+	lastDay: string | null;
+	basis: string;
+	assumptions: readonly string[];
+	fee: (DutyCharge & { basis: string; firstDay: string }) | null;
+};
+
+const FLAT_EU_IMPORT_DUTIES = {
+	printify: {
+		ruleId: PRINTIFY_EU_IMPORT_DUTY.ruleId,
+		ruleVersion: PRINTIFY_EU_IMPORT_DUTY.ruleVersion,
+		amount: PRINTIFY_EU_IMPORT_DUTY.perCommodityCode + PRINTIFY_EU_IMPORT_DUTY.perParcel,
+		valueLimit: PRINTIFY_EU_IMPORT_DUTY.parcelValueLimit,
+		lastDay: null,
+		basis: "per_commodity_code_per_parcel",
+		assumptions: ["one_item", "one_parcel", "one_commodity_code", "declared_value_below_eur_150"],
+		fee: null,
+	},
+	printkk: {
+		ruleId: PRINTKK_EU_IMPORT_DUTY.ruleId,
+		ruleVersion: PRINTKK_EU_IMPORT_DUTY.ruleVersion,
+		amount: PRINTKK_EU_IMPORT_DUTY.perItem,
+		valueLimit: PRINTKK_EU_IMPORT_DUTY.itemValueLimit,
+		lastDay: PRINTKK_EU_IMPORT_DUTY.lastDay,
+		basis: "per_customs_item",
+		assumptions: ["one_item", "declared_value_below_eur_150", "supplier_ioss"],
+		fee: null,
+	},
+	subliminator: {
+		ruleId: SUBLIMINATOR_EU_IMPORT_DUTY.ruleId,
+		ruleVersion: SUBLIMINATOR_EU_IMPORT_DUTY.ruleVersion,
+		amount: SUBLIMINATOR_EU_IMPORT_DUTY.perProductType,
+		valueLimit: SUBLIMINATOR_EU_IMPORT_DUTY.orderValueLimit,
+		lastDay: SUBLIMINATOR_EU_IMPORT_DUTY.lastDay,
+		basis: "per_product_type_per_order",
+		assumptions: ["one_item", "one_product_type", "one_order", "customs_value_below_eur_150"],
+		fee: { ...SUBLIMINATOR_EU_IMPORT_DUTY.handlingFee, basis: "eu_customs_handling_fee_per_order" },
+	},
+} as const satisfies Record<string, FlatEuImportDuty>;
+
+const flatEuImportDutyFor = createClosedStringLookup<FlatEuImportDuty>(FLAT_EU_IMPORT_DUTIES);
+
+function fixedSupplierDutyCharges(input: {
 	supplierId: string;
 	destination: string;
 	dutyPrice: number | null;
-	currency: Currency;
-}): { amount: number; currency: Currency } | null {
-	if (input.dutyPrice === null) return null;
-	return fixedSupplierDutyCharge(input) ?? { amount: input.dutyPrice, currency: input.currency };
+}): readonly DutyCharge[] | null {
+	if (input.dutyPrice === null || input.dutyPrice <= 0) return null;
+	const rule = flatEuImportDutyFor(input.supplierId);
+	if (!rule || !EU_MEMBER_COUNTRIES.has(input.destination)) return null;
+	const duty: DutyCharge = { amount: rule.amount, currency: "EUR" };
+	return rule.fee ? [duty, { amount: rule.fee.amount, currency: rule.fee.currency }] : [duty];
 }
 
 /**
@@ -301,10 +438,9 @@ export function isSameSupplierDuty(input: {
 	after: number | null;
 }): boolean {
 	if (input.before === input.after) return true;
-	const before = fixedSupplierDutyCharge({ ...input, dutyPrice: input.before });
-	const after = fixedSupplierDutyCharge({ ...input, dutyPrice: input.after });
-	return before !== null && after !== null &&
-		before.amount === after.amount && before.currency === after.currency;
+	const before = fixedSupplierDutyCharges({ ...input, dutyPrice: input.before });
+	const after = fixedSupplierDutyCharges({ ...input, dutyPrice: input.after });
+	return before !== null && after !== null && JSON.stringify(before) === JSON.stringify(after);
 }
 
 /** Catalog conversion policies price goods, not an independently billed levy. */
@@ -318,12 +454,12 @@ export function convertSupplierDutyPrice(input: {
 }): number | null {
 	if (input.dutyPrice === null || input.dutyPrice === 0) return input.dutyPrice;
 	const fx = input.fxContext ? { context: input.fxContext } : null;
-	// Convert a fixed charge from its own currency, so a stored conversion that
-	// the writer kept through exchange-rate moves never shows a stale amount.
-	const fixed = fixedSupplierDutyCharge(input);
+	const fixed = fixedSupplierDutyCharges(input);
 	if (fixed) {
-		const converted = convertDuty(fixed.amount, fixed.currency, input.targetCurrency, fx);
-		if (converted) return roundCents(converted.amount);
+		const converted = fixed.map(charge => convertDuty(charge.amount, charge.currency, input.targetCurrency, fx));
+		if (converted.every(charge => charge !== null)) {
+			return roundCents(converted.reduce((sum, charge) => sum + charge.amount, 0));
+		}
 		return input.sourceCurrency === input.targetCurrency ? input.dutyPrice : null;
 	}
 	if (input.sourceCurrency === input.targetCurrency) return input.dutyPrice;
@@ -348,7 +484,69 @@ export function assessPrintifyEuImportDuty(input: {
 	currency: Currency;
 	fx: DutyFxEnvironment | null;
 }): DutyAssessment {
-	const rule = PRINTIFY_EU_IMPORT_DUTY;
+	return assessFlatEuImportDuty(FLAT_EU_IMPORT_DUTIES.printify, input);
+}
+
+/** PrintKK's advance EU duty for one item; the same guards as Printify's rule. */
+export function assessPrintkkEuImportDuty(input: {
+	originCountry: string | null | undefined;
+	destination: string;
+	goodsPrice: number;
+	currency: Currency;
+	fx: DutyFxEnvironment | null;
+	/** When the quote was observed; the flat amount ends after `lastDay`. */
+	observedAt: Date;
+}): DutyAssessment {
+	return assessFlatEuImportDuty(FLAT_EU_IMPORT_DUTIES.printkk, { ...input, assumeLowValueParcel: true });
+}
+
+/** Subliminator's EU duty plus its handling fee for one item; the same guards. */
+export function assessSubliminatorEuImportDuty(input: {
+	originCountry: string | null | undefined;
+	destination: string;
+	goodsPrice: number;
+	currency: Currency;
+	fx: DutyFxEnvironment | null;
+	/** When the quote was observed; the fee starts and the flat duty ends on set days. */
+	observedAt: Date;
+}): DutyAssessment {
+	return assessFlatEuImportDuty(FLAT_EU_IMPORT_DUTIES.subliminator, { ...input, assumeLowValueParcel: true });
+}
+
+function flatRatePeriodGap(rule: FlatEuImportDuty, observedAt: Date | undefined): string | null {
+	const observedDay = observedAt?.toISOString().slice(0, 10) ?? null;
+	if (rule.lastDay !== null && (observedDay === null || observedDay > rule.lastDay)) return "flat_rate_period_ended";
+	if (rule.fee && (observedDay === null || observedDay < rule.fee.firstDay)) return "before_rule_version";
+	return null;
+}
+
+function convertFlatRateFee(
+	fee: FlatEuImportDuty["fee"],
+	currency: Currency,
+	fx: DutyFxEnvironment | null,
+): { amount: number; evidence: Pick<SellerDutyEvidenceBase, "fees" | "feeConversions"> } | null {
+	if (!fee) return { amount: 0, evidence: {} };
+	const converted = convertDuty(fee.amount, fee.currency, currency, fx);
+	if (!converted) return null;
+	const evidence: Pick<SellerDutyEvidenceBase, "fees" | "feeConversions"> = {
+		fees: [{ amount: fee.amount, currency: fee.currency, basis: fee.basis }],
+	};
+	if (converted.conversion) evidence.feeConversions = [converted.conversion];
+	return { amount: converted.amount, evidence };
+}
+
+function assessFlatEuImportDuty(
+	rule: FlatEuImportDuty,
+	input: {
+		originCountry: string | null | undefined;
+		destination: string;
+		assumeLowValueParcel: boolean;
+		goodsPrice: number;
+		currency: Currency;
+		fx: DutyFxEnvironment | null;
+		observedAt?: Date;
+	},
+): DutyAssessment {
 	const originCountry = normalizeOriginCountry(input.originCountry);
 	const base = {
 		ruleId: rule.ruleId,
@@ -373,33 +571,36 @@ export function assessPrintifyEuImportDuty(input: {
 	if (EU_MEMBER_COUNTRIES.has(originCountry)) {
 		return finish(0, "not_applicable", "origin_in_eu");
 	}
+	const outsidePeriod = flatRatePeriodGap(rule, input.observedAt);
+	if (outsidePeriod) return finish(null, "unknown", outsidePeriod);
 
 	if (!input.assumeLowValueParcel) return finish(null, "unknown", "declared_value_unknown");
 	const goodsEur = convertDuty(input.goodsPrice, input.currency, "EUR", input.fx);
 	if (!goodsEur) return finish(null, "unknown", "fx_unavailable");
 	const threshold = {
-		limit: rule.parcelValueLimit,
-		currency: rule.currency,
+		limit: rule.valueLimit,
+		currency: "EUR" as const,
 		goodsValue: input.goodsPrice,
 		goodsValueEur: roundCents(goodsEur.amount),
 		basis: "supplier-price-guard" as const,
 	};
-	if (goodsEur.amount >= rule.parcelValueLimit) {
+	if (goodsEur.amount >= rule.valueLimit) {
 		return finish(null, "unknown", "parcel_value_over_limit", { threshold });
 	}
 
-	const sourceAmount = rule.perCommodityCode + rule.perParcel;
-	const charge = convertDuty(sourceAmount, rule.currency, input.currency, input.fx);
-	if (!charge) return finish(null, "unknown", "fx_unavailable", { threshold });
+	const charge = convertDuty(rule.amount, "EUR", input.currency, input.fx);
+	const fee = convertFlatRateFee(rule.fee, input.currency, input.fx);
+	if (!charge || !fee) return finish(null, "unknown", "fx_unavailable", { threshold });
 	const evidence: Partial<SellerDutyEvidence> = {
-		assumptions: ["one_item", "one_parcel", "one_commodity_code", "declared_value_below_eur_150"],
+		assumptions: rule.assumptions,
 		threshold,
 		source: {
-			amount: sourceAmount,
-			currency: rule.currency,
-			basis: "per_commodity_code_per_parcel",
+			amount: rule.amount,
+			currency: "EUR",
+			basis: rule.basis,
 		},
+		...fee.evidence,
 	};
 	if (charge.conversion) evidence.conversion = charge.conversion;
-	return finish(roundCents(charge.amount), "charged", "non_eu_origin_to_eu", evidence);
+	return finish(roundCents(charge.amount + fee.amount), "charged", "non_eu_origin_to_eu", evidence);
 }

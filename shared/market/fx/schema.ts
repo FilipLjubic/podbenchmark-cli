@@ -40,9 +40,9 @@ export const EurBaseRatesSchema = Schema.Struct({
 });
 
 export const FxSourceModeSchema = Schema.Literals([
-  "scrape_snapshot", // Rates pinned at scrape job start
-  "build_live", // Fresh rates fetched at SSG build time
-  "native", // No conversion: supplier quoted in target currency
+  "scrape_snapshot",
+  "build_live",
+  "native",
 ]);
 
 /**
