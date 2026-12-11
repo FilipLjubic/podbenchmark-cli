@@ -1,5 +1,7 @@
 # podbenchmark
 
+[![POD Benchmark MCP server](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark/badges/score.svg)](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark)
+
 Compare the same print-on-demand product across suppliers from your terminal: product cost, shipping, delivered total and delivery time for Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo, Lumaprints, Merchize, Podbase, PODpartner, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen and merchOne. Built for sellers, developers and AI agents.
 
 ```sh
