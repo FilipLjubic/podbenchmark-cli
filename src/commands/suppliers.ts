@@ -499,3 +499,52 @@ function renderGuide(session: Session, data: GuideOutput) {
   );
   return lines.join("\n");
 }
+
+export const alertsCommand = Command.make(
+  "alerts",
+  {
+    supplier: Argument.String("supplier"),
+    product: some(
+      "product",
+      "Product id from search. Includes all versions and providers."
+    ),
+    category: some(
+      "category",
+      "Category id from categories. Includes subcategories."
+    ),
+  },
+  config =>
+    withSession(session =>
+      Effect.gen(function* () {
+        const product = Option.getOrUndefined(config.product);
+        const category = Option.getOrUndefined(config.category);
+        if (product !== undefined && category !== undefined)
+          return yield* Effect.fail(
+            usageFailure("Choose either --product or --category.")
+          );
+        const tool = PUBLIC_TOOLS.prepare_price_alert;
+        const input = yield* parseInput(tool.inputSchema, {
+          supplierId: config.supplier,
+          destination: session.destination,
+          watch:
+            product !== undefined
+              ? { canonicalProductId: product }
+              : category !== undefined
+                ? { category }
+                : "all",
+        });
+        const reply = yield* session.api.call("prepare_price_alert", input);
+        yield* present(
+          session,
+          reply,
+          tool.outputSchema.options[0],
+          data =>
+            `Review your choices and join the price alert waitlist. Emails haven't started yet.\n${data.url}`
+        );
+      })
+    )
+).pipe(
+  Command.withDescription(
+    "Prepare a price alert link for a supplier, category or product."
+  )
+);

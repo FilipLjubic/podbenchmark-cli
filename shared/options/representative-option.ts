@@ -325,23 +325,68 @@ function tupleValueKey(value: RepresentativeOptionTupleValue): string {
 function withCompatibleSupplierCoverage(
   candidates: readonly RepresentativeOptionCandidateEvidence[]
 ): RepresentativeOptionCandidateEvidence[] {
-  const containing = new Map<string, RepresentativeOptionCandidateEvidence[]>();
+  if (candidates.length <= 1) return [...candidates];
+  type IndexedCandidate = {
+    candidate: RepresentativeOptionCandidateEvidence;
+    keySet: Set<string>;
+    signature: string;
+  };
+  const indexed: IndexedCandidate[] = [];
+  const bySignature = new Map<string, RepresentativeOptionCandidateEvidence[]>();
+  const containing = new Map<string, IndexedCandidate[]>();
+  let maxKeyCount = 0;
+
   for (const candidate of candidates) {
-    for (const value of candidate.tuple) {
-      const key = tupleValueKey(value);
-      containing.set(key, [...(containing.get(key) ?? []), candidate]);
+    const keySet = new Set(candidate.tuple.map(tupleValueKey));
+    const signature = JSON.stringify([...keySet].sort());
+    const entry: IndexedCandidate = { candidate, keySet, signature };
+    indexed.push(entry);
+    if (keySet.size > maxKeyCount) maxKeyCount = keySet.size;
+    const same = bySignature.get(signature);
+    if (same) same.push(candidate);
+    else bySignature.set(signature, [candidate]);
+    for (const key of keySet) {
+      const bucket = containing.get(key);
+      if (bucket) bucket.push(entry);
+      else containing.set(key, [entry]);
     }
   }
-  return candidates.map(candidate => {
-    const keys = candidate.tuple.map(tupleValueKey);
-    const fuller = (keys[0] === undefined ? candidates : containing.get(keys[0]) ?? []).filter(other => {
-      const otherKeys = new Set(other.tuple.map(tupleValueKey));
-      return keys.every(key => otherKeys.has(key));
-    });
-    const suppliers = new Set(fuller.flatMap(other => other.coveredSupplierIds));
+
+  return indexed.map(entry => {
+    const same = bySignature.get(entry.signature) ?? [entry.candidate];
+    if (entry.keySet.size === maxKeyCount && same.length === 1) {
+      return entry.candidate;
+    }
+    const suppliers = new Set<string>();
+    for (const peer of same) {
+      for (const id of peer.coveredSupplierIds) suppliers.add(id);
+    }
+    if (entry.keySet.size < maxKeyCount) {
+      let pool: readonly IndexedCandidate[] = indexed;
+      for (const key of entry.keySet) {
+        const bucket = containing.get(key);
+        if (bucket && bucket.length < pool.length) pool = bucket;
+      }
+      for (const other of pool) {
+        if (other.keySet.size <= entry.keySet.size) continue;
+        let matches = true;
+        for (const key of entry.keySet) {
+          if (!other.keySet.has(key)) {
+            matches = false;
+            break;
+          }
+        }
+        if (matches) {
+          for (const id of other.candidate.coveredSupplierIds) suppliers.add(id);
+        }
+      }
+    }
     return {
-      ...candidate,
-      factors: { ...candidate.factors, compatibleSupplierCoverage: suppliers.size },
+      ...entry.candidate,
+      factors: {
+        ...entry.candidate.factors,
+        compatibleSupplierCoverage: suppliers.size,
+      },
     };
   });
 }

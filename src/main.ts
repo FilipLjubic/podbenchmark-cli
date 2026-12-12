@@ -15,6 +15,7 @@ import { optionsCommand } from "./commands/options";
 import { searchCommand } from "./commands/search";
 import { skillsCommand } from "./commands/skills";
 import {
+  alertsCommand,
   guideCommand,
   supplierCommand,
   suppliersCommand,
@@ -38,6 +39,7 @@ const cli = root.pipe(
     suppliersCommand,
     supplierCommand,
     guideCommand,
+    alertsCommand,
     configCommand,
     skillsCommand,
   ]),

@@ -47,3 +47,38 @@ describe("podbenchmark --version", () => {
     expect(stdout).toMatch(/^podbenchmark v\d+\.\d+\.\d+\n$/);
   });
 });
+
+describe("alerts", () => {
+  test("prepares a product watch without email", async () => {
+    const { stdout, exitCode } = await run([
+      "alerts",
+      "printful",
+      "--product",
+      "gildan-5000",
+      "--to",
+      "GB",
+      "--dry-run",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      body: {
+        supplierId: "printful",
+        destination: "GB",
+        watch: { canonicalProductId: "gildan-5000" },
+      },
+    });
+  });
+
+  test("rejects a product and category together", async () => {
+    const { exitCode } = await run([
+      "alerts",
+      "printful",
+      "--product",
+      "gildan-5000",
+      "--category",
+      "t-shirts",
+      "--dry-run",
+    ]);
+    expect(exitCode).toBe(1);
+  });
+});

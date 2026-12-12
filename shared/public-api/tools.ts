@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { preparePriceAlert } from "./price-alert";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { formatSupplierList } from "../kernel/suppliers";
 import {
@@ -74,6 +75,7 @@ export const PUBLIC_TOOLS = {
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,
   },
+  prepare_price_alert: preparePriceAlert,
   resolve_supplier_link: {
     title: "Find the product behind a supplier link",
     description:
@@ -117,24 +119,8 @@ export const PUBLIC_TOOLS = {
 } as const;
 
 export type PublicToolName = keyof typeof PUBLIC_TOOLS;
-export const PUBLIC_TOOL_NAMES = [
-  "search_products",
-  "list_categories",
-  "get_product",
-  "get_product_options",
-  "compare_product",
-  "resolve_supplier_link",
-  "list_suppliers",
-  "get_supplier",
-  "get_supplier_prices",
-  "supplier_guide",
-] as const satisfies readonly PublicToolName[];
-type UnlistedTools = Exclude<
-  PublicToolName,
-  (typeof PUBLIC_TOOL_NAMES)[number]
->;
-const allToolsListed: [UnlistedTools] extends [never] ? true : never = true;
-void allToolsListed;
+export const PUBLIC_TOOL_NAMES: readonly PublicToolName[] =
+  Object.keys(PUBLIC_TOOLS).filter(isPublicToolName);
 export type PublicToolInput<Name extends PublicToolName> = z.input<
   (typeof PUBLIC_TOOLS)[Name]["inputSchema"]
 >;

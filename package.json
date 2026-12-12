@@ -1,6 +1,6 @@
 {
   "name": "podbenchmark",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Compare print-on-demand product cost, shipping and delivered totals from the terminal across Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo, Lumaprints, Merchize, Podbase, PODpartner, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen and merchOne. Built for sellers, developers and AI agents. merchOne size-band prices are reference-only and excluded from lowest-price picks, savings and profit.",
   "type": "module",
   "bin": {

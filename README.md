@@ -157,13 +157,18 @@ Charge = the price that leaves you 30% of the sale after product + shipping, ded
 ## Suppliers and guides
 
 ```sh
-podbenchmark suppliers                                  # the eight suppliers compared
+podbenchmark alerts printful --to GB                    # watch the whole supplier
+podbenchmark alerts printify --category t-shirts        # watch a category and its subcategories
+podbenchmark alerts printful --product gildan-5000      # watch one product and choose versions on the form
+podbenchmark suppliers                                  # the suppliers compared
 podbenchmark supplier printful                          # plans, fees, branding, who handles support and refunds
 podbenchmark supplier printify --locations --country US # where it reports printing
 podbenchmark supplier printify --providers              # a marketplace's print providers
 podbenchmark supplier printify --prices --vs printful   # how many products each is cheapest for, and by how much
 podbenchmark guide mugs --on etsy                       # which suppliers fit your shop, with dated reasons
 ```
+
+`alerts` returns a link to review your choices and join the waitlist. Enter your email on the site. Emails haven't started yet.
 
 `guide` takes `t-shirts`, `hoodies`, `mugs`, `wall-art`, `stickers` or `phone-cases`, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`.
 

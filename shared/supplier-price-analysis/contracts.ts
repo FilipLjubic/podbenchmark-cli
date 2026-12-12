@@ -175,6 +175,12 @@ export type SupplierPriceComparison = {
   selectedOffer: SupplierPriceAnalysisOffer;
   competitorOffer: SupplierPriceAnalysisOffer;
   /**
+   * Whether the buyer may pay import charges on delivery for the selected
+   * offer in the cohort destination. `outcome` rests on seller cost either
+   * way; `possible` only adds the buyer-may-pay note beside the win.
+   */
+  selectedBuyerImportExposure: "possible" | "none" | "unknown";
+  /**
    * What one order costs at each side: product + shipping + billed duty
    * (`billedTotalMinor`). `outcome` and every gap rest on these, not on the
    * offers' `deliveredTotal`; a shown total or saving reads them.
@@ -200,6 +206,8 @@ export type SupplierPriceSummary = {
   lossCount: number;
   /** Products where this supplier is cheapest alone; a tie is never a win. */
   exactCheapestCount: number;
+  /** Of `exactCheapestCount`, wins whose buyer may pay import charges on delivery. */
+  winBuyerMayPayCount: number;
   nearCheapestLossCount: number;
   overToleranceLossCount: number;
   atOrWithinToleranceCount: number;

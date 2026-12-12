@@ -465,13 +465,12 @@ export class SelectedSourceEvidenceBudgetExceededError extends Error {
 
 const MAX_SELECTED_SOURCE_INDEX_ENTRIES = 100_000;
 const MAX_SELECTED_SOURCE_INDEX_ID_BYTES = 16 * 1024 * 1024;
-const MAX_SELECTED_SOURCE_TRAVERSAL_NODES = 100_000;
 const MAX_SELECTED_SOURCE_TRAVERSAL_DEPTH = 128;
 const SELECTED_SOURCE_UTF8_ENCODER = new TextEncoder();
 
 type SelectedSourceIndexBudget = { entries: number; idBytes: number };
 type SelectedSourceTraversalBudget = {
-  nodes: number;
+  pages: SelectedSourceCountSummary;
   seen: WeakSet<object>;
 };
 
@@ -519,14 +518,12 @@ function readMatchedSelectedSourceQuantities(
   traversal: SelectedSourceTraversalBudget,
   depth = 0
 ): SelectedSourceCountSummary {
-  if (
-    depth > MAX_SELECTED_SOURCE_TRAVERSAL_DEPTH ||
-    ++traversal.nodes > MAX_SELECTED_SOURCE_TRAVERSAL_NODES
-  ) {
+  if (depth > MAX_SELECTED_SOURCE_TRAVERSAL_DEPTH) {
     throw new SelectedSourceEvidenceBudgetExceededError("Selected-source product consumer traversal exceeds its bounded limit.");
   }
   const summary: SelectedSourceCountSummary = { value: null, ambiguous: false };
   if (isSelectedSourceText(value)) {
+    mergeSelectedSourceCount(traversal.pages, explicitSelectedSourcePageCountFromText(value));
     mergeSelectedSourceCount(
       summary,
       explicitSelectedSourcePrintRunQuantityFromText(value) ??
@@ -657,13 +654,14 @@ export function readSelectedSourceStructuredProductConsumerIndex(
   const matched = new Map<string, SelectedSourceCountSummary>();
   const indexBudget: SelectedSourceIndexBudget = { entries: 0, idBytes: 0 };
   const raw = readSelectedSourceConsumerRawProjection(productData);
+  const pages: SelectedSourceCountSummary = { value: null, ambiguous: false };
   if (raw) {
     readMatchedSelectedSourceQuantities(
       raw,
       matched,
       options.supplierVariantIds,
       indexBudget,
-      { nodes: 0, seen: new WeakSet<object>() }
+      { pages, seen: new WeakSet<object>() }
     );
   }
   const matchedQuantities = [...matched].flatMap(([id, summary]) =>
@@ -677,7 +675,7 @@ export function readSelectedSourceStructuredProductConsumerIndex(
     indexBudget
   );
   return {
-    pageCount: readSelectedSourceProductPageCount(productData),
+    pageCount: readStoredPageCount(productData) ?? (pages.ambiguous ? null : pages.value),
     matchedQuantityBySupplierVariantId: new Map(matchedQuantities),
     printfulSingleQuantityBySupplierVariantId: printfulSingles,
     indexEntryCount: indexBudget.entries,
@@ -728,10 +726,14 @@ function readSelectedSourceConsumerRawProjection(
   return projection;
 }
 
-function readSelectedSourceProductPageCount(data: unknown): number | null {
+function readStoredPageCount(data: unknown): number | null {
   const record = parseSelectedSourceRecord(data);
   const specs = parseSelectedSourceRecord(record?.specs);
-  const specPages = readSelectedSourceIntegerCount(specs?.pages);
+  return readSelectedSourceIntegerCount(specs?.pages);
+}
+
+function readSelectedSourceProductPageCount(data: unknown): number | null {
+  const specPages = readStoredPageCount(data);
   if (specPages !== null) return specPages;
 
   return readExplicitSelectedSourcePageCountFromData(
@@ -827,7 +829,7 @@ function explicitSelectedSourceSinglePrintRunQuantityFromText(
 }
 
 function explicitSelectedSourcePrintRunQuantityFromTextValues(
-  values: readonly string[]
+  values: Iterable<string>
 ): number | null {
   const counts = new Set<number>();
   for (const value of values) {
@@ -932,61 +934,32 @@ function explicitSelectedSourcePageCountFromText(
   return parseExplicitPageCountFromText(value);
 }
 
-function readSelectedSourceTextValues(value: unknown): string[] {
-  const output: string[] = [];
-  const stack: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
-  const seen = new WeakSet<object>();
-  let nodes = 0;
-  let textBytes = 0;
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (!current) break;
-    nodes += 1;
-    if (
-      nodes > MAX_SELECTED_SOURCE_TRAVERSAL_NODES ||
-      current.depth > MAX_SELECTED_SOURCE_TRAVERSAL_DEPTH
-    ) {
-      throw new SelectedSourceEvidenceBudgetExceededError("Selected-source text traversal exceeds its bounded limit.");
-    }
-    if (isSelectedSourceText(current.value)) {
-      textBytes += SELECTED_SOURCE_UTF8_ENCODER.encode(current.value).byteLength;
-      if (
-        output.length >= MAX_SELECTED_SOURCE_INDEX_ENTRIES ||
-        textBytes > MAX_SELECTED_SOURCE_INDEX_ID_BYTES
-      ) {
-        throw new SelectedSourceEvidenceBudgetExceededError("Selected-source text traversal exceeds its bounded byte limit.");
-      }
-      output.push(current.value);
-      continue;
-    }
-    if (!isSelectedSourceContainer(current.value)) continue;
-    if (seen.has(current.value)) {
-      throw new Error("Selected-source text traversal is cyclic.");
-    }
-    seen.add(current.value);
-    if (Array.isArray(current.value)) {
-      for (let index = current.value.length - 1; index >= 0; index -= 1) {
-        stack.push({ value: current.value[index], depth: current.depth + 1 });
-      }
-      continue;
-    }
-    const record = parseSelectedSourceRecord(current.value);
-    if (!record) continue;
-    const keys = Object.keys(record);
-    if (keys.length > MAX_SELECTED_SOURCE_INDEX_ENTRIES) {
-      throw new SelectedSourceEvidenceBudgetExceededError("Selected-source text traversal exceeds its bounded width limit.");
-    }
-    for (let index = keys.length - 1; index >= 0; index -= 1) {
-      const key = keys[index];
-      if (key !== undefined) {
-        stack.push({
-          value: record[key],
-          depth: current.depth + 1,
-        });
+function* readSelectedSourceTextValues(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0
+): Generator<string> {
+  if (depth > MAX_SELECTED_SOURCE_TRAVERSAL_DEPTH) {
+    throw new SelectedSourceEvidenceBudgetExceededError("Selected-source text traversal exceeds its bounded depth.");
+  }
+  if (isSelectedSourceText(value)) {
+    yield value;
+    return;
+  }
+  if (!isSelectedSourceContainer(value)) return;
+  if (seen.has(value)) throw new Error("Selected-source text traversal is cyclic.");
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) yield* readSelectedSourceTextValues(item, seen, depth + 1);
+  } else {
+    const record = parseSelectedSourceRecord(value);
+    if (record) {
+      for (const key in record) {
+        if (Object.hasOwn(record, key)) yield* readSelectedSourceTextValues(record[key], seen, depth + 1);
       }
     }
   }
-  return output;
+  seen.delete(value);
 }
 
 function readExplicitSelectedSourcePageCountFromData(data: unknown): number | null {

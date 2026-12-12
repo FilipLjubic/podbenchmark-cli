@@ -17,22 +17,16 @@ export function purchaseBasisOf(
     : { kind: "unavailable" };
 }
 
+function itemCount(purchase: PurchaseBasis): number | null {
+  if (purchase.kind === "plain-offer") return 1;
+  return purchase.kind === "stated-count" ? purchase.count : null;
+}
+
 export function purchaseBasesShareCount(
   left: PurchaseBasis,
   right: PurchaseBasis
 ): boolean {
-  if (left.kind === "unavailable" || right.kind === "unavailable")
-    return left.kind === right.kind;
-  if (left.kind === "plain-offer" && right.kind === "plain-offer") return true;
-  if (left.kind === "stated-count" && right.kind === "stated-count")
-    return left.count === right.count;
-  return (
-    (left.kind === "stated-count"
-      ? left.count
-      : right.kind === "stated-count"
-        ? right.count
-        : null) === 1
-  );
+  return itemCount(left) === itemCount(right);
 }
 
 /** A back print or embroidery price is for a decoration other than the standard print. */
@@ -62,6 +56,7 @@ export type CheapestClaimOffer = {
   total: number | null;
   /** Duty the supplier bills the seller on top of `total`: 0 none, null unknown. */
   billedDuty: number | null;
+  /** Null across a cohort already restricted to one currency. */
   currency: string | null;
   purchase: PurchaseBasis;
   /** False when the price is for a decoration other than the standard print. */
@@ -106,52 +101,37 @@ export function resolveCheapestClaim(
   options: { hasConditionalPrice: boolean }
 ): CheapestClaim {
   const sharing = sharedPurchaseCounts(offers);
-  const comparable = offers.map(
-    (offer, index) =>
-      offer.total !== null &&
-      offer.purchase.kind !== "unavailable" &&
-      offer.pricesStandardDecoration &&
-      !offer.isClosestMapped &&
-      sharing[index] === true
-  );
-  const comparableOffers = offers.filter((_, index) => comparable[index]);
-  const currencies = new Set(
-    comparableOffers.flatMap(offer =>
-      offer.currency === null ? [] : [offer.currency]
-    )
-  );
-  const canCompareTotals = currencies.size <= 1 && !options.hasConditionalPrice;
-  const canHighlightCheapest = canCompareTotals && comparableOffers.length >= 2;
   const costs = offers.map((offer, index) =>
-    comparable[index] && offer.total !== null
+    offer.total !== null &&
+    offer.purchase.kind !== "unavailable" &&
+    offer.pricesStandardDecoration &&
+    !offer.isClosestMapped &&
+    sharing[index] === true
       ? {
+          currency: offer.currency,
           minor: billedTotalMinor(offer.total, offer.billedDuty),
           dutyKnown: offer.billedDuty !== null,
         }
       : null
   );
-  const lowestKnownMinor = Math.min(
-    ...costs.flatMap(cost => (cost?.dutyKnown ? [cost.minor] : []))
-  );
-  const dutyCouldFlip = costs.some(
-    cost => cost !== null && !cost.dutyKnown && cost.minor <= lowestKnownMinor
-  );
-  const lowestMinor =
-    canHighlightCheapest && Number.isFinite(lowestKnownMinor) && !dutyCouldFlip
-      ? lowestKnownMinor
-      : null;
+  const comparable = costs.filter(cost => cost !== null);
+  const currencies = new Set(comparable.map(cost => cost.currency));
+  const canCompareTotals = currencies.size <= 1 && !options.hasConditionalPrice;
+  const lowestMinor = Math.min(...comparable.map(cost => cost.minor));
+  const canHighlightCheapest =
+    canCompareTotals &&
+    comparable.length >= 2 &&
+    Number.isFinite(lowestMinor) &&
+    !comparable.some(cost => cost.minor === lowestMinor && !cost.dutyKnown);
   return {
     canCompareTotals,
     canHighlightCheapest,
-    comparableCount: comparableOffers.length,
-    lowestTotal: lowestMinor === null ? null : lowestMinor / 100,
+    comparableCount: comparable.length,
+    lowestTotal: canHighlightCheapest ? lowestMinor / 100 : null,
     offers: costs.map((cost, index) => ({
       sharesPurchaseCount: sharing[index] === true,
-      comparable: comparable[index] === true,
-      isCheapest:
-        lowestMinor !== null &&
-        cost?.dutyKnown === true &&
-        cost.minor === lowestMinor,
+      comparable: cost !== null,
+      isCheapest: canHighlightCheapest && cost?.minor === lowestMinor,
     })),
   };
 }
@@ -159,23 +139,16 @@ export function resolveCheapestClaim(
 function sharedPurchaseCounts(
   offers: readonly CheapestClaimOffer[]
 ): boolean[] {
-  const priced = offers.filter(offer => offer.total !== null);
-  const singleOffers = priced.filter(
-    offer =>
-      offer.purchase.kind !== "stated-count" || offer.purchase.count === 1
-  );
-  const singleBasis = singleOffers[0]?.purchase;
-  const singleOffersShareBasis =
-    singleBasis !== undefined &&
-    singleOffers.every(offer =>
-      purchaseBasesShareCount(singleBasis, offer.purchase)
-    );
+  const counts = new Set<number | null>();
+  for (const offer of offers) {
+    if (offer.total !== null) counts.add(itemCount(offer.purchase));
+  }
+  const singlesShareCount = !counts.has(1) || !counts.has(null);
   return offers.map(offer => {
     if (offer.total === null) return true;
-    return offer.purchase.kind !== "stated-count" || offer.purchase.count === 1
-      ? singleOffersShareBasis
-      : priced.every(other =>
-          purchaseBasesShareCount(offer.purchase, other.purchase)
-        );
+    const count = itemCount(offer.purchase);
+    return count === null || count === 1
+      ? singlesShareCount
+      : counts.size === 1;
   });
 }

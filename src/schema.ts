@@ -6,6 +6,7 @@ import {
 } from "shared/public-api/tools";
 
 const COMMAND_TOOLS = {
+  alerts: "prepare_price_alert",
   search: "search_products",
   categories: "list_categories",
   product: "get_product",

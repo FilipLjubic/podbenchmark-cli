@@ -35,19 +35,19 @@ export function resolveComparisonOffer(input: {
   readonly offers: readonly DestinationOffer[];
 }): ResolvedComparisonOffer {
   const pickedFields = pickedFieldsOf(input.requestedOption);
-  const orderedOffers = [...input.offers].sort((left, right) =>
-    compareDestinationOffers(left, right, pickedFields)
+  const orderedOffers = input.offers.toSorted(
+    (left, right) => compareDestinationOffers(left, right, pickedFields).order
   );
-  const selectedOffer = orderedOffers[0] ?? null;
+  const [selectedOffer, runnerUp] = orderedOffers;
   return {
     requestedOption: input.requestedOption,
-    selectedOffer,
+    selectedOffer: selectedOffer ?? null,
     orderedOffers,
-    decidingFactor: resolveDecidingFactor(
-      selectedOffer,
-      orderedOffers[1] ?? null,
-      pickedFields
-    ),
+    decidingFactor: !selectedOffer
+      ? "none"
+      : !runnerUp
+        ? "only-offer"
+        : compareDestinationOffers(selectedOffer, runnerUp, pickedFields).factor,
   };
 }
 
@@ -63,43 +63,46 @@ function compareDestinationOffers(
   left: DestinationOffer,
   right: DestinationOffer,
   pickedFields: ReadonlySet<string>
-): number {
-  const fitTierDifference =
+): { order: number; factor: ResolutionDecidingFactor } {
+  const fit =
     OPTION_FIT_PRIORITY[left.optionFit.kind] -
     OPTION_FIT_PRIORITY[right.optionFit.kind];
-  if (fitTierDifference !== 0) return fitTierDifference;
+  if (fit !== 0) return { order: fit, factor: "option-fit" };
 
-  const selectedVariantDifference =
-    selectedVariantPriority(left, pickedFields) -
-    selectedVariantPriority(right, pickedFields);
-  if (selectedVariantDifference !== 0) return selectedVariantDifference;
+  const selected =
+    Number(listingSellsSelectedOption(right, pickedFields)) -
+    Number(listingSellsSelectedOption(left, pickedFields));
+  if (selected !== 0) return { order: selected, factor: "selected-variant" };
 
-  const fitFactorDifference = compareSelectedSourceVariantOptionFit(
+  const alignment = compareSelectedSourceVariantOptionFit(
     left.optionFit.optionComparisons ?? left.optionFit.differences,
     right.optionFit.optionComparisons ?? right.optionFit.differences
   );
-  if (fitFactorDifference !== 0) return fitFactorDifference;
+  if (alignment !== 0) return { order: alignment, factor: "option-fit-factor" };
 
-  const currentQuoteDifference =
-    currentComparableQuotePriority(left) -
-    currentComparableQuotePriority(right);
-  if (currentQuoteDifference !== 0) return currentQuoteDifference;
-
-  if (hasCurrentComparableQuote(left) && hasCurrentComparableQuote(right)) {
-    const costDifference = billedCostMinor(left) - billedCostMinor(right);
-    if (costDifference !== 0) return costDifference;
-    const dutyKnownDifference =
+  const leftQuoted = hasCurrentComparableQuote(left);
+  const rightQuoted = hasCurrentComparableQuote(right);
+  if (leftQuoted !== rightQuoted) {
+    return { order: leftQuoted ? -1 : 1, factor: "current-comparable-quote" };
+  }
+  if (leftQuoted && rightQuoted) {
+    const cost =
+      billedTotalMinor(left.price.deliveredTotal, left.price.duty) -
+        billedTotalMinor(right.price.deliveredTotal, right.price.duty) ||
       Number(left.price.duty == null) - Number(right.price.duty == null);
-    if (dutyKnownDifference !== 0) return dutyKnownDifference;
+    if (cost !== 0) return { order: cost, factor: "comparison-price" };
   }
 
-  const deliveryDifference = compareNullableNumbers(
+  const delivery = compareNullableNumbers(
     left.delivery.daysMax,
     right.delivery.daysMax
   );
-  if (deliveryDifference !== 0) return deliveryDifference;
+  if (delivery !== 0) return { order: delivery, factor: "delivery-estimate" };
 
-  return compareUtf8Bytes(left.offerId, right.offerId);
+  return {
+    order: compareUtf8Bytes(left.offerId, right.offerId),
+    factor: "offer-id",
+  };
 }
 
 const HARD_FIELD_ROLES = new Set(["required", "conditional", "defaultable"]);
@@ -109,13 +112,6 @@ const CONFIRMED_PICKED_FIELD_STATES = new Set([
   "defaulted",
   "ignored",
 ]);
-
-function selectedVariantPriority(
-  offer: DestinationOffer,
-  pickedFields: ReadonlySet<string>
-): number {
-  return listingSellsSelectedOption(offer, pickedFields) ? 0 : 1;
-}
 
 function listingSellsSelectedOption(
   offer: DestinationOffer,
@@ -130,12 +126,6 @@ function listingSellsSelectedOption(
       : comparison.state !== "different" ||
         !HARD_FIELD_ROLES.has(comparison.role)
   );
-}
-
-function billedCostMinor(offer: {
-  readonly price: { readonly deliveredTotal: number; readonly duty: number | null };
-}): number {
-  return billedTotalMinor(offer.price.deliveredTotal, offer.price.duty);
 }
 
 /** Only current quoted totals may make cheapest/lowest/from claims. */
@@ -161,51 +151,6 @@ export function canSetCurrentComparisonPriceClaim(
     offer.optionFit.kind === "defaulted" ||
     offer.optionFit.kind === "closest"
   );
-}
-
-function currentComparableQuotePriority(offer: DestinationOffer): number {
-  return hasCurrentComparableQuote(offer) ? 0 : 1;
-}
-
-function resolveDecidingFactor(
-  selected: DestinationOffer | null,
-  runnerUp: DestinationOffer | null,
-  pickedFields: ReadonlySet<string>
-): ResolutionDecidingFactor {
-  if (!selected) return "none";
-  if (!runnerUp) return "only-offer";
-  if (selected.optionFit.kind !== runnerUp.optionFit.kind) return "option-fit";
-  if (
-    selectedVariantPriority(selected, pickedFields) !==
-    selectedVariantPriority(runnerUp, pickedFields)
-  ) {
-    return "selected-variant";
-  }
-  if (
-    compareSelectedSourceVariantOptionFit(
-      selected.optionFit.optionComparisons ?? selected.optionFit.differences,
-      runnerUp.optionFit.optionComparisons ?? runnerUp.optionFit.differences
-    ) !== 0
-  ) {
-    return "option-fit-factor";
-  }
-  if (
-    hasCurrentComparableQuote(selected) !==
-    hasCurrentComparableQuote(runnerUp)
-  ) {
-    return "current-comparable-quote";
-  }
-  if (
-    hasCurrentComparableQuote(selected) &&
-    hasCurrentComparableQuote(runnerUp) &&
-    billedCostMinor(selected) !== billedCostMinor(runnerUp)
-  ) {
-    return "comparison-price";
-  }
-  if (selected.delivery.daysMax !== runnerUp.delivery.daysMax) {
-    return "delivery-estimate";
-  }
-  return "offer-id";
 }
 
 type QuickCompareDecisionOptionFit =

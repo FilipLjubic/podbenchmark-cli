@@ -9,7 +9,7 @@ const PAGE_COUNT_RE = new RegExp(
 );
 
 const PREFIXED_PAGE_COUNT_RE =
-	/\bpages?\s*:\s*(\d{2,4})\b/gi;
+	/\bpages?\s*:\s*(\d{2,4})\b(?!\s*(?:lb|lbs|gsm|g\s*\/\s*m[²2]?|pt)\b)/gi;
 const PREFIXED_SHEET_COUNT_RE =
 	/\bpages?\s*:\s*(\d{2,4})\s+[^.]*?\bsheets?\b/gi;
 const HYPHENATED_PAGE_RANGE_RE =
