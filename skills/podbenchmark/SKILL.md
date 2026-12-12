@@ -3,7 +3,7 @@ name: podbenchmark
 description: Compare print-on-demand (POD) supplier prices for a product, size, color and destination with the podbenchmark CLI. Use when a seller asks which supplier is cheapest (Printify, Printful, Gelato, Prodigi, Apliiq, Artelo, CustomCat, Fourthwall, Inkthreadable, Lumaprints, Merchize, PODpartner, Podbase, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen or merchOne), what a blank costs with shipping, how much they keep per sale on Etsy or Shopify, which supplier fits their shop, or how to watch prices.
 ---
 
-<!-- Published by POD Benchmark for podbenchmark v0.1.4. Update with npx skills update, or npx podbenchmark skills add. -->
+<!-- Published by POD Benchmark for podbenchmark v0.1.5. Update with npx skills update, or npx podbenchmark skills add. -->
 
 # POD Benchmark
 
