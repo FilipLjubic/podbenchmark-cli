@@ -2,7 +2,7 @@
 
 [![POD Benchmark MCP server](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark/badges/score.svg)](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark)
 
-Compare the same print-on-demand product across suppliers from your terminal: product cost, shipping, delivered total and delivery time for Printify, Printful, Gelato, Prodigi, CustomCat, Fourthwall, Inkthreadable, Apliiq, Artelo, Lumaprints, Merchize, Podbase, PODpartner, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen and merchOne. Built for sellers, developers and AI agents.
+Compare the same print-on-demand product across suppliers from your terminal or an AI agent. Pick the exact size, color and print you sell, plus where your buyers live (the US, UK, Germany, Canada or Australia), to get product cost, shipping, delivered total and delivery time for that configuration. When a supplier doesn't carry that exact product, close alternatives are listed separately and never ranked against it. Checks prices and shipping across Printify, Printful, Gelato, Prodigi, AOP+, Art of Where, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Built for sellers, developers and AI agents.
 
 ```sh
 npx podbenchmark compare bella-canvas-3001 --size m --color black --to US
@@ -99,6 +99,20 @@ podbenchmark compare bella-canvas-3001 --size m --color black --to DE --currency
 
 Destinations: `US`, `GB`, `DE`, `CA`, `AU`. Currencies: `USD`, `EUR`, `GBP`, `CAD`, `AUD`. The currency defaults to the destination's own.
 
+## Will a design fit?
+
+`fit` is in the local CLI source (`packages/cli`) and is not yet in the published npm release.
+
+```sh
+podbenchmark fit gildan-64000 --color Black --size L --width 30 --height 40 --unit cm --to US
+```
+
+Omit the dimensions to browse print areas. Add `--pixel-width` and
+`--pixel-height` to check a file's resolution. Physical room, automatic
+resizing and stock are separate checks. One print costs the standard product
+price plus shipping before duty and tax. With `--also`, the result lists
+known placement conflicts and leaves the combined price open.
+
 ## What you keep per sale
 
 Say who you use today, what you charge and where you sell. The table switches to what you keep after product + shipping, deducted duty and platform fees, with your current supplier first:
@@ -168,7 +182,7 @@ podbenchmark supplier printify --prices --vs printful   # how many products each
 podbenchmark guide mugs --on etsy                       # which suppliers fit your shop, with dated reasons
 ```
 
-`alerts` returns a link to review your choices and join the waitlist. Enter your email on the site. Emails haven't started yet.
+`alerts` returns a link to review your choices and sign up. Enter your email on the site.
 
 `guide` takes `t-shirts`, `hoodies`, `mugs`, `wall-art`, `stickers` or `phone-cases`, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`.
 

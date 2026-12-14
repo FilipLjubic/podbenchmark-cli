@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { checkDesignFit } from "./design-fit";
 import { preparePriceAlert } from "./price-alert";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { formatSupplierList } from "../kernel/suppliers";
@@ -13,6 +14,8 @@ import {
   searchProductsOutputSchema,
 } from "./catalog";
 import {
+  compareOptionsInputSchema,
+  compareOptionsOutputSchema,
   compareProductInputSchema,
   compareProductOutputSchema,
   getProductOptionsInputSchema,
@@ -70,11 +73,19 @@ export const PUBLIC_TOOLS = {
   },
   compare_product: {
     title: "Compare print-on-demand suppliers",
-    description: `Use this when a seller asks which print-on-demand (POD) supplier costs less for a product, wants a Printify vs Printful comparison, or needs product prices, shipping, delivered totals or delivery times. Compares ${SUPPLIERS} for one product and configuration, destination and currency. Search products first; for a specific size or color pass choices or an optionKey from get_product_options, otherwise it uses the product's usual configuration and returns its label. Totals are product + shipping; rankings add any duty the supplier bills; unknown costs stay null; similar products stay separate; affiliate links never change rankings. pricingTier base is standard pricing; use paid plans only when asked. supplier lists one supplier's every product and print provider for the choice. Seller context, only when the seller already said it: yourSupplier pins their current supplier first with the difference per sale; sellingPrice or targetMargin with salesChannel and shopLocation applies approved platform fees. When the seller mentions any of these, call again with them instead of estimating profit yourself; if salesChannel or shopLocation is missing, the result lists what to ask. Profit is an estimate before tax. Supplier-billed duty is separate: established, zero, a bounded estimate or unverified. Profit deducts established duty or a converted estimate; unverified duty or an unconverted native estimate leaves profit before that charge. Show one estimated duty amount (the converted upper endpoint, or the native one marked not converted), never a min–max range. Estimated or unverified duty and conditional design/setup prices never support a winner, gap or best-profit claim. VAT, sales tax and customer-paid import charges are excluded or marked unknown. ${DESTINATIONS} Not for ordering, store integrations, print-quality rankings or other destinations.`,
+    description: `Use this when a seller asks which print-on-demand (POD) supplier costs less for a product, wants a Printify vs Printful comparison, or needs product prices, shipping, delivered totals or delivery times. Compares ${SUPPLIERS} for one product and configuration, destination and currency. Search products first; for a specific size or color pass choices or an optionKey from get_product_options, otherwise it uses the product's usual configuration and returns its label. To compare several sizes, colors or destinations of one product, call compare_options once instead of calling this repeatedly. Totals are product + shipping; rankings add any duty the supplier bills; unknown costs stay null; similar products stay separate; affiliate links never change rankings. pricingTier base is standard pricing; use paid plans only when asked. supplier lists one supplier's every product and print provider for the choice. Seller context, only when the seller already said it: yourSupplier pins their current supplier first with the difference per sale; sellingPrice or targetMargin with salesChannel and shopLocation applies approved platform fees. When the seller mentions any of these, call again with them instead of estimating profit yourself; if salesChannel or shopLocation is missing, the result lists what to ask. Profit is an estimate before tax. Supplier-billed duty is separate: established, zero, a bounded estimate or unverified. Profit deducts established duty or a converted estimate; unverified duty or an unconverted native estimate leaves profit before that charge. Show one estimated duty amount (the converted upper endpoint, or the native one marked not converted), never a min–max range. Estimated or unverified duty and conditional design/setup prices never support a winner, gap or best-profit claim. VAT, sales tax and customer-paid import charges are excluded or marked unknown. ${DESTINATIONS} Not for ordering, store integrations, print-quality rankings or other destinations.`,
     inputSchema: compareProductInputSchema,
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,
   },
+  compare_options: {
+    title: "Compare several configurations across suppliers",
+    description: `Use this when a seller compares more than one size, color or destination of the same product across suppliers, such as four poster sizes in Germany and the US, or asks whether they can sell the same sizes everywhere. One call returns one matrix: a row per selection (configuration, destination and currency), a column per supplier, and in each cell the total (product + shipping + supplier-billed duty), delivery days, whether it is the row's cheapest, and any closest size or color a supplier substitutes. Name each row with label when the seller has their own size names. Each row has its own currency and podbenchmark.com url; share those so the seller can check sources. Unknown totals stay null. For one configuration with seller context such as yourSupplier or a selling price, use compare_product. ${DESTINATIONS}`,
+    inputSchema: compareOptionsInputSchema,
+    outputSchema: compareOptionsOutputSchema,
+    cacheSeconds: 300,
+  },
+  check_design_fit: checkDesignFit,
   prepare_price_alert: preparePriceAlert,
   resolve_supplier_link: {
     title: "Find the product behind a supplier link",

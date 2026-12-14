@@ -48,6 +48,16 @@ describe("podbenchmark --version", () => {
   });
 });
 
+describe("fit", () => {
+  test("sends the upright dimensions and only complete method and placement pairs", async () => {
+    const { stdout, exitCode }=await run(["fit","gildan-64000","--width","30","--height","40","--unit","cm","--size","L","--method","dtg","--placement","front","--to","GB","--dry-run"]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({body:{canonicalProductId:"gildan-64000",destination:"GB",design:{width:30,height:40,unit:"cm"},print:{method:"dtg",placement:"front"},sizes:["L"]}});
+    expect((await run(["fit","gildan-64000","--method","dtg","--dry-run"])).exitCode).toBe(1);
+    expect((await run(["fit","gildan-64000","--width","30","--dry-run"])).exitCode).toBe(1);
+  });
+});
+
 describe("alerts", () => {
   test("prepares a product watch without email", async () => {
     const { stdout, exitCode } = await run([

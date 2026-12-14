@@ -70,8 +70,8 @@ function compareDestinationOffers(
   if (fit !== 0) return { order: fit, factor: "option-fit" };
 
   const selected =
-    Number(listingSellsSelectedOption(right, pickedFields)) -
-    Number(listingSellsSelectedOption(left, pickedFields));
+    selectedOptionListingRank(right, pickedFields) -
+    selectedOptionListingRank(left, pickedFields);
   if (selected !== 0) return { order: selected, factor: "selected-variant" };
 
   const alignment = compareSelectedSourceVariantOptionFit(
@@ -113,19 +113,30 @@ const CONFIRMED_PICKED_FIELD_STATES = new Set([
   "ignored",
 ]);
 
-function listingSellsSelectedOption(
+const UNKNOWN_PICKED_FIELD_STATES = new Set(["missing", "unnormalized"]);
+
+function selectedOptionListingRank(
   offer: DestinationOffer,
   pickedFields: ReadonlySet<string>
-): boolean {
-  if (offer.variantId === null) return false;
+): 0 | 1 | 2 {
+  if (offer.variantId === null) return 0;
   const comparisons =
     offer.optionFit.optionComparisons ?? offer.optionFit.differences;
-  return comparisons.every(comparison =>
-    pickedFields.has(comparison.field)
-      ? CONFIRMED_PICKED_FIELD_STATES.has(comparison.state)
-      : comparison.state !== "different" ||
-        !HARD_FIELD_ROLES.has(comparison.role)
-  );
+  let rank: 0 | 1 | 2 = 2;
+  for (const comparison of comparisons) {
+    if (!pickedFields.has(comparison.field)) {
+      if (
+        comparison.state === "different" &&
+        HARD_FIELD_ROLES.has(comparison.role)
+      )
+        return 0;
+    } else if (UNKNOWN_PICKED_FIELD_STATES.has(comparison.state)) {
+      rank = 1;
+    } else if (!CONFIRMED_PICKED_FIELD_STATES.has(comparison.state)) {
+      return 0;
+    }
+  }
+  return rank;
 }
 
 /** Only current quoted totals may make cheapest/lowest/from claims. */

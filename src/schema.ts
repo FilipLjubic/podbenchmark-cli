@@ -11,6 +11,7 @@ const COMMAND_TOOLS = {
   categories: "list_categories",
   product: "get_product",
   options: "get_product_options",
+  fit: "check_design_fit",
   compare: "compare_product",
   price: "compare_product",
   suppliers: "list_suppliers",

@@ -394,6 +394,20 @@ const EVIDENCE = {
     observedAt: "2026-12-02",
     kind: "supplier-doc",
   },
+  teelaunchTerms: {
+    id: "teelaunch-terms-of-use",
+    label: "Teelaunch Terms of Use (prices exclusive of taxes)",
+    url: "https://teelaunch.com/terms-of-use/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  teelaunchInternational: {
+    id: "teelaunch-international-shipping-guide",
+    label: "Teelaunch International Shipping Guide",
+    url: "https://docs.teelaunch.com/hc/en-us/articles/4413281887380-international-shipping-guide",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
   merchizeShippingCountries: {
     id: "merchize-shipping-countries",
     label: "Merchize shipping countries",
@@ -506,6 +520,27 @@ const EVIDENCE = {
     observedAt: "2026-12-10",
     kind: "quote-data",
   },
+  jetprintTax: {
+    id: "jetprint-tax",
+    label: "JetPrint customs declarations and recipient tax",
+    url: "https://help.jetprintapp.com/en/articles/9439258-will-my-recipient-got-tax-charged",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  jetprintIoss: {
+    id: "jetprint-ioss",
+    label: "JetPrint EU IOSS and seller-billed VAT",
+    url: "https://help.jetprintapp.com/en/articles/9765306-how-does-ioss-work-at-jetprint",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  jetprintRemoteAreas: {
+    id: "jetprint-remote-areas",
+    label: "JetPrint remote-area shipping surcharge notice",
+    url: "https://help.jetprintapp.com/en/articles/9964837-the-recipient-address-is-a-remote-area",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
   govUkLowValueGoods: {
     id: LOW_VALUE_DUTY_RELIEF.GB.evidenceId,
     label: "GOV.UK tax and duty on goods sent from abroad",
@@ -519,6 +554,505 @@ const EVIDENCE = {
     url: "https://www.abf.gov.au/buying-online/buying-online",
     observedAt: "2026-12-09",
     kind: "government-doc",
+  },
+  tapstitchShippingFaq: {
+    id: "tapstitch-shipping-faq",
+    label: "Tapstitch shipping and customs FAQ",
+    url: "https://www.tapstitch.com/shipping",
+    observedAt: "2026-12-11",
+    kind: "supplier-doc",
+  },
+  tapstitchDdpDap: {
+    id: "tapstitch-ddp-dap",
+    label: "Tapstitch DDP and DAP shipping",
+    url: "https://www.tapstitch.com/help-center/faq/detail/Understanding-DDP-and-DAP-Shipping",
+    observedAt: "2026-12-11",
+    kind: "supplier-doc",
+  },
+  tapstitchTariffs: {
+    id: "tapstitch-us-tariffs",
+    label: "Tapstitch US tariff pre-collection notice",
+    url: "https://www.tapstitch.com/help-center/notifications/detail/tariffs",
+    observedAt: "2026-12-11",
+    kind: "supplier-doc",
+    stale: true,
+  },
+  teemillPricingPage: {
+    id: "teemill-pricing-page",
+    label: "Teemill integration pricing (GBP inc. UK VAT)",
+    url: "https://teemill.com/integrations/pricing/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  teemillShippingGuide: {
+    id: "teemill-shipping-guide",
+    label: "Teemill international shipping and fulfilment guide",
+    url: "https://teemill.com/blog/international-shipping-and-fulfilment/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  papelloTaxation: {
+    id: "papello-taxation-duties",
+    label: "Papello taxation and duties",
+    url: "https://papello.com/help/articles/taxation-duties",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  papelloUsTariffs: {
+    id: "papello-us-tariffs",
+    label: "Papello US tariffs and duties (PDDP)",
+    url: "https://papello.com/help/articles/understanding-us-tariffs-duties",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  papelloEuCustoms: {
+    id: "papello-eu-customs",
+    label: "Papello EU customs changes July 2026",
+    url: "https://papello.com/help/articles/eu-customs-changes-july-2026",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  papelloEtsyIoss: {
+    id: "papello-etsy-ioss",
+    label: "Papello Etsy IOSS numbers for UK to EU orders",
+    url: "https://papello.com/help/articles/etsy-ioss-numbers-for-uk-to-eu-orders",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  papelloTerms: {
+    id: "papello-terms",
+    label: "Papello terms and conditions",
+    url: "https://papello.com/terms-conditions",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  contradoCalculator: {
+    id: "contrado-dropship-calculator",
+    label: "Contrado dropshipping profit calculator (regional VAT and pricing)",
+    url: "https://www.contrado.co.uk/dropshipping-profit-calculator",
+    observedAt: "2026-12-13",
+    kind: "quote-data",
+  },
+  contradoShipping: {
+    id: "contrado-production-shipping",
+    label: "Contrado production, shipping and customs duties",
+    url: "https://www.contrado.co.uk/production-and-shipping",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  theprintspaceVat: {
+    id: "theprintspace-vat",
+    label: "Creativehub VAT and tax on dropship orders",
+    url: "https://creativehub.io/help/how-does-vat-work-on-creativehub/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  theprintspaceBorder: {
+    id: "theprintspace-border",
+    label: "theprintspace dropshipping fulfilment locations and customs",
+    url: "https://www.theprintspace.co.uk/art-dropshipping/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  theprintspaceDdp: {
+    id: "theprintspace-ddp",
+    label: "Creativehub optional DDP for international orders",
+    url: "https://creativehub.io/help/what-is-ddp-delivered-duty-paid/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shirtigoCustoms: {
+    id: "shirtigo-customs",
+    label: "Shirtigo non-EU DAP customs and import charges",
+    url: "https://helpcenter.shirtigo.de/faq/versand/internationaler-versand/welche-kosten-entstehen-dem-empfaenger-beim-versand-ins-nicht-europaeische-ausland/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shirtigoVat: {
+    id: "shirtigo-vat",
+    label: "Shirtigo VAT calculation on print-on-demand orders",
+    url: "https://helpcenter.shirtigo.de/faq/konto-buchhaltung/steuern-konto-buchhaltung/wie-wird-die-umsatzsteuer-vat-auf-bestellungen-berechnet/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shirtigoPricing: {
+    id: "shirtigo-pricing",
+    label: "Shirtigo Cockpit net and gross pricing table",
+    url: "https://cockpit.shirtigo.com/en/pricing",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  fuelTerms: {
+    id: "fuel-terms",
+    label: "Fuel Terms of Service Section 7 (Taxes)",
+    url: "https://www.getfuelpod.com/terms-of-service",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  fuelEuUkVat: {
+    id: "fuel-eu-uk-vat",
+    label: "Fuel EU and UK VAT guide",
+    url: "https://help.getfuelpod.com/en/articles/5410264-eu-and-uk-vat",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  fuelUsStateTax: {
+    id: "fuel-us-state-tax",
+    label: "Fuel US State Tax FAQ",
+    url: "https://help.getfuelpod.com/en/articles/6194374-us-state-tax-faq",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printedmintTerms: {
+    id: "printedmint-terms",
+    label: "Printed Mint Terms of Service (orders, payment, and international customs)",
+    url: "https://printedmint.com/terms",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printedmintWorldwide: {
+    id: "printedmint-worldwide",
+    label: "Printed Mint worldwide shipping and VAT notes",
+    url: "https://help.printedmint.com/hc/en-us/articles/8994196088468-Do-you-ship-worldwide",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ninjapodTerms: {
+    id: "ninjapod-terms",
+    label: "NinjaPOD Merchant Terms of Service (§11.7 customs and duties, §15 taxes)",
+    url: "https://ninjaprintondemand.com/policies/terms-of-service",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  gootenPaymentTaxes: {
+    id: "gooten-payment-taxes",
+    label: "Gooten payment, pricing, and taxes",
+    url: "https://help.gooten.com/hc/en-us/articles/360047739271-Payment-pricing-and-taxes",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  gootenVat: {
+    id: "gooten-vat",
+    label: "Gooten VAT guide",
+    url: "https://help.gooten.com/hc/en-us/articles/4403643473435-What-is-VAT-and-what-changes",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  tpopVat: {
+    id: "tpop-vat",
+    label: "TPOP VAT policy",
+    url: "https://www.tpop.com/en/page/vat",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  tpopCustoms: {
+    id: "tpop-customs",
+    label: "TPOP customs fees",
+    url: "https://help.tpop.com/en/impression-a-la-demande/delivery-and-shipping/customs-fees",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printeersVat: {
+    id: "printeers-vat",
+    label: "Printeers VAT policy",
+    url: "https://printeers.com/support/billing/do-i-have-to-pay-vat",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printeersCustoms: {
+    id: "printeers-customs",
+    label: "Printeers customs, duties and import fees",
+    url: "https://printeers.com/support/shipping/customs-duties-and-import-fees",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  interestprintHelp: {
+    id: "interestprint-help-customs",
+    label: "InterestPrint Help Center: Customs Taxes and Duties",
+    url: "https://www.interestprint.com/help",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  interestprintFaq: {
+    id: "interestprint-faq-customs",
+    label: "InterestPrint FAQ: international customs taxes",
+    url: "https://www.interestprint.com/help/faq",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artsaddCustoms: {
+    id: "artsadd-customs",
+    label: "ArtsAdd customs, taxes and duties policy",
+    url: "https://www.artsadd.com/article?customstaxesandduties",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  finerworksShipping: {
+    id: "finerworks-shipping",
+    label: "FinerWorks Shipping Rates (international import duties and taxes)",
+    url: "https://finerworks.com/shipping.aspx",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  finerworksFaqs: {
+    id: "finerworks-faqs",
+    label: "FinerWorks FAQs (Texas sales tax and VAT collection)",
+    url: "https://support.finerworks.com/faqs/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  snuggleShipping: {
+    id: "snuggle-shipping",
+    label: "Snuggle Partners shipping and delivery tariffs",
+    url: "https://snugglepartners.co.uk/shipping-and-delivery",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  snuggleTerms: {
+    id: "snuggle-terms",
+    label: "Snuggle Partners terms and conditions",
+    url: "https://snugglepartners.co.uk/terms-and-conditions",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printsagePod: {
+    id: "printsage-pod",
+    label: "ShipSage Print on Demand overview (US fulfillment centers)",
+    url: "https://shipsage.com/print-on-demand/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artofwhereTaxes: {
+    id: "artofwhere-taxes",
+    label: "Art of Where Help Center: Will I be charged taxes?",
+    url: "https://artofwhere.zendesk.com/hc/en-us/articles/37892200403351-Will-I-be-charged-taxes",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artofwhereTariffs: {
+    id: "artofwhere-tariffs",
+    label: "Art of Where Help Center: Tariffs on US-bound orders",
+    url: "https://artofwhere.zendesk.com/hc/en-us/articles/44980454175383-What-is-the-current-status-of-tariffs-on-US-bound-orders",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artofwhereTerms: {
+    id: "artofwhere-terms",
+    label: "Art of Where Terms of Service (customs fees and duties)",
+    url: "https://artofwhere.com/info/terms-of-service",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  dupliumStorefrontTerms: {
+    id: "duplium-storefront-terms",
+    label: "PrintMerch4u terms of service (taxes, customs, and import charges)",
+    url: "https://printmerch4u.com/policies/terms-of-service",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  dupliumCorporateTerms: {
+    id: "duplium-corporate-terms",
+    label: "Duplium Corporation terms and conditions",
+    url: "https://www.duplium.com/terms-and-conditions/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  peaprintEuTax: {
+    id: "peaprint-eu-taxes",
+    label: "Peaprint EU taxes and IOSS guide",
+    url: "https://peaprint.com/help/taxes-and-fees-in-eu-countries",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  peaprintCustoms: {
+    id: "peaprint-customs-outside-eu-us",
+    label: "Peaprint customs charges outside the EU or US",
+    url: "https://peaprint.com/help/are-there-any-customs-charges-for-orders-shipped-outside-the-eu-or-the-us",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artsycoutureSalesTax: {
+    id: "artsycouture-sales-tax",
+    label: "Artsy Couture Sales Tax Exemption Status (Avalara US sales tax)",
+    url: "https://artsycouture.zendesk.com/hc/en-us/articles/11786652762267-Sales-Tax-Exemption-Status",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  artsycoutureInternationalDuties: {
+    id: "artsycouture-international-duties",
+    label: "Artsy Couture Duties and Taxes for International Orders",
+    url: "https://artsycouture.zendesk.com/hc/en-us/articles/360048577694-Duties-and-Taxes-for-International-Orders",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shineonGermanyDdp: {
+    id: "shineon-germany-ddp",
+    label: "ShineOn selling and shipping to Germany (DHL DDP)",
+    url: "https://teamshineon.zendesk.com/hc/en-us/articles/10281155089297-Selling-Shipping-to-Germany",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shineonUkVat: {
+    id: "shineon-uk-vat",
+    label: "ShineOn UK VAT regulations (DDU)",
+    url: "https://teamshineon.zendesk.com/hc/en-us/articles/10281883985809-UK-VAT-Regulations",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shirteeVat: {
+    id: "shirtee-vat-policy",
+    label: "Shirtee.Cloud VAT application FAQ",
+    url: "https://shirtee.cloud/how-will-vat-apply-to-orders/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  shirteeShipping: {
+    id: "shirtee-shipping-customs",
+    label: "Shirtee.Cloud shipping and customs information",
+    url: "https://shirtee.cloud/shipping/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ogoGstFaq: {
+    id: "ogo-gst-faq",
+    label: "OGO Help Centre GST and AUD billing policy",
+    url: "https://help.ogo.com.au/article/193-do-your-prices-include-gst",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ogoInternationalShipping: {
+    id: "ogo-international-shipping",
+    label: "OGO Help Centre international shipping policy",
+    url: "https://help.ogo.com.au/article/110-do-you-ship-internationally",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printotecaTerms: {
+    id: "printoteca-terms",
+    label: "Printoteca Terms and Conditions (RON ex-VAT, foreign VAT note)",
+    url: "https://printoteca.ro/terms-and-conditions",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printotecaShipping: {
+    id: "printoteca-shipping",
+    label: "Printoteca Livrare (Bucharest workshop, EU shipping & unconfirmed non-EU POD)",
+    url: "https://printoteca.ro/livrare",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  gearlaunchFaq: {
+    id: "gearlaunch-faq",
+    label: "GearLaunch FAQ (customs, duties, and taxes)",
+    url: "https://www.gearlaunch.com/resources/faq",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ecomerchShipping: {
+    id: "ecomerch-shipping",
+    label: "Eco Merch shipping methods (UK origin and international duties)",
+    url: "https://ecomerch.com/shipping-methods",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  tshirtgangFaqTax: {
+    id: "tshirtgang-faq-tax",
+    label: "T-Shirt Gang FAQ (Canadian GST/HST tax and international customs)",
+    url: "https://www.tshirtgang.com/faq#is_tax_charged_on_my_orders",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  burgerprintsEuVat: {
+    id: "burgerprints-eu-vat",
+    label: "BurgerPrints Help Center (IOSS, EU VAT, and July 2026 EU customs duty)",
+    url: "https://help.burgerprints.com/docs/billing-and-taxes/ioss-and-vat/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  burgerprintsFulfillmentPolicy: {
+    id: "burgerprints-fulfillment-policy",
+    label: "BurgerPrints Fulfillment Policy (regional facility shipping & customs)",
+    url: "https://burgerprints.com/fulfillment-policy/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printegyAgb: {
+    id: "printegy-agb",
+    label: "Printegy General Terms and Conditions (AGB § 6 net EUR ex-VAT)",
+    url: "https://printegy.de/terms-and-conditions",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printegyShipping: {
+    id: "printegy-shipping",
+    label: "Printegy shipping rates, delivery windows, and US suspension notice",
+    url: "https://printegy.de/versandtarife-und-lieferzeiten",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printegyCommercialInvoice: {
+    id: "printegy-commercial-invoice",
+    label: "Printegy Help Center (commercial invoice rule for non-EU orders >= 1 kg)",
+    url: "https://printegy.de/how-can-we-help/zahlung/abrechnung/warum-sollen-fuer-manche-bestellungen-handelsrechnungen-hochgeladen-werden",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  simpleprintInternationalShipping: {
+    id: "simpleprint-help-international",
+    label:
+      "SimplePrint Help Center (California in-house production and international customs)",
+    url: "https://help.simpleprint.com/support/solutions/articles/43000763258-do-you-ship-internationally-",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printedsimplyShipping: {
+    id: "printedsimply-shipping-policy",
+    label: "PrintedSimply Shipping Policy (US-only plant shipping and checkout sales tax)",
+    url: "https://printedsimply.com/shipping",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printedsimplyPricing: {
+    id: "printedsimply-pricing-policy",
+    label: "PrintedSimply Pricing (US-only shipping; non-US refused 422 destination_unavailable)",
+    url: "https://printedsimply.com/pricing",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  printdoorsIoss: {
+    id: "printdoors-ioss",
+    label: "PrintDoors signed-in IOSS/VAT settings and public logistics notes",
+    url: "https://www.printdoors.com/personal_center/iossnumber",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  aopReturnPolicy: {
+    id: "aop-return-policy",
+    label: "AOP+ Policy for Replacement, Exchange, Refund, and Order Updates (customs & duties exclusion)",
+    url: "https://aopplus.freshdesk.com/support/solutions/articles/77000262742-aop-policy-for-replacement-exchange-refund-and-order-updates",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  aopHelloIoss: {
+    id: "aop-hello-ioss",
+    label: "AOP+ HELLO IOSS! (seller tax responsibility & optional IOSS pass-through in app Profile)",
+    url: "https://aop.plus/blog/hello-ioss/",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ownprintVat: {
+    id: "ownprint-vat-guide",
+    label: "Ownprint European VAT guide (net EUR prices, EU reverse charge, 21% Dutch VAT, 0% export)",
+    url: "https://www.ownprint.co/blog/vat-print-on-demand-europe",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  ownprintFaq: {
+    id: "ownprint-faq-tax-customs",
+    label: "Ownprint FAQ (Montclair US & Rotterdam NL local fulfillment vs non-US/EU customs)",
+    url: "https://www.ownprint.co/faq",
+    observedAt: "2026-12-13",
+    kind: "supplier-doc",
   },
 } as const satisfies Record<string, TaxEvidence>;
 
@@ -1242,7 +1776,40 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       return exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.subliminatorCustoms]);
     }),
   },
-  jetprint: UNREVIEWED_TAX_POLICY,
+  jetprint: {
+    singleOrigin: "CN",
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "unknown",
+            "For EU orders up to €150, JetPrint clears customs under its own IOSS ID unless you provide yours, and says it may bill you VAT on production and shipping costs without publishing a fixed checkout rate.",
+            [EVIDENCE.jetprintIoss, EVIDENCE.jetprintTax]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "All JetPrint orders ship from China. JetPrint says it declares lower customs values to avoid or reduce VAT (not guaranteed), uses its IOSS ID for EU orders unless you supply one (and may bill you VAT on production and shipping), and may charge additional remote-area shipping surcharges after ordering; no fixed duty rate or DDP guarantee is published.",
+        EVIDENCE.jetprintTax
+      ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "DE"
+        ? exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "JetPrint clears EU orders under its IOSS ID unless you supply yours and submits lower declared values, but states tax avoidance is not guaranteed and Express EU parcels carry higher VAT risk.",
+            [EVIDENCE.jetprintTax, EVIDENCE.jetprintIoss]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "JetPrint ships from China and submits lower declared customs values, but states customs charges are not 100% guaranteed to be avoided and local customs or couriers may levy duties or taxes.",
+            [EVIDENCE.jetprintTax, EVIDENCE.jetprintRemoteAreas]
+          )
+    ),
+  },
   printseekers: {
     vat: outsideTheUs(destination =>
       destination === "DE"
@@ -1272,9 +1839,139 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
         : exposure("possible", CUSTOMER_MAY_PAY, null, [EVIDENCE.printseekersTerms, EVIDENCE.printseekersCustoms])
     ),
   },
-  tapstitch: UNREVIEWED_TAX_POLICY,
-  papello: UNREVIEWED_TAX_POLICY,
-  theprintspace: UNREVIEWED_TAX_POLICY,
+  tapstitch: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "US"
+        ? reviewed(
+            "included",
+            "duty_paid_in_shipping",
+            "Tapstitch's Shipping FAQ says customs duties and import-related fees for US deliveries are covered by Tapstitch, and its tariff notice pre-collects part of China-to-US duty at checkout (separate Import Fee line) with Tapstitch handling clearance.",
+            EVIDENCE.tapstitchShippingFaq,
+            true
+          )
+        : reviewed(
+            "unknown",
+            "supplier_duty_unestablished",
+            "Tapstitch's Shipping FAQ says non-US duty-paid cover is 'usually' the case except remote areas, with no fixed list; its DDP/DAP guide says terms vary by channel and destination and must be checked at checkout, and its Terms treat the merchant as importer of record.",
+            EVIDENCE.tapstitchShippingFaq
+          ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "unknown",
+            null,
+            "Tapstitch's Shipping FAQ says US customs are covered by Tapstitch, but its DDP/DAP guide says terms vary by service and DDP display is for US International Express at checkout; check checkout before promising duty-free delivery.",
+            [EVIDENCE.tapstitchShippingFaq, EVIDENCE.tapstitchDdpDap]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "For non-US destinations Tapstitch says duty-paid cover is 'usually' the case except remote areas may pay on delivery, and non-DDP duties are the customer's responsibility.",
+            [EVIDENCE.tapstitchShippingFaq, EVIDENCE.tapstitchDdpDap]
+          )
+    ),
+  },
+  papello: {
+    singleOrigin: "GB",
+    vat: outsideTheUs(destination =>
+      destination === "GB"
+        ? vatFact(
+            "excluded",
+            "Papello catalog prices exclude VAT; 20% UK VAT is calculated on UK invoices.",
+            [EVIDENCE.papelloTaxation]
+          )
+        : vatFact(
+            "unknown",
+            "Papello catalog prices exclude tax and VAT is calculated at checkout by seller location, destination and VAT registration; anonymous quotes itemise GB VAT on exports.",
+            [EVIDENCE.papelloTaxation]
+          )
+    ),
+    reviewedSellerDuty: ({ destination }) => {
+      if (destination === "US") {
+        return reviewed(
+          "unknown",
+          "supplier_duty_unestablished",
+          "Papello pre-collects US tariffs and Royal Mail PDDP handling per SKU via its Landed Cost Calculator; rely on the stored quote duty line.",
+          EVIDENCE.papelloUsTariffs
+        );
+      }
+      if (destination === "DE") {
+        return reviewed(
+          "unknown",
+          "supplier_duty_unestablished",
+          "Papello bills the July 2026 temporary flat €3 per-item EU import duty at checkout; rely on the stored quote duty line.",
+          EVIDENCE.papelloEuCustoms
+        );
+      }
+      return reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Papello's public quotes return no tariff data for Canada or Australia, and international buyers remain responsible for customs charges under Papello's terms.",
+        EVIDENCE.papelloTerms
+      );
+    },
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "none",
+            null,
+            "Papello ships US orders via Royal Mail PDDP (Pre-Declared Duties Paid) and bills estimated tariffs at checkout.",
+            [EVIDENCE.papelloUsTariffs]
+          )
+        : destination === "DE"
+          ? exposure(
+              "possible",
+              CUSTOMER_MAY_PAY,
+              "Papello bills the temporary €3 EU import duty at checkout and passes Etsy IOSS automatically on Etsy orders under €150; non-Etsy shipments without an IOSS number may owe import VAT on delivery.",
+              [EVIDENCE.papelloEuCustoms, EVIDENCE.papelloEtsyIoss]
+            )
+          : exposure(
+              "possible",
+              CUSTOMER_MAY_PAY,
+              "Papello quotes no tariff data for Canada or Australia and treats international import charges as the customer's responsibility.",
+              [EVIDENCE.papelloTerms]
+            )
+    ),
+  },
+  theprintspace: {
+    vat: outsideTheUs(destination => {
+      if (destination === "GB") {
+        return vatFact(
+          "excluded",
+          "theprintspace tariff prices exclude VAT. UK deliveries always incur 20% UK VAT (Printspace Studios Limited GB 913 1746 40).",
+          [EVIDENCE.theprintspaceVat]
+        );
+      }
+      if (destination === "DE") {
+        return vatFact(
+          "excluded",
+          "theprintspace tariff prices exclude VAT. EU deliveries incur 19% German VAT (theprintspace GmbH DE273158335) unless you supply a valid EU VAT number for reverse charge.",
+          [EVIDENCE.theprintspaceVat]
+        );
+      }
+      return vatFact(
+        "none",
+        "theprintspace charges 0% UK/EU VAT on fulfillment invoices delivered outside the UK and EU.",
+        [EVIDENCE.theprintspaceVat]
+      );
+    }),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "theprintspace ships cross-border orders DAP by default unless you enable optional DDP per country in Settings -> Fulfilment (CA, AU, NO, NZ, CH, IS, MX), which bills import duty, GST, and a £6.24 / €7.11 / $7.49 courier handling fee.",
+        EVIDENCE.theprintspaceDdp
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "theprintspace ships cross-border orders DAP by default, so your customer may pay import duty and GST on delivery unless you enable optional DDP per country (adds duty, GST, and a £6.24 / €7.11 / $7.49 handling fee).",
+        [EVIDENCE.theprintspaceDdp, EVIDENCE.theprintspaceBorder]
+      )
+    ),
+  },
   printshrimp: {
     vat: outsideTheUs(destination =>
       destination === "GB"
@@ -1297,23 +1994,56 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   },
   shineon: {
     singleOrigin: "US",
-    vat: outsideTheUs(() => UNKNOWN_VAT),
+    vat: outsideTheUs(destination => {
+      if (destination === "GB") {
+        return vatFact(
+          "none",
+          "ShineOn does not collect UK VAT on seller sales; the merchant is UK importer of record.",
+          [EVIDENCE.shineonUkVat]
+        );
+      }
+      if (destination === "DE") {
+        return vatFact(
+          "excluded",
+          "Germany Standard orders bill prepaid 19% German import VAT (+ 2% DHL fee) on the seller invoice separately from base prices.",
+          [EVIDENCE.shineonGermanyDdp]
+        );
+      }
+      return UNKNOWN_VAT;
+    }),
     reviewedSellerDuty: () => UNREVIEWED_DUTY,
-    buyerImport: onImport(({ destination }) =>
-      destination === "CA"
-        ? exposure(
-            "possible",
-            CUSTOMER_MAY_PAY,
-            "ShineOn ships Canada Standard delivery duties unpaid and customers pay assessed customs charges.",
-            [EVIDENCE.shineonShipping]
-          )
-        : exposure(
-            "possible",
-            CUSTOMER_MAY_PAY,
-            "Customers pay any customs charges assessed outside US routes.",
-            [EVIDENCE.shineonShipping]
-          )
-    ),
+    buyerImport: onImport(({ destination }) => {
+      if (destination === "DE") {
+        return exposure(
+          "none",
+          null,
+          "As of December 7, 2026, Germany Standard orders ship DHL DDP with duties and 19% import VAT prepaid by the seller (FedEx Priority remains DDU).",
+          [EVIDENCE.shineonGermanyDdp, EVIDENCE.shineonShipping]
+        );
+      }
+      if (destination === "CA") {
+        return exposure(
+          "possible",
+          CUSTOMER_MAY_PAY,
+          "ShineOn ships Canada Standard delivery duties unpaid and customers pay assessed customs charges.",
+          [EVIDENCE.shineonShipping]
+        );
+      }
+      if (destination === "GB") {
+        return exposure(
+          "possible",
+          CUSTOMER_MAY_PAY,
+          "ShineOn ships UK orders DDU; the carrier collects any applicable import VAT, customs duties and clearance fees from the recipient.",
+          [EVIDENCE.shineonUkVat, EVIDENCE.shineonShipping]
+        );
+      }
+      return exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Customers pay any customs charges assessed outside US and Germany Standard DDP routes.",
+        [EVIDENCE.shineonShipping]
+      );
+    }),
   },
   podpartner: {
     singleOrigin: "CN",
@@ -1393,8 +2123,57 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       exposure("unknown", null, "Podbase's terms leave import charges to the seller or the recipient.", [EVIDENCE.podbaseTerms])
     ),
   },
-  printsage: UNREVIEWED_TAX_POLICY,
-  fuel: UNREVIEWED_TAX_POLICY,
+  printsage: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "PrintSage operates US fulfillment centers via ShipSage and publishes no international shipping or cross-border import duty policy for non-US destinations.",
+        EVIDENCE.printsagePod
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "PrintSage documents US domestic fulfillment only and publishes no international duty or import-tax policy.",
+        [EVIDENCE.printsagePod]
+      )
+    ),
+  },
+  fuel: {
+    vat: outsideTheUs(destination =>
+      destination === "GB" || destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Fuel does not collect EU or UK VAT; sellers must register for EU IOSS or UK VAT and include their number on packages.",
+            [EVIDENCE.fuelEuUkVat, EVIDENCE.fuelTerms]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Fuel publishes no Delivered Duty Paid service and bills no seller-side import duty in its workbook; per-SKU ship-from origin is unconfirmed across its US Kornit plants and listed overseas sourcing.",
+        EVIDENCE.fuelEuUkVat
+      ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "GB" || destination === "DE"
+        ? exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Fuel does not collect EU or UK VAT and warns parcels without IOSS or UK VAT details may face customs delays and recipient-paid VAT and handling fees.",
+            [EVIDENCE.fuelEuUkVat, EVIDENCE.fuelTerms]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Fuel ships international parcels without published DDP coverage, leaving import taxes or customs charges to the recipient.",
+            [EVIDENCE.fuelTerms, EVIDENCE.fuelEuUkVat]
+          )
+    ),
+  },
   dreamship: {
     vat: outsideTheUs(() => UNKNOWN_VAT),
     reviewedSellerDuty: () =>
@@ -1443,7 +2222,13 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   gearment: {
     singleOrigin: "US",
     vat: outsideTheUs(() => UNKNOWN_VAT),
-    reviewedSellerDuty: () => UNREVIEWED_DUTY,
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Gearment says buyers pay destination import duties and taxes and charges an unpublished EU fee when IOSS is omitted; no seller-billed duty tariff is published.",
+        EVIDENCE.gearmentTax
+      ),
     buyerImport: onImport(() =>
       exposure(
         "possible",
@@ -1453,10 +2238,124 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       )
     ),
   },
-  artofwhere: UNREVIEWED_TAX_POLICY,
-  teelaunch: UNREVIEWED_TAX_POLICY,
-  ogo: UNREVIEWED_TAX_POLICY,
-  peaprint: UNREVIEWED_TAX_POLICY,
+  artofwhere: {
+    singleOrigin: "CA",
+    vat: outsideTheUs(destination =>
+      destination === "CA"
+        ? fact(
+            "sales tax",
+            "excluded",
+            "Art of Where charges Canadian federal and provincial taxes (GST/HST/QST) according to the delivery province unless an eligible business tax exemption is registered.",
+            [EVIDENCE.artofwhereTaxes]
+          )
+        : destination === "GB" || destination === "DE"
+          ? vatFact(
+              "excluded",
+              "Art of Where applies VAT to orders shipped to the EU and UK where required by law unless an eligible business tax exemption is registered.",
+              [EVIDENCE.artofwhereTaxes]
+            )
+          : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Art of Where manufactures in Montreal and publishes a SKU-level US tariff schedule (0%, 17.5%, 26.5%, or 50%), while its Terms of Service exclude customs fees and import duties from Art of Where's responsibility; live checkout tariff billing remains unexercised.",
+        EVIDENCE.artofwhereTariffs
+      ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Art of Where publishes US tariffs of 0% on most Montreal cut-and-sew items, 17.5% on patch caps, 26.5% on placement-print premade apparel, and 50% on listed items; Terms state customs fees and import duties are not Art of Where's responsibility.",
+            [EVIDENCE.artofwhereTariffs, EVIDENCE.artofwhereTerms]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Art of Where ships internationally from Montreal and states under its Terms of Service that customs fees and import duties are not Art of Where's responsibility.",
+            [EVIDENCE.artofwhereTerms]
+          )
+    ),
+  },
+  teelaunch: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Teelaunch states posted prices exclude taxes and publishes no import-duty or VAT collection policy for cross-border orders.",
+        EVIDENCE.teelaunchTerms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "Teelaunch publishes no import-duty or VAT collection policy for cross-border orders.",
+        [EVIDENCE.teelaunchTerms, EVIDENCE.teelaunchInternational]
+      )
+    ),
+  },
+  ogo: {
+    singleOrigin: "AU",
+    vat: outsideTheUs(destination =>
+      destination === "AU"
+        ? vatFact(
+            "included",
+            "OGO states advertised product, printing, and shipping prices are inclusive of Australian GST and invoiced in AUD.",
+            [EVIDENCE.ogoGstFaq]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "OGO prints in Melbourne, Australia and publishes no cross-border seller import-duty or DDP billing rule for international destinations.",
+        EVIDENCE.ogoInternationalShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "OGO states advertised AUD prices include Australian GST without publishing export GST zero-rating or buyer customs/import-charge rules for international shipments.",
+        [EVIDENCE.ogoGstFaq, EVIDENCE.ogoInternationalShipping]
+      )
+    ),
+  },
+  peaprint: {
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Peaprint requires an IOSS code in the Store menu or charges a partner tax rate on declared value for EU shipments (e.g., 21% for Germany).",
+            [EVIDENCE.peaprintEuTax]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Peaprint's public logistics calculator omits ship-from origin and checkout duty lines; orders outside the EU and US may incur local customs charges payable by the end customer.",
+        EVIDENCE.peaprintCustoms
+      ),
+    buyerImport: ({ destination }, route) => {
+      if (route.crossesCustomsBorder === false) {
+        return exposure("none", null, "The parcel does not cross a customs border.");
+      }
+      if (destination === "GB" || destination === "CA" || destination === "AU" || route.crossesCustomsBorder === true) {
+        return exposure(
+          "possible",
+          CUSTOMER_MAY_PAY,
+          "Peaprint states that shipments outside the European Union or the United States may incur local customs charges payable by the end customer.",
+          [EVIDENCE.peaprintCustoms]
+        );
+      }
+      return exposure("unknown", null, null);
+    },
+  },
   yoycol: {
     vat: outsideTheUs((destination, route) =>
       destination === "DE" && route.crossesCustomsBorder === true
@@ -1483,9 +2382,77 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       )
     ),
   },
-  shirtee: UNREVIEWED_TAX_POLICY,
-  snuggle: UNREVIEWED_TAX_POLICY,
-  artsycouture: UNREVIEWED_TAX_POLICY,
+  shirtee: {
+    singleOrigin: "DE",
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Shirtee.Cloud prices exclude VAT; orders delivered to Germany always carry 19% German VAT, while EU VAT-registered sellers submitting a valid VAT ID receive 0% reverse-charge invoices on other EU destinations.",
+            [EVIDENCE.shirteeVat]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Shirtee.Cloud ships from Cologne, Germany without a published DDP option or seller-billed duty schedule for non-EU destinations (US, GB, CA, AU).",
+        EVIDENCE.shirteeShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Shirtee.Cloud fulfills from Cologne, Germany with no published DDP service and warns that customs duties may be charged on international deliveries.",
+        [EVIDENCE.shirteeShipping]
+      )
+    ),
+  },
+  snuggle: {
+    vat: outsideTheUs(destination =>
+      destination === "GB"
+        ? vatFact(
+            "excluded",
+            "Snuggle Partners catalog and shipping tariffs exclude UK VAT (20% standard; 0% on youth and baby clothing); merchant checkout VAT invoicing is unverified.",
+            [EVIDENCE.snuggleShipping, EVIDENCE.snuggleTerms]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Snuggle Partners publishes no seller-billed customs duty or DDP/DDU policy across its UK and international shipping tariffs.",
+        EVIDENCE.snuggleShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "Snuggle Partners publishes no import-duty or recipient customs policy for international orders.",
+        [EVIDENCE.snuggleShipping, EVIDENCE.snuggleTerms]
+      )
+    ),
+  },
+  artsycouture: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Artsy Couture states international recipients are responsible for destination taxes, duties, and customs fees upon delivery; international shipping quotes and checkout tax remain custom-quoted and unestablished.",
+        EVIDENCE.artsycoutureInternationalDuties
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Artsy Couture states international shipments are subject to taxes, duties, and customs fees paid by the recipient upon delivery.",
+        [EVIDENCE.artsycoutureInternationalDuties, EVIDENCE.artsycoutureSalesTax]
+      )
+    ),
+  },
   twofifteen: {
     singleOrigin: "GB",
     vat: outsideTheUs(destination =>
@@ -1525,37 +2492,596 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
           )
     ),
   },
-  printoteca: UNREVIEWED_TAX_POLICY,
-  interestprint: UNREVIEWED_TAX_POLICY,
-  finerworks: UNREVIEWED_TAX_POLICY,
-  artsadd: UNREVIEWED_TAX_POLICY,
-  duplium: UNREVIEWED_TAX_POLICY,
-  shirtigo: UNREVIEWED_TAX_POLICY,
-  contrado: UNREVIEWED_TAX_POLICY,
-  gooten: UNREVIEWED_TAX_POLICY,
-  printedmint: UNREVIEWED_TAX_POLICY,
-  gearlaunch: UNREVIEWED_TAX_POLICY,
-  printeers: UNREVIEWED_TAX_POLICY,
-  teemill: UNREVIEWED_TAX_POLICY,
+  printoteca: {
+    singleOrigin: "RO",
+    vat: outsideTheUs(() =>
+      vatFact(
+        "unknown",
+        "Printoteca's stored prices are RON excluding VAT (guest storefront prices include 21% Romanian VAT); terms note VAT may not be paid by foreign customers, so destination VAT treatment depends on billing registration.",
+        [EVIDENCE.printotecaTerms]
+      )
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Printoteca prints in Bucharest, Romania; EU deliveries (including Germany) cross no customs border, while non-EU POD eligibility and customs duty terms remain unestablished.",
+        EVIDENCE.printotecaShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "Printoteca does not publish non-EU POD customs or DDP terms, and its Help Center restricts POD delivery to EU countries while its shipping page lists non-EU zones.",
+        [EVIDENCE.printotecaShipping, EVIDENCE.printotecaTerms]
+      )
+    ),
+  },
+  interestprint: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "InterestPrint states international orders may incur customs duties and taxes payable by the recipient on delivery and does not confirm seller-billed duty on standard cross-border parcels.",
+        EVIDENCE.interestprintHelp
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "InterestPrint states international orders may be subject to import duties and taxes payable to local customs on receipt ('We will not afford the taxes fee').",
+        [EVIDENCE.interestprintHelp, EVIDENCE.interestprintFaq]
+      )
+    ),
+  },
+  finerworks: {
+    vat: outsideTheUs(() =>
+      vatFact(
+        "excluded",
+        "FinerWorks FAQs explicitly state it does not collect VAT and leaves VAT compliance outside the FinerWorks purchase.",
+        [EVIDENCE.finerworksFaqs, EVIDENCE.finerworksShipping]
+      )
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "FinerWorks shipping policy states destination duty fees or taxes are the recipient's responsibility; international shipping and checkout tax remain cart-only and unestablished.",
+        EVIDENCE.finerworksShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "FinerWorks shipping policy states duty fees or taxes imposed by the destination country are the responsibility of the recipient.",
+        [EVIDENCE.finerworksShipping, EVIDENCE.finerworksFaqs]
+      )
+    ),
+  },
+  artsadd: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "ArtsAdd states the ordering customer is the importer of record responsible for any customs duties and taxes.",
+        EVIDENCE.artsaddCustoms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "ArtsAdd ships cross-border orders delivery duty unpaid and assigns import duties and taxes to the importer.",
+        [EVIDENCE.artsaddCustoms]
+      )
+    ),
+  },
+  duplium: {
+    vat: outsideTheUs(() =>
+      vatFact(
+        "excluded",
+        "PrintMerch4u storefront terms exclude taxes, shipping, handling, customs, and import charges from posted prices, and Duplium corporate terms assign taxes and duties to the customer; checkout GST/HST or VAT invoicing is unverified.",
+        [EVIDENCE.dupliumStorefrontTerms, EVIDENCE.dupliumCorporateTerms]
+      )
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "PrintMerch4u storefront terms and Duplium corporate terms exclude customs duties and import charges from posted prices without establishing whether checkout bills or omits a duty line.",
+        EVIDENCE.dupliumStorefrontTerms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "PrintMerch4u terms exclude customs and import charges from posted prices, and Duplium corporate terms place taxes and duties on the customer.",
+        [EVIDENCE.dupliumStorefrontTerms, EVIDENCE.dupliumCorporateTerms]
+      )
+    ),
+  },
+  shirtigo: {
+    singleOrigin: "DE",
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Shirtigo catalog and shipping prices exclude 19% German VAT, which applies to German deliveries regardless of EU reverse-charge VAT ID.",
+            [EVIDENCE.shirtigoVat, EVIDENCE.shirtigoPricing]
+          )
+        : vatFact(
+            "none",
+            "Shirtigo bills 0% German VAT on print-on-demand deliveries shipped outside the EU; recipients pay any local import VAT on delivery under DAP.",
+            [EVIDENCE.shirtigoVat, EVIDENCE.shirtigoCustoms]
+          )
+    ),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "Shirtigo ships all non-EU orders DAP (Delivered at Place) with no DDP option; recipients pay import duties, taxes, and clearance fees on delivery, and Shirtigo bills the seller none.",
+        EVIDENCE.shirtigoCustoms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Shirtigo ships non-EU orders DAP with no DDP option; the recipient pays import VAT, customs duties, and carrier clearance fees on delivery.",
+        [EVIDENCE.shirtigoCustoms]
+      )
+    ),
+  },
+  contrado: {
+    singleOrigin: "GB",
+    vat: outsideTheUs((destination) =>
+      destination === "GB"
+        ? vatFact(
+            "included",
+            "Contrado UK calculator prices include 20% UK VAT (0% on three zero-rated photo books: IDs 27, 134, 328).",
+            [EVIDENCE.contradoCalculator]
+          )
+        : destination === "DE"
+          ? vatFact(
+              "included",
+              "Contrado Germany calculator prices include 19% VAT.",
+              [EVIDENCE.contradoCalculator]
+            )
+          : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Contrado ships from London and states it pays customs duties 'for most countries' on regional sites without naming which countries are covered.",
+        EVIDENCE.contradoShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Contrado ships from London and states it pays customs duties 'for most countries' without naming them; deliveries outside covered countries or to military/PO addresses may incur customs tax and handling fees.",
+        [EVIDENCE.contradoShipping]
+      )
+    ),
+  },
+  gooten: {
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "unknown",
+            "Gooten states it is still working to implement EU VAT systems and currently offers no order-level VAT/IOSS field.",
+            [EVIDENCE.gootenVat]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "Gooten states it is not responsible for covering international customs duties and taxes; recipients typically cover them on delivery.",
+        EVIDENCE.gootenPaymentTaxes
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Gooten ships international orders DDU and does not cover customs duties or import taxes; recipients typically pay them on arrival.",
+        [EVIDENCE.gootenPaymentTaxes]
+      )
+    ),
+  },
+  printedmint: {
+    vat: outsideTheUs(() =>
+      vatFact(
+        "excluded",
+        "Printed Mint terms exclude destination VAT and GST from the price paid to Printed Mint and leave them to the retailer or end customer.",
+        [EVIDENCE.printedmintTerms, EVIDENCE.printedmintWorldwide]
+      )
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Printed Mint terms (§12) exclude destination customs duties, import taxes, and brokerage fees from the price paid to Printed Mint and place them on the retailer or end customer; authenticated checkout tax and duty behavior remain unestablished.",
+        EVIDENCE.printedmintTerms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Printed Mint terms (§12) state destination customs duties, import taxes, VAT, GST, and brokerage fees are not included in the price paid to Printed Mint and are the responsibility of the retailer or end customer.",
+        [EVIDENCE.printedmintTerms, EVIDENCE.printedmintWorldwide]
+      )
+    ),
+  },
+  gearlaunch: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "GearLaunch FAQ states all taxes, duties, and customs fees are the responsibility of the recipient where applicable.",
+        EVIDENCE.gearlaunchFaq
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "GearLaunch FAQ states all taxes, duties, and customs fees are the responsibility of the recipient where applicable depending on origin, size, weight, and order value.",
+        [EVIDENCE.gearlaunchFaq]
+      )
+    ),
+  },
+  printeers: {
+    singleOrigin: "NL",
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Printeers prices exclude VAT. EU deliveries bill destination-country VAT for private individuals or non-VAT-registered EU businesses, 21% Dutch VAT for Dutch-only VAT holders, or 0% intra-Community supply with a verified EU VAT ID.",
+            [EVIDENCE.printeersVat]
+          )
+        : vatFact(
+            "none",
+            "Printeers prices exclude VAT and bills 0% Dutch VAT on exports outside the EU; destination import VAT is handled under local customs rules.",
+            [EVIDENCE.printeersVat, EVIDENCE.printeersCustoms]
+          )
+    ),
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "US"
+        ? reviewed(
+            "included",
+            "duty_paid_in_shipping",
+            "Printeers moves US Basic, Tracked, and Parcel orders to its US warehouse before domestic USPS mail delivery with no import fees for the seller or customer (Express ships directly from the Netherlands under DAP).",
+            EVIDENCE.printeersCustoms,
+            true
+          )
+        : billsNoDutyOnAnyRoute(
+            "Printeers ships non-EU orders outside US Basic/Tracked/Parcel from the Netherlands under DAP (Delivered At Place); carriers collect any import duties or VAT from the recipient unless the seller registers a local UK VAT, VOEC, or Swiss UID number.",
+            EVIDENCE.printeersCustoms
+          ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "none",
+            null,
+            "Printeers moves Basic, Tracked, and Parcel US orders to its US warehouse before domestic USPS delivery with no import fees (Express ships directly from the Netherlands under DAP).",
+            [EVIDENCE.printeersCustoms]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Printeers ships outside the EU from the Netherlands under DAP; the recipient may pay import VAT, duties, or carrier fees on delivery unless the seller registers a local UK VAT, VOEC, or Swiss UID number where supported.",
+            [EVIDENCE.printeersCustoms]
+          )
+    ),
+  },
+  teemill: {
+    vat: outsideTheUs((destination, route) =>
+      destination === "GB" && route.crossesCustomsBorder === false
+        ? vatFact(
+            "included",
+            "Teemill's GBP integration price list includes UK VAT: 20% on adult items and accessories, 0% on zero-rated children's clothing.",
+            [EVIDENCE.teemillPricingPage]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: ({ destination }) => {
+      if (destination === "US") {
+        return reviewed(
+          "included",
+          "duty_paid_in_shipping",
+          "Teemill ships US integration orders on its Delivered Duty Paid service (£15.00) and states all orders to the US arrive duty-paid.",
+          EVIDENCE.teemillShippingGuide,
+          true
+        );
+      }
+      if (destination === "DE") {
+        return reviewed(
+          "unknown",
+          "supplier_duty_unestablished",
+          "Teemill states it currently absorbs EU customs duties subject to change, while the same guide says any additional customs, import clearance and handling charges must be paid by you.",
+          EVIDENCE.teemillShippingGuide
+        );
+      }
+      return reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Teemill publishes no seller-billed duty rule outside the US and EU, and says any additional customs, import clearance and handling charges must be paid by you.",
+        EVIDENCE.teemillShippingGuide
+      );
+    },
+    buyerImport: onImport(({ destination }) =>
+      destination === "US"
+        ? exposure(
+            "none",
+            null,
+            "Teemill states all orders to the US arrive duty-paid.",
+            [EVIDENCE.teemillShippingGuide]
+          )
+        : destination === "DE"
+          ? exposure(
+              "possible",
+              CUSTOMER_MAY_PAY,
+              "Teemill states it currently absorbs EU customs duties subject to change, while the same guide says additional customs, import clearance and handling charges must be paid by you.",
+              [EVIDENCE.teemillShippingGuide]
+            )
+          : exposure(
+              "possible",
+              CUSTOMER_MAY_PAY,
+              "Teemill states any additional customs, import clearance and handling charges must be paid by you.",
+              [EVIDENCE.teemillShippingGuide]
+            )
+    ),
+  },
   mia: UNREVIEWED_TAX_POLICY,
-  simpleprint: UNREVIEWED_TAX_POLICY,
+  simpleprint: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "SimplePrint prints solely in California, USA without DDP duty prepayment; international customers may be responsible for customs duties or import fees on delivery.",
+        EVIDENCE.simpleprintInternationalShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "SimplePrint ships internationally from California with no VAT/IOSS input and states international customers may be responsible for customs duties or import fees depending on country regulations.",
+        [EVIDENCE.simpleprintInternationalShipping]
+      )
+    ),
+  },
   inkedjoy: UNREVIEWED_TAX_POLICY,
-  tpop: UNREVIEWED_TAX_POLICY,
+  tpop: {
+    singleOrigin: "FR",
+    vat: outsideTheUs(() =>
+      vatFact(
+        "unknown",
+        "TPOP product and shipping prices exclude VAT. TPOP bills 20% VAT to French sellers and to EU sellers without a valid intra-community VAT number; sellers outside the EU and EU sellers with a valid VIES VAT number are invoiced without VAT.",
+        [EVIDENCE.tpopVat]
+      )
+    ),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "TPOP ships from France and states the end customer is responsible for paying destination customs fees and import taxes on orders leaving the EU.",
+        EVIDENCE.tpopCustoms
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "TPOP ships from France and states parcels leaving the European Union may incur customs fees and import taxes paid by the end customer.",
+        [EVIDENCE.tpopCustoms]
+      )
+    ),
+  },
   scalablepress: UNREVIEWED_TAX_POLICY,
-  ecomerch: UNREVIEWED_TAX_POLICY,
-  printdoors: UNREVIEWED_TAX_POLICY,
-  tshirtgang: UNREVIEWED_TAX_POLICY,
+  ecomerch: {
+    singleOrigin: "GB",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "Eco Merch ships from Hereford, UK and warns that orders delivered outside the UK will most likely be subject to recipient-paid customs duties and local taxes.",
+        EVIDENCE.ecomerchShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Eco Merch shipping methods state that orders delivered outside the UK will most likely be subject to customs duties and local taxes.",
+        [EVIDENCE.ecomerchShipping]
+      )
+    ),
+  },
+  printdoors: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "PrintDoors ships from seven fixed per-product origins (CN, US, CA, JP, UK, AU, DE). Domestic routes incur no import duty, while cross-border shipping calculator rows return vat_* = 0 without confirming live checkout EU VAT, UK VAT, or import-duty billing.",
+        EVIDENCE.printdoorsIoss
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "PrintDoors cross-border shipments from China omit live checkout tax and duty lines; signed-in accounts expose an unvalidated IOSS ID field and Chinese carrier notes warn EU taxes bill back on actual logistics bills.",
+        [EVIDENCE.printdoorsIoss]
+      )
+    ),
+  },
+  tshirtgang: {
+    vat: outsideTheUs(destination =>
+      destination === "CA"
+        ? vatFact(
+            "excluded",
+            "T-Shirt Gang charges Canadian provincial GST/HST (5%–15%) on Canada-bound orders in addition to published USD base prices.",
+            [EVIDENCE.tshirtgangFaqTax]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "T-Shirt Gang operates print facilities in Canada and the US without binding per-order routing or seller-billed duty terms on public Creators references; international recipients may pay customs duties and import taxes on delivery.",
+        EVIDENCE.tshirtgangFaqTax
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "T-Shirt Gang does not collect UK/EU VAT or IOSS and states international customs duties and import charges are not included in published USD prices; recipients may pay them on delivery.",
+        [EVIDENCE.tshirtgangFaqTax]
+      )
+    ),
+  },
   printdropper: UNREVIEWED_TAX_POLICY,
-  aop: UNREVIEWED_TAX_POLICY,
+  aop: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "AOP+ prints core apparel in London (GB), 11oz mugs via a US partner, and phone cases in the Netherlands, explicitly disclaims responsibility for destination customs duties and import taxes on cross-border orders, and publishes no public merchant shipping or checkout duty schedule.",
+        EVIDENCE.aopReturnPolicy
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "AOP+ states that it is not responsible for destination customs fees, duties, or taxes on cross-border shipments (sellers can enter an EU IOSS number inside the store app for orders up to €150, while live merchant checkout VAT and non-EU customs remain unpaid by AOP+).",
+        [EVIDENCE.aopReturnPolicy, EVIDENCE.aopHelloIoss]
+      )
+    ),
+  },
   promio: UNREVIEWED_TAX_POLICY,
   kincustom: UNREVIEWED_TAX_POLICY,
-  burgerprints: UNREVIEWED_TAX_POLICY,
+  burgerprints: {
+    vat: outsideTheUs((destination, route) =>
+      destination === "DE" && route.crossesCustomsBorder === true
+        ? vatFact(
+            "excluded",
+            "For non-EU-produced orders shipped into the EU, BurgerPrints uses its own IOSS and charges destination EU VAT (~20% average) unless the seller supplies a valid IOSS number (for orders <= EUR 150); /admin/billing/taxes separately verifies EU VAT IDs.",
+            [EVIDENCE.burgerprintsEuVat]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "BurgerPrints operates 31 US/UK/EU/CN/VN facilities with dashboard-only shipping quotes, flags the July 1, 2026 EU EUR 3 fixed customs duty per unique HS6 code, and publishes no public checkout duty rate card across international routes.",
+        EVIDENCE.burgerprintsEuVat
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Cross-border BurgerPrints orders outside domestic facility zones may incur destination customs duties and import taxes (including the July 1, 2026 EU EUR 3/HS6 customs duty on non-EU imports).",
+        [EVIDENCE.burgerprintsEuVat, EVIDENCE.burgerprintsFulfillmentPolicy]
+      )
+    ),
+  },
   printy6: UNREVIEWED_TAX_POLICY,
-  printegy: UNREVIEWED_TAX_POLICY,
-  printedsimply: UNREVIEWED_TAX_POLICY,
-  ownprint: UNREVIEWED_TAX_POLICY,
+  printegy: {
+    singleOrigin: "DE",
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? vatFact(
+            "excluded",
+            "Printegy catalog and shipping prices are listed in EUR excluding 19% German VAT; no self-serve VAT ID or IOSS field appeared inside the signed-in dashboard.",
+            [EVIDENCE.printegyAgb, EVIDENCE.printegyShipping]
+          )
+        : UNKNOWN_VAT
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Printegy ships from Essen, Germany with no published DDP service or seller-billed duty schedule for UK or other non-EU destinations, and US postal shipping is temporarily suspended.",
+        EVIDENCE.printegyShipping
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Printegy ships from Essen, Germany without a published DDP option and requires seller-uploaded commercial invoices for non-EU orders of 1 kg or more without guaranteeing seller-paid import charges.",
+        [EVIDENCE.printegyShipping, EVIDENCE.printegyCommercialInvoice]
+      )
+    ),
+  },
+  printedsimply: {
+    singleOrigin: "US",
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "PrintedSimply prints in Redmond, WA and ships poster orders strictly to US addresses ($0 domestic US import duty; non-US poster addresses are refused with 422 destination_unavailable).",
+        EVIDENCE.printedsimplyPricing
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "unknown",
+        null,
+        "PrintedSimply refuses non-US poster addresses (422 destination_unavailable); the European UPS route covers stickers only.",
+        [EVIDENCE.printedsimplyShipping, EVIDENCE.printedsimplyPricing]
+      )
+    ),
+  },
+  ownprint: {
+    vat: outsideTheUs(destination =>
+      destination === "DE"
+        ? fact(
+            "VAT",
+            "excluded",
+            "Ownprint prices are net of VAT: non-NL EU businesses with a verified EU VAT ID pay 0% reverse charge, EU orders without a VAT ID pay delivery-country VAT, and Netherlands-based sellers pay 21% Dutch VAT.",
+            [EVIDENCE.ownprintVat, EVIDENCE.ownprintFaq]
+          )
+        : fact(
+            "VAT",
+            "none",
+            "Ownprint invoices 0% export VAT on deliveries outside the EU (US, UK, Canada, Australia).",
+            [EVIDENCE.ownprintVat]
+          )
+    ),
+    reviewedSellerDuty: () =>
+      reviewed(
+        "unknown",
+        "supplier_duty_unestablished",
+        "Ownprint ships US orders locally from Montclair, CA and EU orders locally from Rotterdam, NL without recipient import fees, while UK, Canada, and Australia cross borders with potential local customs; public EUR reference rows do not confirm checkout duty billing or assigned hub.",
+        EVIDENCE.ownprintFaq
+      ),
+    buyerImport: onImport(() =>
+      exposure(
+        "possible",
+        CUSTOMER_MAY_PAY,
+        "Ownprint states US and EU deliveries avoid import charges via local US/EU fulfillment, while customers outside the US or EU (including UK, Canada, and Australia) may face local customs charges.",
+        [EVIDENCE.ownprintFaq]
+      )
+    ),
+  },
   lulu: UNREVIEWED_TAX_POLICY,
-  ninjapod: UNREVIEWED_TAX_POLICY,
+  ninjapod: {
+    vat: outsideTheUs(() => UNKNOWN_VAT),
+    reviewedSellerDuty: () =>
+      billsNoDutyOnAnyRoute(
+        "NinjaPOD Merchant Terms (§11.7, §15.4) leave international customs duties, import taxes and customs fees to the recipient or merchant and bill no duty line.",
+        EVIDENCE.ninjapodTerms
+      ),
+    buyerImport: ({ destination }, route) => {
+      if (route.crossesCustomsBorder === false) {
+        return exposure("none", null, "The parcel does not cross a customs border.");
+      }
+      if (destination === "CA" || route.crossesCustomsBorder === true) {
+        return exposure(
+          "possible",
+          CUSTOMER_MAY_PAY,
+          "NinjaPOD Merchant Terms (§11.7) state that duties, import taxes and customs fees for international shipments are the responsibility of the recipient.",
+          [EVIDENCE.ninjapodTerms]
+        );
+      }
+      return exposure("unknown", null, null);
+    },
+  },
   oneprint: UNREVIEWED_TAX_POLICY,
   candlebuilders: UNREVIEWED_TAX_POLICY,
   instafreshener: UNREVIEWED_TAX_POLICY,

@@ -357,6 +357,27 @@ const offerSchema = z.strictObject({
     .describe(
       "How this offer's configuration differs from the one asked about, in words; null when there is nothing to add."
     ),
+  substitution: z
+    .strictObject({
+      fields: z
+        .array(z.string())
+        .describe("The fields substituted, such as size or color."),
+      label: z
+        .string()
+        .describe(
+          "What this supplier priced instead, such as `18\" x 24\" · Portrait`."
+        ),
+      sizeChangePercent: z
+        .number()
+        .nullable()
+        .describe(
+          "How much larger (positive) or smaller (negative) a substituted print size is, in percent of width and height; null when no size was substituted."
+        ),
+    })
+    .nullable()
+    .describe(
+      "Set when the supplier lacks the configuration asked about and its closest one is priced instead; null for an exact match."
+    ),
   criticalDifferences: z
     .array(z.string().trim().min(1))
     .describe(
@@ -595,18 +616,12 @@ export const compareProductOutputSchema = publicResult({
     })
     .nullable()
     .describe("Set when the request asked for one supplier's offers."),
-  options: z
-    .array(optionSchema.pick({ key: true, label: true }))
-    .max(100)
-    .describe(
-      "Up to 100 configurations the product supports, to pass as optionKey."
-    ),
   optionCount: z
     .number()
     .int()
     .nonnegative()
     .describe(
-      "How many configurations the product supports in total, before the 100 listed in options."
+      "How many configurations the product supports; get_product_options lists them."
     ),
   suppliers: z
     .array(groupSchema)
@@ -630,6 +645,169 @@ export const compareProductOutputSchema = publicResult({
 });
 export type CompareProductOutput = z.infer<typeof compareProductOutputSchema>;
 export type CompareProductSuccess = Extract<CompareProductOutput, { ok: true }>;
+
+const optionSelectionSchema = z
+  .strictObject({
+    destination: destinationSchema,
+    currency: currencySchema,
+    optionKey: z
+      .string()
+      .min(1)
+      .max(2048)
+      .optional()
+      .describe("An exact key from get_product_options."),
+    choices: choicesSchema.optional(),
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe(
+        "The seller's own name for this row, such as `Medium · 45×60 cm`; defaults to the configuration's label."
+      ),
+  })
+  .refine(
+    value => value.optionKey === undefined || value.choices === undefined,
+    "Give optionKey or choices, not both."
+  );
+
+export const compareOptionsInputSchema = z.strictObject({
+  canonicalProductId: canonicalProductIdSchema,
+  selections: z
+    .array(optionSelectionSchema)
+    .min(1)
+    .max(100)
+    .describe(
+      "The configurations to compare, each with the destination and currency it is priced for. Rows keep this order, grouped by destination."
+    ),
+  pricingTier: z
+    .enum(PRICING_TIER_KEYS)
+    .default("base")
+    .describe(
+      "base is each supplier's standard price; tier1 and tier2 are its paid plans."
+    ),
+});
+export type CompareOptionsInput = z.infer<typeof compareOptionsInputSchema>;
+
+const matrixCellSchema = z.strictObject({
+  supplierId: z.string().describe("The supplier's id, a key of `suppliers`."),
+  product: z.string().describe("The supplier's own name for the product."),
+  total: z
+    .number()
+    .nonnegative()
+    .nullable()
+    .describe(
+      "Product, shipping and supplier-billed duty, which `cheapest` compares; null when any part is unknown, never 0."
+    ),
+  delivered: z
+    .number()
+    .nonnegative()
+    .nullable()
+    .describe("Product plus shipping; null when unknown, never 0."),
+  duty: z
+    .number()
+    .nonnegative()
+    .nullable()
+    .describe(
+      "Duty the supplier bills the seller, included in total; 0 when none, null when unverified."
+    ),
+  deliveryDaysMin: z
+    .number()
+    .nullable()
+    .describe("Shortest stated delivery time in days; null when unknown."),
+  deliveryDaysMax: z
+    .number()
+    .nullable()
+    .describe("Longest stated delivery time in days; null when unknown."),
+  available: z
+    .boolean()
+    .describe("The supplier sells and quotes this configuration here."),
+  cheapest: z
+    .boolean()
+    .describe(
+      "Lowest total in this row; false when the row cannot be ranked or an unknown duty could change it."
+    ),
+  substitution: offerSchema.shape.substitution,
+  note: z
+    .string()
+    .nullable()
+    .describe(
+      "How this offer differs from the configuration asked about, in words; null when there is nothing to add."
+    ),
+});
+
+const matrixRowSchema = z.strictObject({
+  label: z
+    .string()
+    .describe("The row's name: the seller's label or the configuration."),
+  destination: z
+    .enum(TARGET_DESTINATIONS)
+    .describe("The buyer's country this row is priced for."),
+  currency: CurrencySchema.describe("The currency of every amount in the row."),
+  optionKey: z
+    .string()
+    .nullable()
+    .describe("The configuration compared; null when the product has none."),
+  optionLabel: z
+    .string()
+    .nullable()
+    .describe("That configuration in words; null when the product has none."),
+  url: z
+    .url()
+    .describe(
+      "This row's comparison on podbenchmark.com, with sources and every offer."
+    ),
+  cells: z
+    .array(matrixCellSchema)
+    .describe(
+      "One entry per supplier that sells the product here, in `suppliers` order."
+    ),
+  error: z
+    .string()
+    .nullable()
+    .describe(
+      "Why this row could not be compared, such as an unknown size; null when it was."
+    ),
+});
+export type OptionsMatrixRow = z.infer<typeof matrixRowSchema>;
+export type OptionsMatrixCell = z.infer<typeof matrixCellSchema>;
+
+export const compareOptionsOutputSchema = publicResult({
+  product: z
+    .strictObject({
+      id: z.string().describe("The product's id."),
+      name: z.string().describe("The product's name."),
+      category: z
+        .string()
+        .describe("The category slug from the product's path."),
+      url: z.url().describe("The product's comparison page."),
+    })
+    .describe("The product that was compared."),
+  pricingTier: z
+    .enum(PRICING_TIER_KEYS)
+    .describe("The supplier plan the prices come from."),
+  suppliers: z
+    .array(
+      z.strictObject({
+        id: z.string().describe("The supplier's id."),
+        name: z.string().describe("The supplier's name."),
+      })
+    )
+    .describe(
+      "The matrix's columns: suppliers of this product, those priced in the most rows first."
+    ),
+  rows: z
+    .array(matrixRowSchema)
+    .describe("One row per selection, grouped by destination."),
+  priceContext: z
+    .string()
+    .describe("What the totals cover, in words."),
+  servedAt: z
+    .string()
+    .describe("When the newest row's data was read, as an ISO date-time."),
+});
+export type CompareOptionsOutput = z.infer<typeof compareOptionsOutputSchema>;
 
 export const getProductOptionsOutputSchema = publicResult({
   fields: z

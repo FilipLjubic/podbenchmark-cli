@@ -92,6 +92,7 @@ const serviceFailure = (message: string, hint?: string) =>
   });
 
 const TOOL_WORDS: ReadonlyArray<readonly [string, string]> = [
+  ["check_design_fit", "`podbenchmark fit`"],
   ["get_product_options", "`podbenchmark options`"],
   ["search_products", "`podbenchmark search`"],
   ["compare_product", "`podbenchmark compare`"],

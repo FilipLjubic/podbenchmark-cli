@@ -27,9 +27,13 @@ Use the `podbenchmark` MCP tools. Without them, the same steps work with the CLI
 1. `search_products` to get the `canonicalProductId`.
 2. `get_product_options` for the exact configuration. Take values from its answer;
    never invent a size, colour or frame.
-3. `compare_product` once per region with that `optionKey`, the region as
-   `destination`, and the seller's currency. Pass `sellingPrice`, `salesChannel`,
-   `shopLocation` and `yourSupplier` only when the seller said them.
+3. Without a selling price: one `compare_options` call with a selection per
+   region (that `optionKey` or `choices`, the region as `destination`, the
+   seller's currency), so the seller sees one table instead of one per region.
+   With a selling price: `compare_product` once per region with that
+   `optionKey`, the region as `destination`, and the seller's currency. Pass
+   `sellingPrice`, `salesChannel`, `shopLocation` and `yourSupplier` only when
+   the seller said them.
 
 ## 3. Pick per region
 

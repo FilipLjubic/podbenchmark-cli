@@ -86,7 +86,7 @@ const TYPICAL_WALL_ART_SIZE_PREFERENCE = {
 
 export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
   id: "canvas-print-representative-option",
-  version: "2026-11-08.2",
+  version: "2026-12-13.1",
   categorySlugs: CANVAS_PRINT_PICKER_CATEGORIES,
   readiness: { status: "ready" },
   axes: [
@@ -102,6 +102,7 @@ export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
       equivalence: "exact",
     },
     { field: "size", requirement: "required", equivalence: "reviewed" },
+    { field: "wrapDepthMm", requirement: "when-selectable", equivalence: "exact" },
     { field: "quantity", requirement: "when-selectable", equivalence: "exact" },
     { field: "canvasStretchAllowance", requirement: "when-selectable", equivalence: "exact",
     },
@@ -128,6 +129,7 @@ export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
     "color",
     "backboardIncluded",
     "size",
+    "wrapDepthMm",
     "quantity",
     "canvasStretchAllowance",
     "canvasBorderStyle",

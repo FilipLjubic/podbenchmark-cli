@@ -539,7 +539,7 @@ export const alertsCommand = Command.make(
           reply,
           tool.outputSchema.options[0],
           data =>
-            `Review your choices and join the price alert waitlist. Emails haven't started yet.\n${data.url}`
+            `Review your choices and sign up for price alerts.\n${data.url}`
         );
       })
     )

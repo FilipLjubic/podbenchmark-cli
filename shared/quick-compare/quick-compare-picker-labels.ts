@@ -60,7 +60,7 @@ export function formatQuickComparePickerValueLabel(value: {
   }
 
   if (value.field === "thicknessMm" || value.field === "wrapDepthMm") {
-    return formatMillimeterMeasurementLabel(normalizedValue);
+    return formatMillimeterMeasurementLabel(normalizedValue, value.field);
   }
 
   return formatOptionTokenLabel(value.field, normalizedValue);
@@ -191,7 +191,8 @@ function formatSubstrateWeightLabel(normalizedValue: string): string {
     : formatTokenLabel(normalizedValue);
 }
 
-function formatMillimeterMeasurementLabel(normalizedValue: string): string {
+function formatMillimeterMeasurementLabel(normalizedValue: string, field: string): string {
+  if (field === "wrapDepthMm" && normalizedValue === "32") return '32 mm (1.25")';
   const millimeters = /^(?:mm:)?(\d+(?:\.\d+)?)$/i.exec(normalizedValue)?.[1];
   if (!millimeters) return formatTokenLabel(normalizedValue);
 

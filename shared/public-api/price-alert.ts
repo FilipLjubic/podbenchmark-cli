@@ -28,16 +28,16 @@ const selection = {
 export const preparePriceAlert = {
   title: "Prepare a price alert",
   description:
-    "Prepare a link to watch product prices and shipping costs for one supplier and destination. The seller reviews the selection and joins the waitlist on the site. Never ask for an email address. No emails are going out yet.",
+    "Prepare a link to watch product prices and shipping costs for one supplier and destination. The seller reviews the selection and signs up on the site. Never ask for an email address.",
   inputSchema: z.strictObject(selection),
   outputSchema: publicResult({
     ...selection,
-    status: z.literal("waitlist"),
+    status: z.literal("ready_to_review"),
     subscribed: z.literal(false),
     url: z
       .url()
       .describe(
-        "Give this link to the seller to review the selection and join the waitlist."
+        "Give this link to the seller to review the selection and sign up."
       ),
   }),
   cacheSeconds: 600,

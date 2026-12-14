@@ -161,6 +161,7 @@ const CANVAS_PRINT_VARIANT_PICKER_DIMENSIONS = [
   "color",
   "backboardIncluded",
   "size",
+  "wrapDepthMm",
   "quantity",
   "canvasStretchAllowance",
   "canvasBorderStyle",
@@ -385,7 +386,7 @@ export const VARIANT_PICKER_FIELD_UI: Record<
   canvasThicknessType: { label: "Canvas thickness", control: "none" },
   substrateWeightGsm: { label: "Substrate weight", control: "none" },
   thicknessMm: { label: "Thickness", control: "select" },
-  wrapDepthMm: { label: "Wrap depth", control: "none" },
+  wrapDepthMm: { label: "Canvas depth", control: "select" },
   printSides: { label: "Printed sides", control: "select" },
   printMethod: { label: "Print method", control: "none" },
   printTechnology: { label: "Print technology", control: "none" },
@@ -617,6 +618,12 @@ export function getVariantPickerPolicy(
   categorySlug: string,
   canonicalSpecs?: SelectedConfigurationClass | null
 ): VariantPickerCategoryPolicy | null {
+  if (categorySlug === "canvas-prints" && canonicalSpecs && canonicalSpecs.subtype !== "canvas-print") {
+    return {
+      ...CANVAS_PRINT_VARIANT_PICKER_POLICY,
+      dimensions: CANVAS_PRINT_VARIANT_PICKER_DIMENSIONS.filter(field => field !== "wrapDepthMm"),
+    };
+  }
   return (
     resolveSelectedConfigurationFamily(categorySlug, canonicalSpecs)?.picker ??
     VARIANT_PICKER_POLICY_BY_CATEGORY.get(categorySlug) ?? null

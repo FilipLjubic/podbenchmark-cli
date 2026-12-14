@@ -11,6 +11,7 @@ import { VERSION } from "./api";
 import { categoriesCommand, productCommand } from "./commands/catalog";
 import { compareCommand, priceCommand } from "./commands/compare";
 import { configCommand } from "./commands/config";
+import { fitCommand } from "./commands/fit";
 import { optionsCommand } from "./commands/options";
 import { searchCommand } from "./commands/search";
 import { skillsCommand } from "./commands/skills";
@@ -34,6 +35,7 @@ const cli = root.pipe(
     categoriesCommand,
     productCommand,
     optionsCommand,
+    fitCommand,
     compareCommand,
     priceCommand,
     suppliersCommand,
@@ -59,6 +61,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "categories",
   "product",
   "options",
+  "fit",
   "compare",
   "price",
   "suppliers",

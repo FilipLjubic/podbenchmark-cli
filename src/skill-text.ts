@@ -52,7 +52,7 @@ Never guess a size or color. Take values from \`options\`. If a value is rejecte
 
 - \`categories\`, \`product <id>\` (specs, print methods, similar products).
 - \`suppliers\`, \`supplier <id>\` (plans, fees, branding, where it prints), \`supplier <id> --prices --vs <other>\` (where it is cheapest).
-- \`alerts printful --product gildan-5000 --to GB\` returns a waitlist link. Use \`--category t-shirts\` instead for a category, or omit both filters for all products. Give the seller the link to enter their own email. Emails haven't started yet.
+- \`alerts printful --product gildan-5000 --to GB\` returns a signup link. Use \`--category t-shirts\` instead for a category, or omit both filters for all products. Give the seller the link to enter their own email.
 - \`guide mugs --on etsy\`: which suppliers fit a shop for t-shirts, hoodies, mugs, wall-art, stickers or phone-cases.
 - \`--to US|GB|DE|CA|AU\`, \`--currency USD|EUR|GBP|CAD|AUD\`, \`--schema\` (exact input and output fields of a command), \`--dry-run\` (show the request).
 

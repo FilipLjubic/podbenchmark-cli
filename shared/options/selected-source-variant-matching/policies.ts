@@ -12,7 +12,7 @@ import type { SelectedSourceVariantMatchingPolicy } from "./types";
 
 export const CANVAS_PRINT_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "canvas-print-selected-source",
-  version: "2026-11-08.2",
+  version: "2026-12-13.1",
   ignoreUnpickedConditionalFields: true,
   categorySlugs: CANVAS_PRINT_PICKER_CATEGORIES,
   fields: [
@@ -20,6 +20,7 @@ export const CANVAS_PRINT_SELECTED_SOURCE_MATCHING_POLICY = {
     { field: "color", role: "conditional", fallback: "color-family-nearest" },
     { field: "backboardIncluded", role: "conditional", fallback: "none" },
     { field: "size", role: "required", fallback: "wall-art-size-nearest" },
+    { field: "wrapDepthMm", role: "conditional", fallback: "none" },
     { field: "quantity", role: "defaultable", defaultValue: [] },
     { field: "finish", role: "conditional", valueFamily: true },
     { field: "canvasStretchAllowance", role: "conditional" },

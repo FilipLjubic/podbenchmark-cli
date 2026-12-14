@@ -1,9 +1,9 @@
 ---
 name: podbenchmark
-description: Compare print-on-demand (POD) supplier prices for a product, size, color and destination with the podbenchmark CLI. Use when a seller asks which supplier is cheapest (Printify, Printful, Gelato, Prodigi, Apliiq, Artelo, CustomCat, Fourthwall, Inkthreadable, Lumaprints, Merchize, PODpartner, Podbase, Print Melon, PrintKK, PrintShrimp, Printseekers, Subliminator, Two Fifteen or merchOne), what a blank costs with shipping, how much they keep per sale on Etsy or Shopify, which supplier fits their shop, or how to watch prices.
+description: Compare print-on-demand (POD) supplier prices for a product, size, color and destination with the podbenchmark CLI. Use when a seller asks which supplier is cheapest (Printify, Printful, Gelato, Prodigi, Apliiq, Art of Where, Artelo, BurgerPrints, Contrado, CustomCat, Dreamship, FinerWorks, Fourthwall, Gearment, Gooten, Inkthreadable, JetPrint, Lumaprints, Merchize, PODpartner, Papello, Podbase, Print Melon, PrintKK, PrintShrimp, Printoteca, Printseekers, Promio, ShineOn, Shirtigo, Subliminator, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne or theprintspace), what a blank costs with shipping, how much they keep per sale on Etsy or Shopify, which supplier fits their shop, or how to watch prices.
 ---
 
-<!-- Published by POD Benchmark for podbenchmark v0.1.5. Update with npx skills update, or npx podbenchmark skills add. -->
+<!-- Published by POD Benchmark for podbenchmark v0.1.6. Update with npx skills update, or npx podbenchmark skills add. -->
 
 # POD Benchmark
 
@@ -30,7 +30,7 @@ Never guess a size or color. Take values from `options`. If a value is rejected,
 
 - `categories`, `product <id>` (specs, print methods, similar products).
 - `suppliers`, `supplier <id>` (plans, fees, branding, where it prints), `supplier <id> --prices --vs <other>` (where it is cheapest).
-- `alerts printful --product gildan-5000 --to GB` returns a waitlist link. Use `--category t-shirts` instead for a category, or omit both filters for all products. Give the seller the link to enter their own email. Emails haven't started yet.
+- `alerts printful --product gildan-5000 --to GB` returns a signup link. Use `--category t-shirts` instead for a category, or omit both filters for all products. Give the seller the link to enter their own email.
 - `guide mugs --on etsy`: which suppliers fit a shop for t-shirts, hoodies, mugs, wall-art, stickers or phone-cases.
 - `--to US|GB|DE|CA|AU`, `--currency USD|EUR|GBP|CAD|AUD`, `--schema` (exact input and output fields of a command), `--dry-run` (show the request).
 
