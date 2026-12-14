@@ -1,7 +1,7 @@
 {
   "name": "podbenchmark",
-  "version": "0.1.7",
-  "description": "Compare the same print-on-demand product across suppliers from your terminal or an AI agent. Pick the exact size, color and print you sell, plus where your buyers live (the US, UK, Germany, Canada or Australia), to get product cost, shipping, delivered total and delivery time for that configuration. When a supplier doesn't carry that exact product, close alternatives are listed separately. Checks prices and shipping across Printify, Printful, Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Built for sellers, developers and AI agents. merchOne size-band prices are reference-only and excluded from lowest-price picks, savings and profit.",
+  "version": "0.1.8",
+  "description": "Compare print-on-demand suppliers for the exact size, color and print you sell: product cost, shipping, delivered total and delivery time for the US, UK, Germany, Canada and Australia. Close alternatives are shown separately.",
   "type": "module",
   "bin": {
     "podbenchmark": "dist/podbenchmark.mjs"
