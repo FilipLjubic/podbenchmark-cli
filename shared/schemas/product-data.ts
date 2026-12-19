@@ -162,6 +162,7 @@ export const apparelSpecsSchema = z.object({
   fit: z.enum(APPAREL_FITS).optional(),
   neckline: z.enum(APPAREL_NECKLINES).optional(),
   sleeve: z.enum(APPAREL_SLEEVES).optional(),
+  closure: z.literal("zipper").optional(),
   construction: z.enum(APPAREL_CONSTRUCTIONS).optional(),
   constructionRaw: z.string().optional(),
   yarnType: z

@@ -4,7 +4,7 @@ const PAGE_COUNT_MODIFIER =
 	"(?:single|blank|dotted|ruled|line|lined|perforated|or|and)";
 
 const PAGE_COUNT_RE = new RegExp(
-	`\\b(\\d{2,4})\\s+(?:(?:${PAGE_COUNT_MODIFIER})[\\s,/-]+){0,12}pages?\\b`,
+	`\\b(\\d{2,4})(?:\\s+(?:(?:${PAGE_COUNT_MODIFIER})[\\s,/-]+){0,12}pages?|-(?:(?:${PAGE_COUNT_MODIFIER})[\\s,/-]+){0,12}page(?![/-]))\\b`,
 	"gi",
 );
 
@@ -13,7 +13,7 @@ const PREFIXED_PAGE_COUNT_RE =
 const PREFIXED_SHEET_COUNT_RE =
 	/\bpages?\s*:\s*(\d{2,4})\s+[^.]*?\bsheets?\b/gi;
 const HYPHENATED_PAGE_RANGE_RE =
-	/\b\d{1,4}\s*[-–]\s*\d{1,4}\s+pages?\b/gi;
+	/\b\d{1,4}\s*[-–]\s*\d{1,4}(?:\s+pages?|-page(?![/-]))\b/gi;
 
 function positiveInteger(value: string): number | null {
 	const parsed = Number.parseInt(value, 10);

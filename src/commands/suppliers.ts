@@ -121,6 +121,12 @@ export const supplierCommand = Command.make(
       Flag.withDescription("A marketplace's print providers."),
       Flag.withDefault(false)
     ),
+    signals: Flag.Boolean("signals").pipe(
+      Flag.withDescription(
+        "Dated non-verbatim quality and operating signals."
+      ),
+      Flag.withDefault(false)
+    ),
     country: some(
       "country",
       "Only production locations in this country, such as US."
@@ -166,6 +172,7 @@ interface SupplierConfig {
   facts: boolean;
   locations: boolean;
   providers: boolean;
+  signals: boolean;
   country: Option.Option<string>;
   provider: Option.Option<string>;
   vs: Option.Option<string>;
@@ -178,11 +185,13 @@ interface SupplierConfig {
 function factsProgram(session: Session, config: SupplierConfig) {
   return Effect.gen(function* () {
     const include = [
-      ...(config.facts || (!config.locations && !config.providers)
+      ...(config.facts ||
+      (!config.locations && !config.providers && !config.signals)
         ? ["facts"]
         : []),
       ...(config.locations ? ["locations"] : []),
       ...(config.providers ? ["providers"] : []),
+      ...(config.signals ? ["seller_signals"] : []),
     ];
     const input = yield* parseInput(PUBLIC_TOOLS.get_supplier.inputSchema, {
       supplierId: config.supplier.toLowerCase(),
@@ -233,7 +242,7 @@ function renderSupplier(session: Session, data: SupplierOutput) {
     for (const fact of data.facts.items) {
       const checked = readableDay(fact.verifiedAt);
       lines.push(
-        `• ${fact.title}${(fact.summary ?? fact.detail) ? ` — ${fact.summary ?? fact.detail}` : ""}`,
+        `• ${fact.title}${(fact.summary ?? fact.detail) ? ` - ${fact.summary ?? fact.detail}` : ""}`,
         style.dim(
           `  ${fact.status}${checked ? ` · verified ${checked}` : ""}${fact.sources[0] ? ` · ${fact.sources[0].url}` : ""}`
         )
@@ -272,6 +281,41 @@ function renderSupplier(session: Session, data: SupplierOutput) {
       lines.push(`  ${provider.name}  ${style.dim(`--provider ${provider.id}`)}`);
     if (data.providers.nextOffset !== null) {
       lines.push(style.dim(`More: --offset ${data.providers.nextOffset}`));
+    }
+  }
+  if (data.sellerSignals) {
+    const signals = data.sellerSignals;
+    lines.push(
+      "",
+      style.bold(
+        `Seller signals (${signals.items.length} of ${signals.totalCount})`
+      )
+    );
+    if (signals.enabledLanes.length > 0) {
+      lines.push(style.dim(`Lanes: ${signals.enabledLanes.join(", ")}`));
+    }
+    if (signals.retiredAlias) {
+      lines.push(
+        style.yellow(
+          `Retired provider alias: ${signals.retiredAlias.legacyName} (${signals.retiredAlias.note})`
+        )
+      );
+    }
+    for (const entity of signals.items) {
+      lines.push(
+        `  ${entity.key} (checked ${entity.checkedOn})`
+      );
+      for (const item of entity.signals) {
+        lines.push(
+          `    - [${item.recencyBucket}/${item.stance}] ${item.dimension}: ${item.summary} (n=${item.sampleSize}, ${item.evidenceLane})`
+        );
+      }
+      if (entity.gaps.length > 0) {
+        lines.push(style.dim(`    Gaps: ${entity.gaps.join("; ")}`));
+      }
+    }
+    if (signals.nextOffset !== null) {
+      lines.push(style.dim(`More: --offset ${signals.nextOffset}`));
     }
   }
   lines.push(

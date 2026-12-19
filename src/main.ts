@@ -8,11 +8,17 @@ import {
   GlobalFlag,
 } from "effect/cli";
 import { VERSION } from "./api";
+import { auditCommand } from "./commands/audit";
 import { categoriesCommand, productCommand } from "./commands/catalog";
 import { compareCommand, priceCommand } from "./commands/compare";
 import { configCommand } from "./commands/config";
+import { deadlinesCommand } from "./commands/deadlines";
+import { fallbackCommand } from "./commands/fallback";
 import { fitCommand } from "./commands/fit";
+import { matrixCommand } from "./commands/matrix";
 import { optionsCommand } from "./commands/options";
+import { planBreakevenCommand } from "./commands/plan-breakeven";
+import { printifyProvidersCommand } from "./commands/printify-providers";
 import { searchCommand } from "./commands/search";
 import { skillsCommand } from "./commands/skills";
 import {
@@ -37,7 +43,13 @@ const cli = root.pipe(
     optionsCommand,
     fitCommand,
     compareCommand,
+    matrixCommand,
     priceCommand,
+    fallbackCommand,
+    auditCommand,
+    deadlinesCommand,
+    printifyProvidersCommand,
+    planBreakevenCommand,
     suppliersCommand,
     supplierCommand,
     guideCommand,
@@ -63,10 +75,17 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "options",
   "fit",
   "compare",
+  "matrix",
   "price",
+  "fallback",
+  "audit",
+  "deadlines",
+  "printify-providers",
+  "plan-breakeven",
   "suppliers",
   "supplier",
   "guide",
+  "alerts",
   "config",
   "skills",
   "config set",

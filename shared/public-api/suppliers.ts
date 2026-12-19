@@ -4,6 +4,11 @@ import { CurrencySchema } from "../pricing/schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
 import {
+  publishedQualityEntitySchema,
+  qualityEvidenceLaneSchema,
+  retiredProviderAliasSchema,
+} from "../quality-signals/contract";
+import {
   destinationSchema,
   optionalCurrencySchema,
   pageInputShape,
@@ -58,11 +63,11 @@ export const getSupplierInputSchema = z.strictObject({
     "The supplier to read, such as printify or gelato. list_suppliers lists them."
   ),
   include: z
-    .array(z.enum(["facts", "locations", "providers"]))
-    .max(3)
+    .array(z.enum(["facts", "locations", "providers", "seller_signals"]))
+    .max(4)
     .default(["facts"])
     .describe(
-      "facts: plans, fees, branding and who handles what. locations: where it reports printing. providers: a marketplace's print providers."
+      "facts: plans, fees, branding, support. locations: printing countries. providers: marketplace providers. seller_signals: dated non-verbatim quality and provider signals."
     ),
   country: z
     .string()
@@ -199,6 +204,17 @@ export const getSupplierOutputSchema = publicResult({
     .nullable()
     .describe(
       "Where the supplier reports printing, when include asked for locations; null otherwise."
+    ),
+  sellerSignals: z
+    .strictObject({
+      enabledLanes: z.array(qualityEvidenceLaneSchema),
+      items: z.array(publishedQualityEntitySchema),
+      retiredAlias: retiredProviderAliasSchema.nullable(),
+      ...pageOutputShape,
+    })
+    .nullable()
+    .describe(
+      "Structured non-verbatim quality and operating signals when include asked for seller_signals; null otherwise."
     ),
 });
 

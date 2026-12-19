@@ -2,7 +2,8 @@ import { isSupplierUnspecifiedColorIdentity } from "../../suppliers/supplier-col
 import { readPickerValueFamily } from "../picker-value-families";
 import { compareUtf8Bytes } from "../../kernel/canonical-order";
 import { readUnknownRecord } from "../../schemas/record";
-import { isNonBlankString, readNonBlankString } from "../../kernel/text";
+import { isNonBlankString, isTextValue, readNonBlankString } from "../../kernel/text";
+import { isObjectValue } from "../../kernel/primitives";
 import {
   createSelectedSourceMeasurementMatchEvaluator,
   evaluateSelectedSourceMeasurementMatch,
@@ -75,6 +76,41 @@ export type SelectedSourceTargetVariantEvaluator = ((
     facts: readonly SelectedSourceVariantProfileFact[],
     owner: VariantPickerProfileOwner
   ) => number;
+  /**
+   * Like `getEquivalentFactsIdentity`, but collapses profiles from distinct
+   * products/suppliers when none of their facts are owner-scoped.
+   */
+  getCrossProductEquivalentFactsIdentity?: (
+    facts: readonly SelectedSourceVariantProfileFact[],
+    owner: VariantPickerProfileOwner
+  ) => number;
+  /**
+   * Same-owner equivalent fact identity for profiles already grouped by
+   * `(supplierId, productId)`.
+   */
+  getFactsOnlyIdentityId?: (
+    facts: readonly SelectedSourceVariantProfileFact[]
+  ) => number;
+  /**
+   * Fail-fast scope evaluation returning only classification and field
+   * comparisons when accepted (omitting matchedFields and disclosureReasons).
+   */
+  evaluateForProfileScope?: (input: {
+    sourceProfile: SelectedSourceVariantProfileInput;
+    target: SelectedSourceVariantProfileInput;
+    policy: SelectedSourceVariantMatchingPolicy;
+    acceptedClassifications: ReadonlySet<SelectedSourceVariantMatchClassification>;
+    preResolvedSourceFacts?: readonly (SelectedSourceVariantProfileFact | null)[];
+    maxQualityRank?: number;
+  }) => {
+    classification: SelectedSourceVariantMatchClassification;
+    fieldComparisons: readonly SelectedSourceVariantFieldComparison[];
+  } | null;
+  /** Pre-resolves source facts indexed by policy field order for tight target loops. */
+  prepareSourceForProfileScope?: (
+    sourceProfile: SelectedSourceVariantProfileInput,
+    policy: SelectedSourceVariantMatchingPolicy
+  ) => readonly (SelectedSourceVariantProfileFact | null)[];
 };
 
 type SelectedSourceFactLookup = Map<
@@ -90,6 +126,7 @@ type SelectedSourceFactLookupCache = WeakMap<
 type SelectedSourceFactIdentity = {
   signature: string;
   id: number;
+  ownerScoped: boolean;
 };
 
 type SelectedSourceFactSignature = (
@@ -114,13 +151,28 @@ function identityPairKey(sourceIdentity: number, targetIdentity: number): number
     : `${sourceIdentity}:${targetIdentity}`;
 }
 
-const MAX_CACHED_VARIANT_EVALUATIONS = 256;
+function readOrCreatePolicyEvaluationMap(
+  cache: SelectedSourceEvaluationCache,
+  policy: SelectedSourceVariantMatchingPolicy
+): Map<number | string, SelectedSourceTargetVariantEvaluation> {
+  let policyEvaluations = cache.get(policy);
+  if (!policyEvaluations) {
+    policyEvaluations = new Map();
+    cache.set(policy, policyEvaluations);
+  }
+  return policyEvaluations;
+}
 
 export function evaluateSelectedSourceTargetVariant(
   input: SelectedSourceTargetVariantEvaluationInput
 ): SelectedSourceTargetVariantEvaluation {
   return evaluateSelectedSourceTargetVariantWithFactLookupCache(input);
 }
+
+type FactsOnlyIdentity = {
+  id: number;
+  ownerScoped: boolean;
+};
 
 export function createSelectedSourceTargetVariantEvaluator(options: {
   cacheEquivalentFacts?: boolean;
@@ -129,14 +181,32 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
   const factSignatureCache = createSelectedSourceFactSignatureCache();
   const factIdentityCache = new WeakMap<SelectedSourceVariantProfileFact, SelectedSourceFactIdentity>();
   const factIdentityBySignature = new Map<string, SelectedSourceFactIdentity>();
+  const factsOnlyIdentityCache = new WeakMap<
+    readonly SelectedSourceVariantProfileFact[],
+    FactsOnlyIdentity
+  >();
+  const factsOnlyIdentityBySignature = new Map<string, number>();
   const factsIdentityCache: SelectedSourceFactsIdentityCache = new WeakMap();
   const factsIdentityBySignature = new Map<string, number>();
   const evaluationCache: SelectedSourceEvaluationCache = new WeakMap();
+  const factOnlyEvaluationCache: SelectedSourceEvaluationCache = new WeakMap();
   const evaluateMeasurement = createSelectedSourceMeasurementMatchEvaluator();
-  const fieldComparisonMemo: SelectedSourceFieldComparisonMemo = {
-    byPolicy: new WeakMap(),
-    factId: fact => getFactIdentity(fact).id,
+  const conflictCache = new WeakMap<SelectedSourceVariantProfileFact, boolean>();
+  const isConflictFact = (fact: SelectedSourceVariantProfileFact | null): boolean => {
+    if (!fact) return false;
+    const cached = conflictCache.get(fact);
+    if (cached !== undefined) return cached;
+    const result = isConflictSelectedSourceFact(fact);
+    conflictCache.set(fact, result);
+    return result;
   };
+  const fieldComparisonMemo: SelectedSourceFieldComparisonMemo = {
+    byFieldPolicy: new WeakMap(),
+    byPolicy: new WeakMap(),
+    factMeta: fact => getFactIdentity(fact),
+    isConflictFact,
+  };
+  let nextFactsOnlyIdentity = 1;
   let nextFactsIdentity = 1;
   let nextFactIdentity = 1;
 
@@ -146,7 +216,11 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
     const signature = selectedSourceVariantFactSignature(fact, factSignatureCache);
     let entry = factIdentityBySignature.get(signature);
     if (!entry) {
-      entry = { signature, id: nextFactIdentity };
+      entry = {
+        signature,
+        id: nextFactIdentity,
+        ownerScoped: isOwnerScopedFact(fact),
+      };
       nextFactIdentity += 1;
       factIdentityBySignature.set(signature, entry);
     }
@@ -154,6 +228,40 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
     return entry;
   };
   const getFactSignature: SelectedSourceFactSignature = fact => getFactIdentity(fact).signature;
+
+  const getFactsOnlyIdentity = (
+    facts: readonly SelectedSourceVariantProfileFact[]
+  ): FactsOnlyIdentity => {
+    const cached = factsOnlyIdentityCache.get(facts);
+    if (cached) return cached;
+    assertSelectedSourceVariantFactsSignatureValid(facts, factSignatureCache);
+    const length = facts.length;
+    const factIds = new Array<number>(length);
+    let ownerScoped = false;
+    for (let index = 0; index < length; index += 1) {
+      const fact = facts[index];
+      if (!fact) continue;
+      const meta = getFactIdentity(fact);
+      factIds[index] = meta.id;
+      if (meta.ownerScoped) ownerScoped = true;
+    }
+    if (length > 1) {
+      factIds.sort((left, right) => left - right);
+    }
+    const signature = factIds.join(",");
+    let id = factsOnlyIdentityBySignature.get(signature);
+    if (id === undefined) {
+      id = nextFactsOnlyIdentity;
+      nextFactsOnlyIdentity += 1;
+      factsOnlyIdentityBySignature.set(signature, id);
+    }
+    const meta: FactsOnlyIdentity = {
+      id,
+      ownerScoped,
+    };
+    factsOnlyIdentityCache.set(facts, meta);
+    return meta;
+  };
 
   const getEquivalentFactsIdentity = (
     facts: readonly SelectedSourceVariantProfileFact[],
@@ -173,10 +281,8 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
     const cached = identities.get(ownerSupplierKey);
     if (cached !== undefined) return cached;
 
-    const ownerKey = `${owner.productId}\u0000${ownerSupplierKey}`;
-    assertSelectedSourceVariantFactsSignatureValid(facts, factSignatureCache);
-    const factIds = facts.map(fact => getFactIdentity(fact).id).sort((left, right) => left - right);
-    const signature = JSON.stringify([ownerKey, factIds]);
+    const factsOnly = getFactsOnlyIdentity(facts);
+    const signature = `${owner.productId}\u0000${ownerSupplierKey}\u0000${factsOnly.id}`;
     let identity = factsIdentityBySignature.get(signature);
     if (identity === undefined) {
       identity = nextFactsIdentity;
@@ -185,6 +291,16 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
     }
     identities.set(ownerSupplierKey, identity);
     return identity;
+  };
+
+  const getCrossProductEquivalentFactsIdentity = (
+    facts: readonly SelectedSourceVariantProfileFact[],
+    owner: VariantPickerProfileOwner
+  ): number => {
+    const factsOnly = getFactsOnlyIdentity(facts);
+    return factsOnly.ownerScoped
+      ? getEquivalentFactsIdentity(facts, owner)
+      : -factsOnly.id;
   };
 
   const evaluate: SelectedSourceTargetVariantEvaluator = input => {
@@ -198,20 +314,19 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
       );
     }
 
-    const sourceIdentity = getEquivalentFactsIdentity(
-      input.sourceProfile.facts,
-      input.sourceProfile
+    const sourceOnly = getFactsOnlyIdentity(input.sourceProfile.facts);
+    const targetOnly = getFactsOnlyIdentity(input.target.facts);
+    const useFactOnlyCache = !sourceOnly.ownerScoped && !targetOnly.ownerScoped;
+    const policyEvaluations = readOrCreatePolicyEvaluationMap(
+      useFactOnlyCache ? factOnlyEvaluationCache : evaluationCache,
+      input.policy
     );
-    const targetIdentity = getEquivalentFactsIdentity(
-      input.target.facts,
-      input.target
-    );
-    let policyEvaluations = evaluationCache.get(input.policy);
-    if (!policyEvaluations) {
-      policyEvaluations = new Map();
-      evaluationCache.set(input.policy, policyEvaluations);
-    }
-    const pairKey = identityPairKey(sourceIdentity, targetIdentity);
+    const pairKey = useFactOnlyCache
+      ? identityPairKey(sourceOnly.id, targetOnly.id)
+      : identityPairKey(
+          getEquivalentFactsIdentity(input.sourceProfile.facts, input.sourceProfile),
+          getEquivalentFactsIdentity(input.target.facts, input.target)
+        );
     const cached = policyEvaluations.get(pairKey);
     if (cached) return cached;
 
@@ -222,18 +337,224 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
       getFactSignature,
       fieldComparisonMemo
     );
-    if (policyEvaluations.size >= MAX_CACHED_VARIANT_EVALUATIONS) {
-      const oldestKey = policyEvaluations.keys().next().value;
-      if (oldestKey !== undefined) policyEvaluations.delete(oldestKey);
-    }
     policyEvaluations.set(pairKey, evaluation);
     return evaluation;
   };
 
+  const getFactsOnlyIdentityId = (
+    facts: readonly SelectedSourceVariantProfileFact[]
+  ): number => getFactsOnlyIdentity(facts).id;
+
+  const prepareSourceForProfileScope = (
+    sourceProfile: SelectedSourceVariantProfileInput,
+    policy: SelectedSourceVariantMatchingPolicy
+  ): readonly (SelectedSourceVariantProfileFact | null)[] => {
+    const sourceFacts = cachedFactsByField(
+      sourceProfile.facts,
+      factLookupCache,
+      getFactSignature
+    );
+    const policyFields = policy.fields;
+    const resolved = new Array<SelectedSourceVariantProfileFact | null>(
+      policyFields.length
+    );
+    for (let index = 0; index < policyFields.length; index += 1) {
+      const fieldPolicy = policyFields[index];
+      resolved[index] = fieldPolicy
+        ? (sourceFacts.get(fieldPolicy.field) ?? null)
+        : null;
+    }
+    return resolved;
+  };
+
+  const evaluateForProfileScope: NonNullable<
+    SelectedSourceTargetVariantEvaluator["evaluateForProfileScope"]
+  > = scopeInput =>
+    runProfileScopeEvaluation({
+      scopeInput,
+      factLookupCache,
+      getFactSignature,
+      fieldComparisonMemo,
+      evaluateMeasurement,
+    });
+
   return options.cacheEquivalentFacts
-    ? Object.assign(evaluate, { getEquivalentFactsIdentity })
+    ? Object.assign(evaluate, {
+        getEquivalentFactsIdentity,
+        getCrossProductEquivalentFactsIdentity,
+        getFactsOnlyIdentityId,
+        evaluateForProfileScope,
+        prepareSourceForProfileScope,
+      })
     : evaluate;
 }
+
+const PROFILE_SCOPE_STATE_RANK: Readonly<
+  Partial<Record<SelectedSourceVariantFieldComparisonState, number>>
+> = {
+  equivalent: 1,
+  defaulted: 2,
+  fallback: 3,
+  absent: 5,
+  different: 5,
+  missing: 4,
+  unnormalized: 4,
+};
+
+function resolveProfileScopeClassificationFromBitmask(
+  mask: number
+): SelectedSourceVariantMatchClassification {
+  if ((mask & 16) !== 0) return "normalization-needed";
+  if ((mask & 32) !== 0) return "not-comparable";
+  if ((mask & 8) !== 0) return "fallback";
+  if ((mask & 4) !== 0) return "defaulted";
+  if ((mask & 2) !== 0) return "equivalent";
+  return "exact";
+}
+
+function nextProfileScopeMask(
+  mask: number,
+  comparison: SelectedSourceVariantFieldComparison,
+  maxRank: number,
+  acceptFallback: boolean,
+  acceptNormNeeded: boolean,
+  acceptNotComparable: boolean
+): number {
+  const { role, state } = comparison;
+  if (role === "required" && state === "different") return -1;
+  if (role !== "required" && role !== "conditional" && role !== "defaultable") {
+    return mask;
+  }
+  const rank = PROFILE_SCOPE_STATE_RANK[state];
+  if (rank === undefined) return mask;
+  if (rank === 4) return acceptNormNeeded ? mask | 16 : -1;
+  if (rank === 5) return acceptNotComparable || acceptNormNeeded ? mask | 32 : -1;
+  if (rank === 3) {
+    return maxRank >= 3 && (acceptFallback || acceptNotComparable || acceptNormNeeded)
+      ? mask | 8
+      : -1;
+  }
+  return maxRank >= rank ? mask | (1 << rank) : -1;
+}
+
+function resolveProfileScopeTargetFact(
+  targetFactList: readonly SelectedSourceVariantProfileFact[],
+  targetFacts: SelectedSourceFactLookup | undefined,
+  field: string,
+  index: number,
+  factLookupCache: SelectedSourceFactLookupCache,
+  getFactSignature: SelectedSourceFactSignature
+): {
+  targetFact: SelectedSourceVariantProfileFact | null;
+  targetFacts: SelectedSourceFactLookup | undefined;
+} {
+  if (targetFacts !== undefined) {
+    return { targetFact: targetFacts.get(field) ?? null, targetFacts };
+  }
+  if (index === 0) {
+    const direct = findUniqueFieldFact(targetFactList, field);
+    if (direct !== undefined) {
+      return { targetFact: direct, targetFacts: undefined };
+    }
+  }
+  const built = cachedFactsByField(targetFactList, factLookupCache, getFactSignature);
+  return { targetFact: built.get(field) ?? null, targetFacts: built };
+}
+
+function runProfileScopeEvaluation(input: {
+  scopeInput: Parameters<
+    NonNullable<SelectedSourceTargetVariantEvaluator["evaluateForProfileScope"]>
+  >[0];
+  factLookupCache: SelectedSourceFactLookupCache;
+  getFactSignature: SelectedSourceFactSignature;
+  fieldComparisonMemo: SelectedSourceFieldComparisonMemo;
+  evaluateMeasurement: SelectedSourceMeasurementMatchEvaluator;
+}): ReturnType<
+  NonNullable<SelectedSourceTargetVariantEvaluator["evaluateForProfileScope"]>
+> {
+  const { scopeInput, factLookupCache, getFactSignature, fieldComparisonMemo, evaluateMeasurement } =
+    input;
+  const preResolvedSourceFacts = scopeInput.preResolvedSourceFacts;
+  const sourceFacts = preResolvedSourceFacts
+    ? null
+    : cachedFactsByField(scopeInput.sourceProfile.facts, factLookupCache, getFactSignature);
+  const targetFactList = scopeInput.target.facts;
+  let targetFacts: SelectedSourceFactLookup | undefined = factLookupCache.get(targetFactList);
+  const categorySlug = scopeInput.policy.categorySlugs[0] ?? null;
+  const policyFields = scopeInput.policy.fields;
+  const fieldCount = policyFields.length;
+  const buckets = fieldComparisonBucketsForPolicy(
+    fieldComparisonMemo,
+    scopeInput.policy,
+    categorySlug
+  );
+  const maxRank = scopeInput.maxQualityRank ?? 5;
+  const acceptNormNeeded =
+    maxRank >= 4 && scopeInput.acceptedClassifications.has("normalization-needed");
+  const acceptNotComparable =
+    maxRank >= 5 && scopeInput.acceptedClassifications.has("not-comparable");
+  const acceptFallback =
+    maxRank >= 3 && scopeInput.acceptedClassifications.has("fallback");
+  let mask = 0;
+  let fieldComparisons: SelectedSourceVariantFieldComparison[] | null = null;
+  for (let index = 0; index < fieldCount; index += 1) {
+    const fieldPolicy = policyFields[index];
+    const bucket = buckets[index];
+    if (!fieldPolicy || !bucket) continue;
+    const resolvedTarget = resolveProfileScopeTargetFact(
+      targetFactList,
+      targetFacts,
+      fieldPolicy.field,
+      index,
+      factLookupCache,
+      getFactSignature
+    );
+    targetFacts = resolvedTarget.targetFacts;
+    const sourceFact = preResolvedSourceFacts
+      ? (preResolvedSourceFacts[index] ?? null)
+      : (sourceFacts?.get(fieldPolicy.field) ?? null);
+    const comparison = resolveMemoizedFieldComparison(
+      bucket,
+      fieldPolicy,
+      sourceFact,
+      resolvedTarget.targetFact,
+      categorySlug,
+      scopeInput.sourceProfile,
+      scopeInput.target,
+      fieldComparisonMemo.factMeta,
+      evaluateMeasurement,
+      fieldComparisonMemo.isConflictFact
+    );
+    mask = nextProfileScopeMask(
+      mask,
+      comparison,
+      maxRank,
+      acceptFallback,
+      acceptNormNeeded,
+      acceptNotComparable
+    );
+    if (mask < 0) return null;
+    fieldComparisons ??= new Array<SelectedSourceVariantFieldComparison>(fieldCount);
+    fieldComparisons[index] = comparison;
+  }
+  const classification = resolveProfileScopeClassificationFromBitmask(mask);
+  if (!scopeInput.acceptedClassifications.has(classification)) return null;
+  return { classification, fieldComparisons: fieldComparisons ?? [] };
+}
+
+const MATCHED_EVALUATION_STATES: ReadonlySet<SelectedSourceVariantFieldComparisonState> =
+  new Set(["matched", "equivalent", "defaulted", "fallback"]);
+
+const NOTABLE_DISCLOSURE_STATES: ReadonlySet<SelectedSourceVariantFieldComparisonState> =
+  new Set([
+    "equivalent",
+    "defaulted",
+    "fallback",
+    "different",
+    "missing",
+    "unnormalized",
+    "absent",
+  ]);
 
 function evaluateSelectedSourceTargetVariantWithFactLookupCache(
   input: SelectedSourceTargetVariantEvaluationInput,
@@ -249,35 +570,64 @@ function evaluateSelectedSourceTargetVariantWithFactLookupCache(
     getFactSignature
   );
   const targetFacts = cachedFactsByField(input.target.facts, factLookupCache, getFactSignature);
-  const memoByField = fieldComparisonMemo
-    ? fieldComparisonMemoForPolicy(fieldComparisonMemo, input.policy)
-    : null;
-  const fieldComparisons = input.policy.fields.map(fieldPolicy => {
-    const comparisonInput: SelectedSourceFieldComparisonInput = {
-      fieldPolicy,
-      sourceFact: sourceFacts.get(fieldPolicy.field) ?? null,
-      targetFact: targetFacts.get(fieldPolicy.field) ?? null,
-      categorySlug: input.policy.categorySlugs[0] ?? null,
-      sourceOwner: input.sourceProfile,
-      targetOwner: input.target,
-    };
-    if (!memoByField || !fieldComparisonMemo) return compareSelectedSourceField(comparisonInput, evaluateMeasurement);
-    return memoizedFieldComparison(memoByField, comparisonInput, fieldComparisonMemo.factId, () =>
-      compareSelectedSourceField(comparisonInput, evaluateMeasurement)
+  const categorySlug = input.policy.categorySlugs[0] ?? null;
+  const policyFields = input.policy.fields;
+  const fieldCount = policyFields.length;
+  const fieldComparisons = new Array<SelectedSourceVariantFieldComparison>(fieldCount);
+  if (!fieldComparisonMemo) {
+    for (let index = 0; index < fieldCount; index += 1) {
+      const fieldPolicy = policyFields[index];
+      if (!fieldPolicy) continue;
+      fieldComparisons[index] = compareSelectedSourceField(
+        {
+          fieldPolicy,
+          sourceFact: sourceFacts.get(fieldPolicy.field) ?? null,
+          targetFact: targetFacts.get(fieldPolicy.field) ?? null,
+          categorySlug,
+          sourceOwner: input.sourceProfile,
+          targetOwner: input.target,
+        },
+        evaluateMeasurement
+      );
+    }
+  } else {
+    const buckets = fieldComparisonBucketsForPolicy(
+      fieldComparisonMemo,
+      input.policy,
+      categorySlug
     );
-  });
+    for (let index = 0; index < fieldCount; index += 1) {
+      const fieldPolicy = policyFields[index];
+      const bucket = buckets[index];
+      if (!fieldPolicy || !bucket) continue;
+      const sourceFact = sourceFacts.get(fieldPolicy.field) ?? null;
+      const targetFact = targetFacts.get(fieldPolicy.field) ?? null;
+      fieldComparisons[index] = resolveMemoizedFieldComparison(
+        bucket,
+        fieldPolicy,
+        sourceFact,
+        targetFact,
+        categorySlug,
+        input.sourceProfile,
+        input.target,
+        fieldComparisonMemo.factMeta,
+        evaluateMeasurement,
+        fieldComparisonMemo.isConflictFact
+      );
+    }
+  }
 
   const classification = classifyFieldComparisons(fieldComparisons);
+  const matchedFields: string[] = [];
+  for (const comparison of fieldComparisons) {
+    if (MATCHED_EVALUATION_STATES.has(comparison.state)) {
+      matchedFields.push(comparison.field);
+    }
+  }
 
   return {
     classification,
-    matchedFields: fieldComparisons
-      .filter(comparison =>
-        ["matched", "equivalent", "defaulted", "fallback"].includes(
-          comparison.state
-        )
-      )
-      .map(comparison => comparison.field),
+    matchedFields,
     fieldComparisons,
     disclosureReasons: buildDisclosureReasons(classification, fieldComparisons),
   };
@@ -288,57 +638,97 @@ type FieldComparisonsByFactPair = Map<
   Map<number, SelectedSourceVariantFieldComparison>
 >;
 
-type PolicyFieldComparisonMemo = {
-  byFieldFactPair: Map<string, FieldComparisonsByFactPair>;
+type FieldComparisonMemoBucket = {
+  bySourceFactId: FieldComparisonsByFactPair;
   byOwnerScopedKey: Map<string, SelectedSourceVariantFieldComparison>;
 };
 
 type SelectedSourceFieldComparisonMemo = {
-  byPolicy: WeakMap<SelectedSourceVariantMatchingPolicy, PolicyFieldComparisonMemo>;
-  factId: (fact: SelectedSourceVariantProfileFact) => number;
+  byFieldPolicy: WeakMap<
+    SelectedSourceVariantFieldPolicy,
+    Map<string, FieldComparisonMemoBucket>
+  >;
+  byPolicy: WeakMap<
+    SelectedSourceVariantMatchingPolicy,
+    readonly FieldComparisonMemoBucket[]
+  >;
+  factMeta: (fact: SelectedSourceVariantProfileFact) => SelectedSourceFactIdentity;
+  isConflictFact: (fact: SelectedSourceVariantProfileFact | null) => boolean;
 };
 
-function fieldComparisonMemoForPolicy(
+function fieldComparisonBucketsForPolicy(
   memo: SelectedSourceFieldComparisonMemo,
-  policy: SelectedSourceVariantMatchingPolicy
-): PolicyFieldComparisonMemo {
-  let byKey = memo.byPolicy.get(policy);
-  if (!byKey) {
-    byKey = { byFieldFactPair: new Map(), byOwnerScopedKey: new Map() };
-    memo.byPolicy.set(policy, byKey);
+  policy: SelectedSourceVariantMatchingPolicy,
+  categorySlug: string | null
+): readonly FieldComparisonMemoBucket[] {
+  let buckets = memo.byPolicy.get(policy);
+  if (!buckets) {
+    buckets = policy.fields.map(fieldPolicy =>
+      fieldComparisonMemoForField(memo, fieldPolicy, categorySlug)
+    );
+    memo.byPolicy.set(policy, buckets);
   }
-  return byKey;
+  return buckets;
 }
 
-function memoizedFieldComparison(
-  memo: PolicyFieldComparisonMemo,
-  input: SelectedSourceFieldComparisonInput,
-  factId: (fact: SelectedSourceVariantProfileFact) => number,
-  compare: () => SelectedSourceVariantFieldComparison
+function fieldComparisonMemoForField(
+  memo: SelectedSourceFieldComparisonMemo,
+  fieldPolicy: SelectedSourceVariantFieldPolicy,
+  categorySlug: string | null
+): FieldComparisonMemoBucket {
+  let byCategory = memo.byFieldPolicy.get(fieldPolicy);
+  if (!byCategory) {
+    byCategory = new Map();
+    memo.byFieldPolicy.set(fieldPolicy, byCategory);
+  }
+  const categoryKey = categorySlug ?? "";
+  let bucket = byCategory.get(categoryKey);
+  if (!bucket) {
+    bucket = { bySourceFactId: new Map(), byOwnerScopedKey: new Map() };
+    byCategory.set(categoryKey, bucket);
+  }
+  return bucket;
+}
+
+function resolveMemoizedFieldComparison(
+  memo: FieldComparisonMemoBucket,
+  fieldPolicy: SelectedSourceVariantFieldPolicy,
+  sourceFact: SelectedSourceVariantProfileFact | null,
+  targetFact: SelectedSourceVariantProfileFact | null,
+  categorySlug: string | null,
+  sourceOwner: VariantPickerProfileOwner,
+  targetOwner: VariantPickerProfileOwner,
+  factMeta: (fact: SelectedSourceVariantProfileFact) => SelectedSourceFactIdentity,
+  evaluateMeasurement: SelectedSourceMeasurementMatchEvaluator,
+  isConflictFact: (fact: SelectedSourceVariantProfileFact | null) => boolean = isConflictSelectedSourceFact
 ): SelectedSourceVariantFieldComparison {
-  if (isOwnerScopedFact(input.sourceFact) || isOwnerScopedFact(input.targetFact)) {
-    const key = ownerScopedFieldComparisonMemoKey(input, factId);
+  const sourceInfo = sourceFact ? factMeta(sourceFact) : null;
+  const targetInfo = targetFact ? factMeta(targetFact) : null;
+  if (sourceInfo?.ownerScoped || targetInfo?.ownerScoped) {
+    const key = `${fieldPolicy.field}\u0000${sourceInfo ? sourceInfo.id : ""}\u0000${targetInfo ? targetInfo.id : ""}\u0000${sourceOwner.supplierId ?? ""}\u0001${sourceOwner.productId}\u0001${targetOwner.supplierId ?? ""}\u0001${targetOwner.productId}`;
     const cached = memo.byOwnerScopedKey.get(key);
     if (cached) return cached;
-    const comparison = compare();
+    const comparison = compareSelectedSourceField(
+      { fieldPolicy, sourceFact, targetFact, categorySlug, sourceOwner, targetOwner, isConflictFact },
+      evaluateMeasurement
+    );
     memo.byOwnerScopedKey.set(key, comparison);
     return comparison;
   }
-  const sourceId = input.sourceFact ? factId(input.sourceFact) : 0;
-  const targetId = input.targetFact ? factId(input.targetFact) : 0;
-  let bySource = memo.byFieldFactPair.get(input.fieldPolicy.field);
-  if (!bySource) {
-    bySource = new Map();
-    memo.byFieldFactPair.set(input.fieldPolicy.field, bySource);
-  }
-  let byTarget = bySource.get(sourceId);
-  if (!byTarget) {
+  const sourceId = sourceInfo ? sourceInfo.id : 0;
+  const targetId = targetInfo ? targetInfo.id : 0;
+  let byTarget = memo.bySourceFactId.get(sourceId);
+  if (byTarget) {
+    const cached = byTarget.get(targetId);
+    if (cached) return cached;
+  } else {
     byTarget = new Map();
-    bySource.set(sourceId, byTarget);
+    memo.bySourceFactId.set(sourceId, byTarget);
   }
-  const cached = byTarget.get(targetId);
-  if (cached) return cached;
-  const comparison = compare();
+  const comparison = compareSelectedSourceField(
+    { fieldPolicy, sourceFact, targetFact, categorySlug, sourceOwner, targetOwner, isConflictFact },
+    evaluateMeasurement
+  );
   byTarget.set(targetId, comparison);
   return comparison;
 }
@@ -349,16 +739,19 @@ function isOwnerScopedFact(fact: SelectedSourceVariantProfileFact | null): boole
     (fact.field === "size" && fact.originScope === "product");
 }
 
-function ownerScopedFieldComparisonMemoKey(
-  input: SelectedSourceFieldComparisonInput,
-  factId: (fact: SelectedSourceVariantProfileFact) => number
-): string {
-  return [
-    input.fieldPolicy.field,
-    input.sourceFact ? factId(input.sourceFact) : "",
-    input.targetFact ? factId(input.targetFact) : "",
-    `${input.sourceOwner.supplierId ?? ""}\u0001${input.sourceOwner.productId}\u0001${input.targetOwner.supplierId ?? ""}\u0001${input.targetOwner.productId}`,
-  ].join("\u0000");
+function findUniqueFieldFact(
+  facts: readonly SelectedSourceVariantProfileFact[],
+  field: string
+): SelectedSourceVariantProfileFact | null | undefined {
+  let found: SelectedSourceVariantProfileFact | null = null;
+  for (let index = 0; index < facts.length; index += 1) {
+    const fact = facts[index];
+    if (fact && fact.field === field) {
+      if (found !== null) return undefined;
+      found = fact;
+    }
+  }
+  return found;
 }
 
 function cachedFactsByField(
@@ -381,6 +774,7 @@ type SelectedSourceFieldComparisonInput = {
   categorySlug: string | null;
   sourceOwner: VariantPickerProfileOwner;
   targetOwner: VariantPickerProfileOwner;
+  isConflictFact?: (fact: SelectedSourceVariantProfileFact | null) => boolean;
 };
 
 type SelectedSourceFieldComparisonContext = {
@@ -474,7 +868,8 @@ function compareStandardOnlySelectedSourceField(
       message: `${field} is not offered as a choice and this supplier does not state it.`,
     });
   }
-  if (context.targetFactState === "unnormalized" || isConflictSelectedSourceFact(input.targetFact)) {
+  const checkConflict = input.isConflictFact ?? isConflictSelectedSourceFact;
+  if (context.targetFactState === "unnormalized" || checkConflict(input.targetFact)) {
     return buildFieldComparison({
       input,
       state: "unnormalized",
@@ -518,7 +913,8 @@ function isUnexpressedBlankColorChoice(
   const fact = input.sourceFact;
   if (!fact || !isAbsentColorChoice(fact)) return false;
   if (fact.originScope !== "variant" || fact.normalizationStatus !== "exact") return false;
-  if (isConflictSelectedSourceFact(fact)) return false;
+  const checkConflict = input.isConflictFact ?? isConflictSelectedSourceFact;
+  if (checkConflict(fact)) return false;
   const category = input.categorySlug;
   if (
     !category ||
@@ -558,7 +954,8 @@ function comparePreMeasurementSelectedSourceField(
   const standardOnly = compareStandardOnlySelectedSourceField(input, context);
   if (standardOnly) return standardOnly;
 
-  if ([input.sourceFact, input.targetFact].some(isConflictSelectedSourceFact)) {
+  const checkConflict = input.isConflictFact ?? isConflictSelectedSourceFact;
+  if (checkConflict(input.sourceFact) || checkConflict(input.targetFact)) {
     return buildFieldComparison({
       input,
       state: "unnormalized",
@@ -598,6 +995,13 @@ function comparePreMeasurementSelectedSourceField(
   );
   if (defaultableComparison) return defaultableComparison;
 
+  return compareUnavailableOrMissingSelectedSourceField(input, context);
+}
+
+function compareUnavailableOrMissingSelectedSourceField(
+  input: SelectedSourceFieldComparisonInput,
+  context: SelectedSourceFieldComparisonContext
+): SelectedSourceVariantFieldComparison | null {
   if (
     input.fieldPolicy.field === "color" &&
     context.sourceFactState === "ready" &&
@@ -1181,41 +1585,36 @@ function buildFieldComparison(input: {
 function classifyFieldComparisons(
   comparisons: readonly SelectedSourceVariantFieldComparison[]
 ): SelectedSourceVariantMatchClassification {
-  const hardComparisons = comparisons.filter(
-    comparison =>
-      comparison.role === "required" ||
-      comparison.role === "conditional" ||
-      comparison.role === "defaultable"
-  );
-
-  if (
-    hardComparisons.some(comparison =>
-      ["missing", "unnormalized"].includes(comparison.state)
-    )
-  ) {
-    return "normalization-needed";
+  let hasNotComparable = false;
+  let hasFallback = false;
+  let hasDefaulted = false;
+  let hasEquivalent = false;
+  for (const comparison of comparisons) {
+    if (
+      comparison.role !== "required" &&
+      comparison.role !== "conditional" &&
+      comparison.role !== "defaultable"
+    ) {
+      continue;
+    }
+    const state = comparison.state;
+    if (state === "missing" || state === "unnormalized") {
+      return "normalization-needed";
+    }
+    if (state === "absent" || state === "different") {
+      hasNotComparable = true;
+    } else if (state === "fallback") {
+      hasFallback = true;
+    } else if (state === "defaulted") {
+      hasDefaulted = true;
+    } else if (state === "equivalent") {
+      hasEquivalent = true;
+    }
   }
-
-  if (
-    hardComparisons.some(comparison =>
-      ["absent", "different"].includes(comparison.state)
-    )
-  ) {
-    return "not-comparable";
-  }
-
-  if (hardComparisons.some(comparison => comparison.state === "fallback")) {
-    return "fallback";
-  }
-
-  if (hardComparisons.some(comparison => comparison.state === "defaulted")) {
-    return "defaulted";
-  }
-
-  if (hardComparisons.some(comparison => comparison.state === "equivalent")) {
-    return "equivalent";
-  }
-
+  if (hasNotComparable) return "not-comparable";
+  if (hasFallback) return "fallback";
+  if (hasDefaulted) return "defaulted";
+  if (hasEquivalent) return "equivalent";
   return "exact";
 }
 
@@ -1223,26 +1622,15 @@ function buildDisclosureReasons(
   classification: SelectedSourceVariantMatchClassification,
   comparisons: readonly SelectedSourceVariantFieldComparison[]
 ): string[] {
-  const notableComparisons = comparisons.filter(comparison =>
-    [
-      "equivalent",
-      "defaulted",
-      "fallback",
-      "different",
-      "missing",
-      "unnormalized",
-      "absent",
-    ].includes(comparison.state)
-  );
-
-  if (notableComparisons.length === 0) {
-    return ["All required selected-source fields match."];
+  let reasons: string[] | null = null;
+  for (const comparison of comparisons) {
+    if (!NOTABLE_DISCLOSURE_STATES.has(comparison.state)) continue;
+    if (reasons === null) {
+      reasons = [selectedSourceClassificationSummary(classification)];
+    }
+    reasons.push(comparison.message);
   }
-
-  return [
-    selectedSourceClassificationSummary(classification),
-    ...notableComparisons.map(comparison => comparison.message),
-  ];
+  return reasons ?? ["All required selected-source fields match."];
 }
 
 function selectedSourceClassificationSummary(
@@ -1275,7 +1663,17 @@ function factsByFieldWithSignature(
   getFactSignature?: SelectedSourceFactSignature
 ): SelectedSourceFactLookup {
   const lookup = new Map<string, SelectedSourceVariantProfileFact>();
+  let hasDuplicate = false;
+  for (const fact of facts) {
+    if (lookup.has(fact.field)) {
+      hasDuplicate = true;
+      break;
+    }
+    lookup.set(fact.field, fact);
+  }
+  if (!hasDuplicate) return lookup;
 
+  lookup.clear();
   for (const fact of sortFactsBySignature(facts, getFactSignature)) {
     const existing = lookup.get(fact.field);
     lookup.set(
@@ -1411,13 +1809,42 @@ function selectedSourceFactConflictSummary(
   };
 }
 
+type ConflictInspectableFactValue = SelectedSourceVariantProfileFact["valueJson"];
+
+function valueJsonContainsConflict(
+  value: ConflictInspectableFactValue,
+  depth: number
+): boolean {
+  if (value === null || value === undefined) return false;
+  if (isTextValue(value)) return value.toLowerCase().includes("conflict");
+  if (!isObjectValue(value)) return false;
+  if (depth > 32) {
+    return normalizeCanonicalJsonText(value).toLowerCase().includes("conflict");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (valueJsonContainsConflict(item, depth + 1)) return true;
+    }
+    return false;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return normalizeCanonicalJsonText(value).toLowerCase().includes("conflict");
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key.toLowerCase().includes("conflict")) return true;
+    if (valueJsonContainsConflict(entry, depth + 1)) return true;
+  }
+  return false;
+}
+
 function isConflictSelectedSourceFact(
   fact: SelectedSourceVariantProfileFact | null
 ): boolean {
   if (!fact) return false;
   return (
     readNonBlankString(fact.normalizationStatus)?.toLowerCase() === "conflict" ||
-    normalizeCanonicalJsonText(fact.valueJson ?? "").toLowerCase().includes("conflict")
+    valueJsonContainsConflict(fact.valueJson, 0)
   );
 }
 

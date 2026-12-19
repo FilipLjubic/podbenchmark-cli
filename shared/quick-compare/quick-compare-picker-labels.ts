@@ -1,5 +1,5 @@
 import { isSupplierUnspecifiedColorIdentity, UNSPECIFIED_COLOR_LABEL } from "../suppliers/supplier-color-identity";
-import { NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE } from "../options/variant-picker-profile-evidence";
+import { NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE } from "../options/absent-color-choice";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import { readUnknownRecord, type UnknownRecord } from "../schemas/record";
 import { formatSizeTokenLabel } from "../sizing/size-token";

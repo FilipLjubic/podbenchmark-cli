@@ -15,8 +15,10 @@ type RankRange = {
 
 const SIZE_SCALE_RANKS = new Map<string, number>([
   ["apparel:adult", 1_000],
+  ["apparel:numeric", 1_500],
   ["apparel:adult-tall", 2_000],
   ["apparel:youth", 3_000],
+  ["apparel:height-cm", 3_500],
   ["apparel:toddler", 4_000],
   ["apparel:baby", 5_000],
   ["apparel:one-size", 6_000],
@@ -203,6 +205,13 @@ function resolveApparelSizeSortKey(
     return buildSortKey(
       "apparel:adult",
       resolveMappedRankRange(token, ADULT_SIZE_RANKS)
+    );
+  }
+
+  if (system === "numeric" || system === "height-cm") {
+    return buildSortKey(
+      `apparel:${system}`,
+      resolveNumericFootwearRankRange(token)
     );
   }
 

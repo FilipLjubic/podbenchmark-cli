@@ -116,7 +116,80 @@ export function assertSelectedSourceVariantFactsSignatureValid(
   facts: readonly SelectedSourceVariantProfileFact[],
   cache?: SelectedSourceFactSignatureCache
 ): void {
+  if (cache && tryValidateCachedFactsFast(facts, cache)) {
+    return;
+  }
   readSelectedSourceVariantFactMetrics(facts, cache);
+}
+
+function tryValidateCachedFactsFast(
+  facts: readonly SelectedSourceVariantProfileFact[],
+  cache: SelectedSourceFactSignatureCache
+): boolean {
+  const length = facts.length;
+  if (length > CANONICAL_JSON_MAX_CONTAINER_ENTRIES) {
+    throw new Error(
+      "Selected-source canonical JSON exceeds the bounded array limit."
+    );
+  }
+  let nodes = 1;
+  let keys = 0;
+  let bytes = length === 0 ? 2 : length + 1;
+  let firstContainer: object | null = null;
+  let secondContainer: object | null = null;
+  let extraContainers: Set<object> | null = null;
+  for (let index = 0; index < length; index += 1) {
+    if (!(index in facts)) {
+      throw new Error(
+        "Selected-source canonical JSON exceeds the bounded array limit."
+      );
+    }
+    const fact = facts[index];
+    if (!fact) return false;
+    const entry = cache.byFact.get(fact);
+    if (!entry) return false;
+    for (const container of entry.containers) {
+      if (container === firstContainer || container === secondContainer) {
+        throw new Error(
+          "Selected-source canonical JSON contains a cycle or shared object."
+        );
+      }
+      if (firstContainer === null) {
+        firstContainer = container;
+      } else if (secondContainer === null) {
+        secondContainer = container;
+      } else {
+        if (extraContainers === null) {
+          extraContainers = new Set([firstContainer, secondContainer]);
+        }
+        if (extraContainers.has(container)) {
+          throw new Error(
+            "Selected-source canonical JSON contains a cycle or shared object."
+          );
+        }
+        extraContainers.add(container);
+      }
+    }
+    keys += entry.keys;
+    if (keys > CANONICAL_JSON_MAX_KEYS) {
+      throw new Error(
+        "Selected-source canonical JSON exceeds the bounded key limit."
+      );
+    }
+    nodes += entry.nodes;
+    if (nodes > CANONICAL_JSON_MAX_NODES) {
+      throw new Error(
+        "Selected-source canonical JSON exceeds the bounded node limit."
+      );
+    }
+    bytes += entry.bytes;
+    if (bytes > CANONICAL_JSON_MAX_BYTES) {
+      throw new Error(
+        "Selected-source canonical JSON exceeds the bounded byte limit."
+      );
+    }
+  }
+  return true;
 }
 
 export function buildSelectedSourceVariantFactsSignature(
@@ -194,28 +267,116 @@ function selectedSourceVariantFactMetrics(
   return metrics;
 }
 
+const EMPTY_CONTAINERS: readonly object[] = [];
+const TRUSTED_CONTAINER_SIGNATURE_CACHE_LIMIT = 16_384;
+const trustedContainerFactSignatureCache = new Map<
+  string,
+  { signature: string; nodes: number; keys: number; bytes: number }
+>();
+
+function collectProjectionContainers(
+  projection: SignatureFactProjection
+): readonly object[] {
+  const root = projection.valueJson;
+  if (!isCanonicalJsonContainer(root)) return EMPTY_CONTAINERS;
+  const out: object[] = [];
+  const stack: object[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) break;
+    out.push(current);
+    if (Array.isArray(current)) {
+      for (let index = current.length - 1; index >= 0; index -= 1) {
+        const entry = current[index];
+        if (isCanonicalJsonContainer(entry)) stack.push(entry);
+      }
+      continue;
+    }
+    const entries = Object.values(current);
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const entry = entries[index];
+      if (isCanonicalJsonContainer(entry)) stack.push(entry);
+    }
+  }
+  return out;
+}
+
+function renderPrimitiveSelectedSourceVariantFact(
+  projection: SignatureFactProjection,
+  ownerFact: SelectedSourceVariantProfileFact
+): SelectedSourceFactSignatureMetrics {
+  const signature =
+    `{"confidence":${readCanonicalScalarToken(projection.confidence)}` +
+    `,"evidencePath":${readCanonicalScalarToken(projection.evidencePath)}` +
+    `,"field":${readCanonicalScalarToken(projection.field)}` +
+    `,"normalizationStatus":${readCanonicalScalarToken(projection.normalizationStatus)}` +
+    `,"normalizedValue":${readCanonicalScalarToken(projection.normalizedValue)}` +
+    `,"numericValue":${readCanonicalScalarToken(projection.numericValue)}` +
+    `,"originScope":${readCanonicalScalarToken(projection.originScope)}` +
+    `,"rawValue":${readCanonicalScalarToken(projection.rawValue)}` +
+    `,"source":${readCanonicalScalarToken(projection.source)}` +
+    `,"sourceAxisKey":${readCanonicalScalarToken(projection.sourceAxisKey)}` +
+    `,"state":${readCanonicalScalarToken(projection.state)}` +
+    `,"valueJson":${readCanonicalScalarToken(projection.valueJson)}}`;
+  const bytes = utf8ByteLength(signature);
+  if (bytes > CANONICAL_JSON_MAX_BYTES) {
+    throw new Error(
+      "Selected-source canonical JSON exceeds the bounded byte limit."
+    );
+  }
+  return {
+    signature,
+    nodes: 13,
+    keys: 12,
+    bytes,
+    containers: EMPTY_CONTAINERS,
+    ownerFact,
+  };
+}
+
 function selectedSourceVariantFactMetricsForProjection(
   fact: SelectedSourceVariantProfileFact,
   projection: SignatureFactProjection,
   cache: SelectedSourceFactSignatureCache | undefined
 ): SelectedSourceFactSignatureMetrics {
+  if (!isCanonicalJsonContainer(projection.valueJson)) {
+    return renderPrimitiveSelectedSourceVariantFact(projection, fact);
+  }
   if (cache && jsonTrustedFacts.has(fact)) {
     const key = JSON.stringify(projection);
-    const cached = key === undefined ? undefined : cache.byContent.get(key);
-    if (cached) {
-      return cached.ownerFact === fact
-        ? cached
-        : {
-            ...cached,
-            ownerFact: fact,
-            containers: isCanonicalJsonContainer(projection.valueJson)
-              ? [projection.valueJson]
-              : [],
-          };
+    if (key !== undefined) {
+      const cached = cache.byContent.get(key);
+      if (cached) {
+        if (cached.ownerFact === fact) return cached;
+        return {
+          ...cached,
+          ownerFact: fact,
+          containers: collectProjectionContainers(projection),
+        };
+      }
+      const sharedCached = trustedContainerFactSignatureCache.get(key);
+      if (sharedCached) {
+        const metrics: SelectedSourceFactSignatureMetrics = {
+          ...sharedCached,
+          containers: collectProjectionContainers(projection),
+          ownerFact: fact,
+        };
+        cache.byContent.set(key, metrics);
+        return metrics;
+      }
+      const metrics = renderSelectedSourceVariantFact(projection, fact);
+      cache.byContent.set(key, metrics);
+      if (trustedContainerFactSignatureCache.size >= TRUSTED_CONTAINER_SIGNATURE_CACHE_LIMIT) {
+        trustedContainerFactSignatureCache.clear();
+      }
+      trustedContainerFactSignatureCache.set(key, {
+        signature: metrics.signature,
+        nodes: metrics.nodes,
+        keys: metrics.keys,
+        bytes: metrics.bytes,
+      });
+      return metrics;
     }
-    const metrics = renderSelectedSourceVariantFact(projection, fact);
-    if (key !== undefined) cache.byContent.set(key, metrics);
-    return metrics;
   }
   return renderSelectedSourceVariantFact(projection, fact);
 }

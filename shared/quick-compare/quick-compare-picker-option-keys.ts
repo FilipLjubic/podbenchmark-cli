@@ -139,9 +139,13 @@ function optionIdentitiesEqual(
 ): boolean {
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
+    const leftValue = left[index];
+    const rightValue = right[index];
     if (
-      left[index]!.field !== right[index]!.field ||
-      left[index]!.valueKey !== right[index]!.valueKey
+      leftValue === undefined ||
+      rightValue === undefined ||
+      leftValue.field !== rightValue.field ||
+      leftValue.valueKey !== rightValue.valueKey
     ) {
       return false;
     }

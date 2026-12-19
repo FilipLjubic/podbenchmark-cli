@@ -7,12 +7,18 @@ import {
 
 const COMMAND_TOOLS = {
   alerts: "prepare_price_alert",
+  audit: "audit_catalog",
   search: "search_products",
   categories: "list_categories",
+  deadlines: "check_order_deadlines",
+  fallback: "find_fallback_supplier",
+  "plan-breakeven": "calculate_plan_breakeven",
+  "printify-providers": "compare_printify_providers",
   product: "get_product",
   options: "get_product_options",
   fit: "check_design_fit",
   compare: "compare_product",
+  matrix: "compare_options",
   price: "compare_product",
   suppliers: "list_suppliers",
   supplier: "get_supplier",

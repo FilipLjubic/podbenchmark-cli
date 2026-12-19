@@ -412,12 +412,14 @@ function familyFromHexes(hexes: readonly string[]): ColorFamily | null {
   });
 }
 
-const HUE_BANDS: readonly {
+type HueBand = {
   below: number;
   family: ColorFamily;
   light?: { above: number; family: ColorFamily };
   dark?: { below: number; family: ColorFamily };
-}[] = [
+};
+
+const HUE_BANDS: readonly [HueBand, ...HueBand[]] = [
   { below: 20, family: "red", light: { above: 0.75, family: "pink" } },
   { below: 45, family: "red", light: { above: 0.68, family: "orange" } },
   { below: 80, family: "orange" },
@@ -446,7 +448,7 @@ function familyFromOklch(color: {
   if (hue >= 20 && hue < 100 && lightness < 0.55 && chroma < 0.16) {
     return "brown";
   }
-  const band = HUE_BANDS.find(candidate => hue < candidate.below) ?? HUE_BANDS[0]!;
+  const band = HUE_BANDS.find(candidate => hue < candidate.below) ?? HUE_BANDS[0];
   if (band.light && lightness > band.light.above) return band.light.family;
   if (band.dark && lightness < band.dark.below) return band.dark.family;
   return band.family;

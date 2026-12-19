@@ -246,6 +246,8 @@ function ordinalOrder(token: string): SizeOrder | null {
 
 const APPAREL_SIZE_FAMILY_LABELS = {
   "adult-range": "Adult",
+  numeric: "Size",
+  "height-cm": "",
   headwear: "",
   "sock-range": "",
 } as const satisfies Readonly<Record<string, string>>;
@@ -261,9 +263,11 @@ function formatApparelSizeLabel(parts: readonly string[]): string | null {
   const familyLabel =
     lookupApparelSizeFamilyLabel(family) ?? formatTokenLabel(family);
   const sizeLabels = sizes.map(size =>
-    formatApparelSizeToken(
-      family === "youth" ? size.replace(/^y(?=\d*x{0,3}[sml]$)/, "") : size
-    )
+    family === "height-cm"
+      ? `${size} cm`
+      : formatApparelSizeToken(
+          family === "youth" ? size.replace(/^y(?=\d*x{0,3}[sml]$)/, "") : size
+        )
   );
   return [familyLabel, ...sizeLabels].filter(Boolean).join(" ") || null;
 }

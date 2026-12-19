@@ -1,6 +1,6 @@
 {
   "name": "podbenchmark",
-  "version": "0.1.8",
+  "version": "0.2.0",
   "description": "Compare print-on-demand suppliers for the exact size, color and print you sell: product cost, shipping, delivered total and delivery time for the US, UK, Germany, Canada and Australia. Close alternatives are shown separately.",
   "type": "module",
   "bin": {
@@ -81,7 +81,6 @@
     "simpleprint",
     "printdoors",
     "aop",
-    "printedsimply",
     "ownprint"
   ],
   "homepage": "https://podbenchmark.com/tools/cli",

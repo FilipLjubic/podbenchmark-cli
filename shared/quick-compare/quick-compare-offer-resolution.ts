@@ -13,7 +13,7 @@ import type {
   OfferSemanticBand,
   OfferSemanticFitness,
 } from "../options/offer-semantic-fitness";
-import { compareSelectedSourceVariantOptionFit } from "../options/selected-source-variant-matching";
+import { compareSelectedSourceVariantOptionFit } from "../options/selected-source-variant-matching/ranking";
 import { readCanonicalQuickCompareVariantPickerOptionKeyValues } from "./quick-compare-picker-option-keys";
 import { billedTotalMinor } from "./cheapest-claim";
 

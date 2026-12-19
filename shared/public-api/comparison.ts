@@ -207,6 +207,34 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .describe(
         "Share of the sale the seller keeps, 0 to 1; null when the sale is zero."
       ),
+    breakevenPrice: z
+      .number()
+      .nonnegative()
+      .nullable()
+      .optional()
+      .describe(
+        "Lowest selling price covering supplier cost, fees and deducted duty at zero profit; null when unavailable."
+      ),
+    breakevenRoas: z
+      .number()
+      .nonnegative()
+      .nullable()
+      .optional()
+      .describe(
+        "Selling price divided by profit before ad spend; null when profit is zero or negative."
+      ),
+    setupFeeExcluded: z
+      .literal(true)
+      .optional()
+      .describe(
+        "One-time setup or digitisation charges stay out of per-order profit."
+      ),
+    separateSetupFeeNote: z
+      .string()
+      .optional()
+      .describe(
+        "The listed one-time setup charge and its scope, kept separate from per-order profit."
+      ),
   }),
   z.strictObject({
     status: z
@@ -217,6 +245,18 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .describe(
         "Why: the supplier cost is unknown, the platform fees are unavailable, or the target margin cannot be reached."
       ),
+    breakevenPrice: z
+      .number()
+      .nonnegative()
+      .nullable()
+      .optional()
+      .describe("Always null when profit is unavailable."),
+    breakevenRoas: z
+      .number()
+      .nonnegative()
+      .nullable()
+      .optional()
+      .describe("Always null when profit is unavailable."),
   }),
 ]);
 const offerSchema = z.strictObject({
@@ -541,6 +581,25 @@ const profitSchema = z.discriminatedUnion("status", [
       .nullable()
       .describe(
         "The date of the fee research in use, as `YYYY-MM-DD`; null when unknown."
+      ),
+    assumptions: z
+      .strictObject({
+        shopLocationDefaulted: z
+          .literal(true)
+          .describe(
+            "True when shopLocation was omitted and defaulted to the destination."
+          ),
+        assumedShopLocation: z
+          .enum(TARGET_DESTINATIONS)
+          .describe("The destination used as the shop country."),
+      })
+      .optional()
+      .describe("Assumptions used to calculate profit."),
+    buyerImportWarning: z
+      .string()
+      .optional()
+      .describe(
+        "Buyer-side import duty or VAT that may apply on cross-border orders to this destination."
       ),
   }),
 ]);

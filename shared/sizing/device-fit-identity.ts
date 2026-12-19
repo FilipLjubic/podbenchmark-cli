@@ -260,7 +260,7 @@ function titleizeDeviceToken(value: string): string {
 			if (tSeries) return `${tSeries[1]}T`;
 			if (/^\d/.test(part)) return part;
 			if (part.length <= 2) return part.toUpperCase();
-			return part[0]!.toUpperCase() + part.slice(1);
+			return part.charAt(0).toUpperCase() + part.slice(1);
 		})
 		.join(" ");
 }

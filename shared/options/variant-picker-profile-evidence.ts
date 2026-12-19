@@ -4,6 +4,17 @@ import { createNormalizedVariantSizeValue } from "../sizing/variant-size-normali
 import { resolveProductScopedSizeNormalizationRule } from "../sizing/size-normalization-registry";
 import { HEADWEAR_MATCHING_CATEGORIES } from "./variant-picker-policy";
 import { isNonBlankString, isTextValue } from "../kernel/text";
+import {
+  isAbsentColorChoice,
+  NO_BLANK_COLOR_OPTION_KIND,
+  NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE,
+} from "./absent-color-choice";
+
+export {
+  isAbsentColorChoice,
+  NO_BLANK_COLOR_OPTION_KIND,
+  NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE,
+};
 
 export type VariantPickerProfileEvidence = {
   field: string;
@@ -14,24 +25,6 @@ export type VariantPickerProfileEvidence = {
   source?: string | null;
   evidencePath?: string | null;
 };
-
-export const NO_BLANK_COLOR_OPTION_KIND = "no-blank-color-option";
-export const NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE =
-  `color:${NO_BLANK_COLOR_OPTION_KIND}`;
-
-/**
- * A supplier-proven absent color choice is matching evidence, not a color a seller
- * picks: where the color control is optional it takes no part in an option's identity.
- */
-export function isAbsentColorChoice(value: {
-  field: string;
-  normalizedValue: string | null;
-}): boolean {
-  return (
-    value.field === "color" &&
-    value.normalizedValue === NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE
-  );
-}
 
 export function isTShirtPickerProfileEvidenceReady(
   evidence: VariantPickerProfileEvidence,

@@ -2,7 +2,7 @@
 
 [![POD Benchmark MCP server](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark/badges/score.svg)](https://glama.ai/mcp/connectors/com.podbenchmark/podbenchmark)
 
-Compare the same print-on-demand product across suppliers from your terminal or an AI agent. Pick the exact size, color and print you sell, plus where your buyers live (the US, UK, Germany, Canada or Australia), to get product cost, shipping, delivered total and delivery time for that configuration. When a supplier doesn't carry that exact product, close alternatives are listed separately. Checks prices and shipping across Printify, Printful, Gelato, Prodigi, AOP+, Art of Where, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Built for sellers, developers and AI agents.
+Compare the same print-on-demand product across suppliers from your terminal or an AI agent. Pick the exact size, color and print you sell, plus where your buyers live (the US, UK, Germany, Canada or Australia), to get product cost, shipping, delivered total and delivery time for that configuration. When a supplier doesn't carry that exact product, close alternatives are listed separately. Checks prices and shipping across Printify, Printful, Gelato, Prodigi, Apliiq, Art of Where, Artelo, BurgerPrints, Contrado, CustomCat, Dreamship, FinerWorks, Fourthwall, Gearment, Gooten, Inkthreadable, JetPrint, Lumaprints, Merchize, PODpartner, Papello, Podbase, Print Melon, PrintKK, PrintShrimp, Printoteca, Printseekers, Promio, ShineOn, Shirtigo, Subliminator, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Built for sellers, developers and AI agents.
 
 ```sh
 npx podbenchmark compare bella-canvas-3001 --size m --color black --to US
@@ -101,8 +101,6 @@ Destinations: `US`, `GB`, `DE`, `CA`, `AU`. Currencies: `USD`, `EUR`, `GBP`, `CA
 
 ## Will a design fit?
 
-`fit` is in the local CLI source (`packages/cli`) and is not yet in the published npm release.
-
 ```sh
 podbenchmark fit gildan-64000 --color Black --size L --width 30 --height 40 --unit cm --to US
 ```
@@ -178,11 +176,25 @@ podbenchmark suppliers                                  # the suppliers compared
 podbenchmark supplier printful                          # plans, fees, branding, who handles support and refunds
 podbenchmark supplier printify --locations --country US # where it reports printing
 podbenchmark supplier printify --providers              # a marketplace's print providers
+podbenchmark supplier printify --signals                # dated quality and operating signals
 podbenchmark supplier printify --prices --vs printful   # how many products each is cheapest for, and by how much
 podbenchmark guide mugs --on etsy                       # which suppliers fit your shop, with dated reasons
+podbenchmark fallback bella-canvas-3001 --from printful --to US,GB --choice size=m --choice color=black
+podbenchmark audit --item bella-canvas-3001 --item gildan-5000 --from printful --to US,GB
+podbenchmark deadlines --to GB --season christmas-2026 --target-date 2026-12-20
+podbenchmark matrix bella-canvas-3001 --select size=m,color=black --select size=l,color=black --to US,GB
+podbenchmark printify-providers --to US --category t-shirts --sort cheapest
+podbenchmark plan-breakeven printify --to US --billing annual --item bella-canvas-3001:100:size=m,color=black
 ```
 
 `alerts` returns a link to review your choices and sign up. Enter your email on the site.
+
+- `fallback` finds backup suppliers across 1 to 5 destinations from a product id, `--url` or `--query`, with `--from`, `--choice key=val`, `--similar` and optional artwork dimensions.
+- `audit` compares up to 25 products against `--from` (via `--file <path>`, stdin JSON with `--file -` or repeated `--item` flags) and weighs one supplier against regional split routing.
+- `deadlines` checks published holiday cutoffs, Lunar New Year closures, normal arrival estimates (`--target-date`) and handoff-lag caveats.
+- `matrix` puts multiple configurations or destinations in one table (`--select key=val,key=val` or `--file`).
+- `printify-providers` ranks Printify print providers by performance score, in-stock and cheapest shares, delivery days, quality notes, held providers, retired aliases and Printify Choice routing (`--provider`, `--category`, `--technology`, `--no-choice`, `--sort score|cheapest|delivery|in_stock`, `--limit`).
+- `plan-breakeven` checks whether a paid plan pays for itself across your monthly mix (`--billing monthly|annual`, repeated `--item <id-or-query>:<monthlyOrders>[:k=v,k2=v2]`, or `--file <path>` / stdin JSON), with the plan fee, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and a recommendation.
 
 `guide` takes `t-shirts`, `hoodies`, `mugs`, `wall-art`, `stickers` or `phone-cases`, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`.
 
@@ -293,7 +305,7 @@ The same tools are available to MCP clients over streamable HTTP at `https://pod
 
 Claude Code: `claude mcp add --transport http podbenchmark https://podbenchmark.com/api/mcp`. Codex: `codex mcp add podbenchmark --url https://podbenchmark.com/api/mcp`. Manus: open Connectors, add a custom MCP server, and paste the URL. Cursor: install it from [cursor.directory](https://cursor.directory/plugins), or add the server to `~/.cursor/mcp.json` with the config above.
 
-On an [EmDash](https://emdashcms.com) site, install [`@podbenchmark.com/podbenchmark`](https://plugins.emdashcms.com/plugins/@podbenchmark.com/podbenchmark) from the admin's Registry, then turn on its MCP tools to give the site's AI agent the same tools. Its source is in [`packages/emdash-plugin`](packages/emdash-plugin).
+On an [EmDash](https://emdashcms.com) site, [`@podbenchmark.com/podbenchmark`](https://plugins.emdashcms.com/plugins/@podbenchmark.com/podbenchmark) can still be installed from the registry if previously published; its source was retired from this repository.
 
 ## HTTP API
 
@@ -314,12 +326,20 @@ curl -X POST https://podbenchmark.com/api/v1/tools/compare_product \
 | `list_categories` | Categories with product counts and starting prices. Pages like `search_products`. |
 | `get_product` | A product's specs, print methods, questions and similar products. |
 | `get_product_options` | The sizes, colors and other choices a product comes in, as options with a `key` and `choices`. Pages with `limit` (up to 100) and `offset`. |
-| `compare_product` | Every supplier's product cost, shipping, delivered total and delivery days for one option (`optionKey` or `choices`). Add `sellingPrice` or `targetMargin` with `salesChannel` and `shopLocation` for what you keep. |
+| `compare_product` | Every supplier's product cost, shipping, delivered total and delivery days for one option (`optionKey` or `choices`). Add `sellingPrice` or `targetMargin` with `salesChannel` and `shopLocation` for what you keep, breakeven price and breakeven ROAS. |
+| `compare_options` | Delivered totals, delivery days, cheapest per row and close substitutions across multiple options or destinations for one product. |
+| `check_design_fit` | Upright print-area fit, DPI, scaling warnings, stock and single-placement price across suppliers and providers. |
+| `prepare_price_alert` | Signup link to watch a supplier, category or product for price changes. |
 | `resolve_supplier_link` | The product behind a supplier's product link. |
 | `list_suppliers` | Suppliers we compare. |
-| `get_supplier` | A supplier's plans, fees, branding, support, print locations and print providers. |
+| `get_supplier` | A supplier's plans, fees, branding, support, print locations, print providers and dated `seller_signals`. |
 | `get_supplier_prices` | Where a supplier is cheapest, overall, by category or against one other supplier. |
 | `supplier_guide` | Suppliers that fit a product type and shop, with dated reasons. |
+| `find_fallback_supplier` | Backup suppliers across 1 to 5 destinations with cost and delivery differences, optional artwork fit, similar blanks and switching risks. |
+| `audit_catalog` | Compares up to 25 products against your current supplier, with per-SKU savings and single-supplier vs regional split routing. |
+| `check_order_deadlines` | Published holiday cutoffs, Lunar New Year closures, normal arrival estimates and observed handoff-lag caveats. |
+| `compare_printify_providers` | Printify print providers by score, shipping, delivery days, in-stock and cheapest shares, quality notes, held providers, retired aliases and Printify Choice routing. |
+| `calculate_plan_breakeven` | Whether a paid plan pays for itself on a monthly product mix: plan fees, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and recommendation. |
 
 Every answer is `{"ok": true, …}`, or `{"ok": false, "error": {"code", "message", "retryable"}}` with an HTTP error status: `invalid_input` (400), `invalid_option` (422), `not_found` or `product_not_found` (404), `rate_limited` (429, with `Retry-After`) and `unavailable` (503). An optional field sent as `null`, `""` or `{}` counts as not sent. Each client can make 120 requests a minute.
 
@@ -327,7 +347,7 @@ Every answer is `{"ok": true, …}`, or `{"ok": false, "error": {"code", "messag
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success. Unknown prices still exit 0; they show as `—` (or `null` in JSON). |
+| `0` | Success. Unknown prices still exit 0; they show as `-` (or `null` in JSON). |
 | `1` | Bad command, flags or option values (for example `--to FR`, or a size the product does not come in; the error lists the valid ones). |
 | `2` | Nothing to compare: unknown product, a supplier link that could not be matched, or no supplier offers. |
 | `3` | The service could not be reached, did not answer within 30 seconds, is unavailable, or rate-limited you (the message says how long to wait). |
@@ -337,7 +357,7 @@ With `--json` (or when piped), failures print the error as JSON on stdout (`{"ok
 ## About the numbers
 
 - Prices are supplier quotes checked on the dates shown (`Prices checked …`), in the destination's currency, before sales tax. Delivered is product plus shipping. Cheapest and price gaps add any duty the supplier bills; duty the buyer pays on delivery is left out. Supplier-billed duty is shown separately: an established amount (including zero), one labelled estimate, or unverified. Profit deducts established duty or a converted estimate and retains its qualification. Estimated/unverified duty and conditional design/setup prices do not establish a best-profit winner or gap, including in target-margin mode.
-- A price we do not have shows as `—`. It is never counted as zero and never as the cheapest.
+- A price we do not have shows as `-`. It is never counted as zero and never as the cheapest.
 - Printify is a marketplace: each row shows the print provider it would route the order to ("via Printify Choice"). Use `--supplier printify` to see every provider.
 - A product a supplier does not list for your destination or size is not in the table.
 - Profit figures use platform fee research with its check date (`Etsy fees checked …`), as an estimate before tax.

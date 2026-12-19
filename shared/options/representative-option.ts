@@ -1049,8 +1049,12 @@ export function compareRepresentativeTypicalChoiceRanks(
   left: readonly number[],
   right: readonly number[]
 ): number {
-  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const difference = compareRankValues(left[index]!, right[index]!);
+  const sharedLength = Math.min(left.length, right.length);
+  for (let index = 0; index < sharedLength; index += 1) {
+    const leftValue = left[index];
+    const rightValue = right[index];
+    if (leftValue === undefined || rightValue === undefined) continue;
+    const difference = compareRankValues(leftValue, rightValue);
     if (difference !== 0) return difference;
   }
   return left.length - right.length;

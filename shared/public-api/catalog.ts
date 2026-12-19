@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CurrencySchema } from "../pricing/schema";
 import { canonicalPathSegmentSchema } from "../product-search/identity-schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
+import { publishedQualityEntitySchema } from "../quality-signals/contract";
 import { SPEC_FACETS } from "../site/spec-facets";
 import { CATEGORIES_PAGE_LIMIT_MAX } from "../site/contracts";
 import {
@@ -349,6 +350,12 @@ export const getProductOutputSchema = publicResult({
     .int()
     .nonnegative()
     .describe("How many similar products exist in total."),
+  qualitySignals: publishedQualityEntitySchema
+    .nullable()
+    .optional()
+    .describe(
+      "Dated non-verbatim product quality and seller-report signals when available; null when none are compiled yet."
+    ),
 });
 
 export const resolveSupplierLinkInputSchema = z.strictObject({

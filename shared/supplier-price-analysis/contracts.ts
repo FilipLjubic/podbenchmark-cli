@@ -154,7 +154,9 @@ export type SupplierPriceAnalysisProduct = {
  */
 export type SupplierPriceAnalysisCohort = {
   schemaVersion: 4;
+  /** Scope and read time; the same catalog state gives the same id. */
   id: string;
+  /** When its supplier products were last read from their suppliers, not when it was built. */
   readAt: string;
   /** Null prepares all suppliers once; a value restricts catalog discovery. */
   supplierId: string | null;

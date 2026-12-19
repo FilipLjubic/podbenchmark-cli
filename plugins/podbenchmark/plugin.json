@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "podbenchmark",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Compare print-on-demand (POD) product cost, shipping and delivered totals by exact size, color and print for buyers in the US, UK, Germany, Canada or Australia. When a supplier doesn't carry the exact product, close alternatives appear separately. Covers suppliers including Printify, Printful, Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Find which supplier costs less for T-shirts, hoodies and mugs by comparing product prices, shipping costs, total delivered cost and delivery estimates for your customers' country.",
   "author": {
     "name": "Filip Ljubic",
@@ -96,7 +96,12 @@
           "Compare shipping costs and delivered totals",
           "Compare supplier delivery estimates",
           "Choose supported sizes and colors",
-          "Estimate what you keep per sale after platform fees"
+          "Estimate what you keep per sale after platform fees",
+          "Show breakeven price, breakeven ROAS, and separate setup-fee notes",
+          "Find backup fallback suppliers across 1 to 5 destinations",
+          "Audit up to 25 catalog products for single-supplier vs regional split routing",
+          "Check holiday order deadlines, factory closures, and handoff-lag caveats",
+          "Inspect dated supplier quality and operating signals"
         ],
         "websiteURL": "https://podbenchmark.com",
         "supportURL": "https://podbenchmark.com/terms#contact",
@@ -149,6 +154,24 @@
               "prompt": "I use Printful and sell Bella+Canvas 3001 in black adult M on Etsy for 25 EUR from a German shop, shipping to Germany. Which supplier leaves me the most? Select Printify and show where I can continue.",
               "tools_triggered": "search_products, get_product_options, compare_product",
               "expected_behavior": "Pass yourSupplier, sellingPrice, salesChannel, and shopLocation only because the seller said them. Show You keep per supplier with the seller's supplier first and each other row's difference per sale. Missing costs or fees stay unknown, never zero. Printify details show the matching cost equation, plan, evidence date, product link, and configured referral action with disclosure. Clicking the referral is user-initiated; commissions do not affect ranking."
+            },
+            {
+              "description": "Find a backup supplier across multiple markets",
+              "prompt": "Printful is out of stock on Bella+Canvas 3001 in black adult M. Find backup suppliers covering the US and UK with cost and delivery deltas and similar blanks kept separate.",
+              "tools_triggered": "find_fallback_supplier",
+              "expected_behavior": "Call find_fallback_supplier with currentSupplier printful, destinations US and GB, choices for M black, and includeSimilarBlanks true. Show per-destination cost and delivery deltas, dated quality risk summaries, and list similar blanks separately from exact matches. Missing quotes remain unavailable."
+            },
+            {
+              "description": "Audit a multi-SKU catalog for regional split routing",
+              "prompt": "Audit Bella+Canvas 3001 (100 US, 40 GB monthly) and Gildan 5000 (60 US, 30 GB monthly) against Printful to see whether one supplier or a regional split saves more.",
+              "tools_triggered": "audit_catalog",
+              "expected_behavior": "Call audit_catalog with both items, their monthlyUnitsByDestination values, currentSupplier printful, and destinations US and GB. Keep currencies separate unless a single currency is requested, show singleSupplierBest vs regionalSplitBest, list top switches, and disclose skipped or unknown pairs."
+            },
+            {
+              "description": "Check holiday order deadlines and closures",
+              "prompt": "Check Christmas 2026 order deadlines for apparel shipped to the UK if an order needs to arrive by 2026-12-20.",
+              "tools_triggered": "check_order_deadlines",
+              "expected_behavior": "Call check_order_deadlines with destination GB, season christmas-2026, productGroup apparel, and targetDate 2026-12-20. Keep published officialCutoffs separate from normal arrivalEstimates, include holiday closures and observed handoff-lag caveats, and list suppliers with no published cutoff."
             }
           ],
           "negative": [
@@ -171,7 +194,7 @@
         }
       },
       "publication": {
-        "release_notes": "Initial product search, supported configuration lookup, and interactive supplier comparison."
+        "release_notes": "Added Wave 1 decision primitives: fallback supplier lookup, catalog audit, holiday order deadlines, dated supplier quality signals, breakeven price/ROAS notes, and the seller-decisions skill."
       }
     }
   }

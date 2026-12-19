@@ -1,13 +1,17 @@
-import { selectedSourceStructuredFallbackCompletionFact } from "../options/selected-source-variant-matching/structured-facts";
 import type { ProductSpecs } from "../schemas/product-data";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import {
   formatQuickComparePickerValueLabel,
   formatQuickComparePricedSizeLabel,
 } from "./quick-compare-picker-labels";
-import { NO_BLANK_COLOR_OPTION_KIND } from "../options/variant-picker-profile-evidence";
+import { NO_BLANK_COLOR_OPTION_KIND } from "../options/absent-color-choice";
 import { soleMember } from "../kernel/sole-member";
 import { readWallArtLayoutToken } from "../sizing/wall-art-layout";
+
+const QUANTITY_FALLBACK_COMPLETION_FIELD =
+  "__selectedSourceStructuredFallbackComplete:quantity";
+const QUANTITY_FALLBACK_COMPLETION_VALUE =
+  "structured-fallback-complete:quantity";
 
 /**
  * What a summary-selected price was quoted for. A summary row prices one stored
@@ -244,10 +248,11 @@ export function buildQuickComparePricedBasis(
     quantityValue === null
       ? null
       : readQuickCompareQuantityCount(quantityValue);
-  const completion = selectedSourceStructuredFallbackCompletionFact("quantity");
-  const owesQuantity = source.facts.some(fact =>
-    fact.field === "quantity" ||
-    (fact.field === completion.field && fact.normalizedValue === completion.normalizedValue)
+  const owesQuantity = source.facts.some(
+    fact =>
+      fact.field === "quantity" ||
+      (fact.field === QUANTITY_FALLBACK_COMPLETION_FIELD &&
+        fact.normalizedValue === QUANTITY_FALLBACK_COMPLETION_VALUE)
   );
   const quantity: QuickComparePricedBasis["quantity"] | undefined =
     count !== null

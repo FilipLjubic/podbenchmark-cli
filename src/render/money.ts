@@ -12,9 +12,9 @@ const formatter = (currency: string) => {
   return created;
 };
 
-export const UNKNOWN = "—";
+export const UNKNOWN = "-";
 
-/** A price; unknown is "—", never 0. */
+/** A price; unknown is "-", never 0. */
 export const money = (amount: number | null | undefined, currency: string) =>
   amount === null || amount === undefined
     ? UNKNOWN

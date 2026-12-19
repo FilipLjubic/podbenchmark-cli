@@ -54,14 +54,42 @@ export function selectNearestAvailableValue(input: {
   evaluateTargetVariant?: SelectedSourceTargetVariantEvaluator;
 }): SelectedSourceNearestValue | null {
   const evaluate =
-    input.evaluateTargetVariant ?? createSelectedSourceTargetVariantEvaluator();
+    input.evaluateTargetVariant ??
+    createSelectedSourceTargetVariantEvaluator({ cacheEquivalentFacts: true });
+  const sources = deduplicateEquivalentProfiles(
+    input.sources,
+    evaluate.getCrossProductEquivalentFactsIdentity ??
+      evaluate.getEquivalentFactsIdentity
+  );
+  const targets = deduplicateEquivalentProfiles(
+    input.targets,
+    evaluate.getEquivalentFactsIdentity
+  );
   let agreed: SelectedSourceNearestValue | null = null;
-  for (const source of input.sources) {
-    const nearest = nearestForSource(source, input.targets, input.policy, evaluate);
+  for (const source of sources) {
+    const nearest = nearestForSource(source, targets, input.policy, evaluate);
     if (!nearest || (agreed && !sameValue(agreed, nearest))) return null;
     agreed = nearest;
   }
   return agreed;
+}
+
+function deduplicateEquivalentProfiles(
+  profiles: readonly SelectedSourceVariantProfileInput[],
+  getEquivalentFactsIdentity:
+    | SelectedSourceTargetVariantEvaluator["getEquivalentFactsIdentity"]
+    | undefined
+): readonly SelectedSourceVariantProfileInput[] {
+  if (!getEquivalentFactsIdentity || profiles.length <= 1) return profiles;
+  const seen = new Set<number>();
+  const unique: SelectedSourceVariantProfileInput[] = [];
+  for (const profile of profiles) {
+    const identity = getEquivalentFactsIdentity(profile.facts, profile);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    unique.push(profile);
+  }
+  return unique;
 }
 
 function nearestForSource(

@@ -45,7 +45,7 @@ export const fitCommand=Command.make("fit",{
       renderTable(["PRINTER","SIZE","AREA (mm)","ROOM","FILE","STOCK","TOTAL","NOTES"].map(header=>({header})),
         data.rows.map(r=>({cells:[
           r.provider ? r.provider+" ("+r.supplierId+")":r.supplierId, r.size,
-          r.areaMm?r.areaMm.width+" × "+r.areaMm.height:"unknown",r.room??"—",r.file??"—",r.stock,
+          r.areaMm?r.areaMm.width+" × "+r.areaMm.height:"unknown",r.room??"-",r.file??"-",r.stock,
           money(r.quote?.deliveredTotal,data.currency),
           [r.scalingWarning && "may resize", r.minimumDpi && r.minimumDpi+" DPI min",r.conflicts.length>0&&"conflicts with "+r.conflicts.join(", ")].filter(Boolean).join(" · ")
         ]})),session.style.dim),

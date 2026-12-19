@@ -1,8 +1,11 @@
 import type { z } from "zod";
+import { auditCatalogTool } from "./catalog-audit";
+import { checkOrderDeadlinesTool } from "./deadlines";
 import { checkDesignFit } from "./design-fit";
+import { findFallbackSupplierTool } from "./fallback";
+import { calculatePlanBreakevenTool } from "./plan-breakeven";
 import { preparePriceAlert } from "./price-alert";
-import { TARGET_DESTINATIONS } from "../kernel/enums";
-import { formatSupplierList } from "../kernel/suppliers";
+import { comparePrintifyProvidersTool } from "./printify-providers";
 import {
   getProductInputSchema,
   getProductOutputSchema,
@@ -32,9 +35,6 @@ import {
   supplierGuideOutputSchema,
 } from "./suppliers";
 
-const SUPPLIERS = formatSupplierList("and");
-const DESTINATIONS = `Supported destinations: ${TARGET_DESTINATIONS.join(", ")}.`;
-
 /**
  * Every public capability. MCP registers each entry as a tool; the CLI maps
  * commands onto the same names; the site serves each at
@@ -43,7 +43,8 @@ const DESTINATIONS = `Supported destinations: ${TARGET_DESTINATIONS.join(", ")}.
 export const PUBLIC_TOOLS = {
   search_products: {
     title: "Search POD Benchmark products",
-    description: `Use this when a seller wants to find a print-on-demand (POD) product to compare across suppliers such as ${SUPPLIERS}. Search by product type such as T-shirt, hoodie or mug, or by brand and model such as Bella+Canvas 3001 or Gildan 5000, and filter by category, brand, supplier, audience, specs (fit, material, eco and more) or weight. Returns product ids, a starting delivered price for the destination and optional filter counts; compare a specific size or colour with compare_product. ${DESTINATIONS}`,
+    description:
+      "Find POD products to compare across suppliers by type, brand, model, category, supplier, audience, spec, or weight. Returns ids and starting delivered price; use compare_product for exact option totals. Default destination: US.",
     inputSchema: searchProductsInputSchema,
     outputSchema: searchProductsOutputSchema,
     cacheSeconds: 600,
@@ -51,7 +52,7 @@ export const PUBLIC_TOOLS = {
   list_categories: {
     title: "List product categories",
     description:
-      "Use this when a seller wants to browse what POD Benchmark compares, or needs a category id to narrow search_products. Returns each category's id, name, parent, product count, supplier count and starting delivered price for the destination. Pass parent to list subcategories.",
+      "Browse product categories or find a category id for search_products. Returns counts and starting delivered price per destination (default US). Pass parent for subcategories.",
     inputSchema: listCategoriesInputSchema,
     outputSchema: listCategoriesOutputSchema,
     cacheSeconds: 3600,
@@ -59,38 +60,45 @@ export const PUBLIC_TOOLS = {
   get_product: {
     title: "Read a product's details",
     description:
-      "Use this when a seller asks about a product's specs, fabric, fit, print methods or what is similar to it. Returns curated product facts and similar products with what they share and how they differ. Specs describe the product; they do not promise every supplier offers every option.",
+      "Read curated specs, fabric, fit, print methods, FAQs, and similar products for one product id. Specs describe the product, not every supplier's options. Use compare_product for prices.",
     inputSchema: getProductInputSchema,
     outputSchema: getProductOutputSchema,
     cacheSeconds: 3600,
   },
   get_product_options: {
     title: "Find product configurations",
-    description: `Use this when a seller wants supplier pricing for a specific print-on-demand product size or color, such as an adult M black T-shirt or an 11 oz mug. Lists the product's fields and supported configurations for the destination and currency; narrow with words or choices. Pass a returned key as optionKey, or its choices, to compare_product. Search products first to obtain canonicalProductId. ${DESTINATIONS}`,
+    description:
+      "List supported sizes, colors, and optionKeys for a product, destination, and currency. Use before compare_product when the seller names a specific size or color.",
     inputSchema: getProductOptionsInputSchema,
     outputSchema: getProductOptionsOutputSchema,
     cacheSeconds: 600,
   },
   compare_product: {
     title: "Compare print-on-demand suppliers",
-    description: `Use this when a seller asks which print-on-demand (POD) supplier costs less for a product, wants a Printify vs Printful comparison, or needs product prices, shipping, delivered totals or delivery times. Compares ${SUPPLIERS} for one product and configuration, destination and currency. Search products first; for a specific size or color pass choices or an optionKey from get_product_options, otherwise it uses the product's usual configuration and returns its label. To compare several sizes, colors or destinations of one product, call compare_options once instead of calling this repeatedly. Totals are product + shipping; rankings add any duty the supplier bills; unknown costs stay null; similar products stay separate; affiliate links never change rankings. pricingTier base is standard pricing; use paid plans only when asked. supplier lists one supplier's every product and print provider for the choice. Seller context, only when the seller already said it: yourSupplier pins their current supplier first with the difference per sale; sellingPrice or targetMargin with salesChannel and shopLocation applies approved platform fees. When the seller mentions any of these, call again with them instead of estimating profit yourself; if salesChannel or shopLocation is missing, the result lists what to ask. Profit is an estimate before tax. Supplier-billed duty is separate: established, zero, a bounded estimate or unverified. Profit deducts established duty or a converted estimate; unverified duty or an unconverted native estimate leaves profit before that charge. Show one estimated duty amount (the converted upper endpoint, or the native one marked not converted), never a min–max range. Estimated or unverified duty and conditional design/setup prices never support a winner, gap or best-profit claim. VAT, sales tax and customer-paid import charges are excluded or marked unknown. ${DESTINATIONS} Not for ordering, store integrations, print-quality rankings or other destinations.`,
+    description:
+      "Compare suppliers for one product, option, destination, and currency: product, shipping, billed duty, total, delivery, and optional profit. Default: base tier and usual option. Use compare_options for multiple options or destinations.",
     inputSchema: compareProductInputSchema,
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,
   },
   compare_options: {
     title: "Compare several configurations across suppliers",
-    description: `Use this when a seller compares more than one size, color or destination of the same product across suppliers, such as four poster sizes in Germany and the US, or asks whether they can sell the same sizes everywhere. One call returns one matrix: a row per selection (configuration, destination and currency), a column per supplier, and in each cell the total (product + shipping + supplier-billed duty), delivery days, whether it is the row's cheapest, and any closest size or color a supplier substitutes. Name each row with label when the seller has their own size names. Each row has its own currency and podbenchmark.com url; share those so the seller can check sources. Unknown totals stay null. For one configuration with seller context such as yourSupplier or a selling price, use compare_product. ${DESTINATIONS}`,
+    description:
+      "Compare several sizes, colors, or destinations of one product in one matrix of totals, delivery days, row cheapest, and closest substitutions. Default tier: base. Use compare_product for one option with seller context or profit.",
     inputSchema: compareOptionsInputSchema,
     outputSchema: compareOptionsOutputSchema,
     cacheSeconds: 300,
   },
-  check_design_fit: checkDesignFit,
+  check_design_fit: {
+    ...checkDesignFit,
+    description:
+      "Compare upright print areas across suppliers, providers, and sizes for one product and color. Omit design to browse areas; include design for fit, resolution, scaling, stock, and single-placement price.",
+  },
   prepare_price_alert: preparePriceAlert,
   resolve_supplier_link: {
     title: "Find the product behind a supplier link",
     description:
-      `Use this when a seller pastes a supplier product link (${formatSupplierList("or")}). Returns the matching POD Benchmark product and any colour the link selects, ready for compare_product with yourSupplier set to that supplier. It never opens the link.`,
+      "Resolve a supplier product URL to its POD Benchmark product id and color choices for compare_product. Never opens the URL.",
     inputSchema: resolveSupplierLinkInputSchema,
     outputSchema: resolveSupplierLinkOutputSchema,
     cacheSeconds: 3600,
@@ -98,7 +106,7 @@ export const PUBLIC_TOOLS = {
   list_suppliers: {
     title: "List suppliers",
     description:
-      "Use this when a seller asks which print-on-demand suppliers POD Benchmark covers, or needs a supplier id for get_supplier, get_supplier_prices or compare_product. Returns each supplier's id, name, whether it prints orders itself or routes them to print providers, its website and its POD Benchmark profile. Filter by name with query.",
+      "List covered POD suppliers with id, name, type (direct or marketplace), website, and profile link. Use to find supplierId values for get_supplier, get_supplier_prices, or compare_product.",
     inputSchema: listSuppliersInputSchema,
     outputSchema: listSuppliersOutputSchema,
     cacheSeconds: 3600,
@@ -106,7 +114,7 @@ export const PUBLIC_TOOLS = {
   get_supplier: {
     title: "Read a supplier's facts",
     description:
-      "Use this when a seller asks how a supplier works: plans and monthly fees, custom branding, who handles checkout, support and refunds, where it prints, or which print providers a marketplace uses. Choose what to return with include: facts (plans, fees, branding, who handles checkout, support and refunds), locations (where it reports printing) or providers (a marketplace's print providers). Facts carry their verification date and sources. Production locations are what the supplier reports, not a promise that a given product ships from there.",
+      "Read one supplier's facts (plans, fees, branding, support, refunds), printing locations, marketplace providers, or dated quality signals. Choose sections via include (default: facts).",
     inputSchema: getSupplierInputSchema,
     outputSchema: getSupplierOutputSchema,
     cacheSeconds: 3600,
@@ -114,7 +122,7 @@ export const PUBLIC_TOOLS = {
   get_supplier_prices: {
     title: "Where a supplier is cheapest",
     description:
-      "Use this when a seller asks how a supplier's prices compare overall, by category, or against one other supplier: how many products it is cheapest on, where it costs more, and by how much. Uses each product's usual configuration delivered to the destination. Prices include product, shipping and any import duty the supplier bills the seller on top. Products with unknown billed duty are left out of the counts. checkedAt is when that supplier's prices were last checked. For one product's prices, use compare_product.",
+      "See where one supplier is cheapest overall, by category, or against one rival using usual options delivered to destination (default US). Includes billed duty; unknown duty excluded. Use compare_product for one product.",
     inputSchema: getSupplierPricesInputSchema,
     outputSchema: getSupplierPricesOutputSchema,
     cacheSeconds: 3600,
@@ -122,11 +130,16 @@ export const PUBLIC_TOOLS = {
   supplier_guide: {
     title: "Which suppliers fit a shop",
     description:
-      "Use this when a seller is choosing a supplier for a product type (t-shirts, hoodies, mugs, wall art, stickers or phone cases) and their shop: where buyers are, the platform, whether they need custom branding, want to start free, or want to choose their print provider. Returns suppliers that fit, that need a check, and that don't, each with dated reasons and sources, plus a delivered price range for an example product. No AI ranking.",
+      "Match suppliers to a product type (default t-shirts), buyer destination (default US), shop, platform, branding, and free-start needs. Returns dated reasons, sources, and example price range.",
     inputSchema: supplierGuideInputSchema,
     outputSchema: supplierGuideOutputSchema,
     cacheSeconds: 1800,
   },
+  find_fallback_supplier: findFallbackSupplierTool,
+  audit_catalog: auditCatalogTool,
+  check_order_deadlines: checkOrderDeadlinesTool,
+  compare_printify_providers: comparePrintifyProvidersTool,
+  calculate_plan_breakeven: calculatePlanBreakevenTool,
 } as const;
 
 export type PublicToolName = keyof typeof PUBLIC_TOOLS;
@@ -154,5 +167,10 @@ export function isPublicToolName(value: string): value is PublicToolName {
 
 export * from "./common";
 export * from "./catalog";
+export * from "./catalog-audit";
 export * from "./comparison";
+export * from "./deadlines";
+export * from "./fallback";
+export * from "./plan-breakeven";
+export * from "./printify-providers";
 export * from "./suppliers";

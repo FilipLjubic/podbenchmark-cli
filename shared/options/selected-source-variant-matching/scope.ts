@@ -41,6 +41,11 @@ export function scopeSelectedSourceVariantMatchingPolicy(input: {
   };
 }
 
+const optionScopedPolicies = new WeakMap<
+  SelectedSourceVariantMatchingPolicy,
+  Map<string, SelectedSourceVariantMatchingPolicy>
+>();
+
 /**
  * The policy one picker option is matched under: for a policy that ignores
  * unpicked conditional fields, drops each conditional field the option does
@@ -55,10 +60,22 @@ export function scopeSelectedSourcePolicyToOption(
 ): SelectedSourceVariantMatchingPolicy {
   if (!policy.ignoreUnpickedConditionalFields) return policy;
   const picked = new Set(optionFields);
+  const pickedKey = [...picked].sort().join(",");
+  let byPickedKey = optionScopedPolicies.get(policy);
+  const cached = byPickedKey?.get(pickedKey);
+  if (cached) return cached;
+
   const fields = policy.fields.filter(
     field => field.role !== "conditional" || picked.has(field.field)
   );
-  if (fields.length === policy.fields.length) return policy;
-  const pickedKey = [...picked].sort().join(",");
-  return { ...policy, version: `${policy.version}+picked(${pickedKey})`, fields };
+  const scoped: SelectedSourceVariantMatchingPolicy =
+    fields.length === policy.fields.length
+      ? policy
+      : { ...policy, version: `${policy.version}+picked(${pickedKey})`, fields };
+  if (!byPickedKey) {
+    byPickedKey = new Map();
+    optionScopedPolicies.set(policy, byPickedKey);
+  }
+  byPickedKey.set(pickedKey, scoped);
+  return scoped;
 }

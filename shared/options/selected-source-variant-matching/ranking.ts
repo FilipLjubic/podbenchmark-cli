@@ -65,11 +65,34 @@ function optionFitSummary(
 ): OptionFitSummary {
   const cached = optionFitSummaries.get(comparisons);
   if (cached) return cached;
-  const hard = hardFieldComparisons(comparisons);
+  const byField = new Map<string, SelectedSourceVariantFieldFit>();
+  const fields: string[] = [];
+  let matched = 0;
+  let sorted = true;
+  let prevField: string | null = null;
+  for (const item of comparisons) {
+    if (
+      item.role !== "required" &&
+      item.role !== "conditional" &&
+      item.role !== "defaultable"
+    ) {
+      continue;
+    }
+    if (item.state === "matched") matched += 1;
+    if (!byField.has(item.field)) {
+      if (prevField !== null && compareFieldPrecedence(prevField, item.field) > 0) {
+        sorted = false;
+      }
+      prevField = item.field;
+      fields.push(item.field);
+    }
+    byField.set(item.field, item);
+  }
+  if (!sorted) fields.sort(compareFieldPrecedence);
   const summary: OptionFitSummary = {
-    matched: stateCount(hard, "matched"),
-    fields: internFieldList([...new Set(hard.map(item => item.field))].sort(compareFieldPrecedence)),
-    byField: new Map(hard.map(item => [item.field, item])),
+    matched,
+    fields: internFieldList(fields),
+    byField,
   };
   optionFitSummaries.set(comparisons, summary);
   return summary;
@@ -90,9 +113,22 @@ function mergeSortedFields(left: readonly string[], right: readonly string[]): r
   let i = 0;
   let j = 0;
   while (i < left.length || j < right.length) {
-    const order = i >= left.length ? 1 : j >= right.length ? -1 : compareFieldPrecedence(left[i]!, right[j]!);
-    if (order <= 0) merged.push(left[i++]!);
-    if (order >= 0) merged.push(right[j++]!);
+    const leftField = left[i];
+    const rightField = right[j];
+    const order =
+      leftField === undefined
+        ? 1
+        : rightField === undefined
+          ? -1
+          : compareFieldPrecedence(leftField, rightField);
+    if (order <= 0 && leftField !== undefined) {
+      merged.push(leftField);
+      i += 1;
+    }
+    if (order >= 0 && rightField !== undefined) {
+      merged.push(rightField);
+      j += 1;
+    }
   }
   return merged;
 }
@@ -111,6 +147,53 @@ export function failsRequiredSelectedSourceField(
   );
 }
 
+const alignedFieldOrders = new Map<string, readonly number[] | null>();
+
+function getAlignedHardFieldOrder(
+  left: readonly SelectedSourceVariantFieldFit[],
+  right: readonly SelectedSourceVariantFieldFit[]
+): readonly number[] | null {
+  const length = left.length;
+  if (length === 0 || length !== right.length) return null;
+  let key = "";
+  for (let index = 0; index < length; index += 1) {
+    const l = left[index];
+    const r = right[index];
+    if (!l || !r || l.field !== r.field || l.role !== r.role) return null;
+    if (index > 0) key += "\u0000";
+    key += l.field;
+    key += "\u0001";
+    key += l.role;
+  }
+  const cached = alignedFieldOrders.get(key);
+  if (cached !== undefined) return cached;
+
+  const seen = new Set<string>();
+  const hardIndices: number[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const item = left[index];
+    if (
+      !item ||
+      (item.role !== "required" &&
+        item.role !== "conditional" &&
+        item.role !== "defaultable")
+    ) {
+      continue;
+    }
+    if (seen.has(item.field)) {
+      if (alignedFieldOrders.size < 1024) alignedFieldOrders.set(key, null);
+      return null;
+    }
+    seen.add(item.field);
+    hardIndices.push(index);
+  }
+  hardIndices.sort((a, b) =>
+    compareFieldPrecedence(left[a]?.field ?? "", left[b]?.field ?? "")
+  );
+  if (alignedFieldOrders.size < 1024) alignedFieldOrders.set(key, hardIndices);
+  return hardIndices;
+}
+
 /**
  * Orders two candidates' option fit field by field, most price-relevant field
  * first: the first field where one candidate is exact and the other isn't, or
@@ -123,6 +206,34 @@ export function compareSelectedSourceVariantOptionFit(
   left: readonly SelectedSourceVariantFieldFit[],
   right: readonly SelectedSourceVariantFieldFit[]
 ): number {
+  const alignedOrder = getAlignedHardFieldOrder(left, right);
+  if (alignedOrder !== null) {
+    let leftMatched = 0;
+    let rightMatched = 0;
+    for (const idx of alignedOrder) {
+      const leftComparison = left[idx];
+      const rightComparison = right[idx];
+      if (!leftComparison || !rightComparison) continue;
+      if (leftComparison.state === "matched") leftMatched += 1;
+      if (rightComparison.state === "matched") rightMatched += 1;
+      const stateDifference =
+        FIELD_STATE_PRIORITY[leftComparison.state] -
+        FIELD_STATE_PRIORITY[rightComparison.state];
+      if (stateDifference !== 0) return stateDifference;
+      if (
+        leftComparison.state === "fallback" &&
+        rightComparison.state === "fallback"
+      ) {
+        const factorDifference = compareFieldLocalFactor(
+          leftComparison,
+          rightComparison
+        );
+        if (factorDifference !== 0) return factorDifference;
+      }
+    }
+    return rightMatched - leftMatched;
+  }
+
   const leftSummary = optionFitSummary(left);
   const rightSummary = optionFitSummary(right);
 
@@ -152,21 +263,6 @@ function fieldStatePriority(
   comparison: SelectedSourceVariantFieldFit | undefined
 ): number {
   return comparison ? FIELD_STATE_PRIORITY[comparison.state] : FIELD_STATE_PRIORITY.matched;
-}
-
-function hardFieldComparisons(
-  comparisons: readonly SelectedSourceVariantFieldFit[]
-): SelectedSourceVariantFieldFit[] {
-  return comparisons.filter(comparison =>
-    ["required", "conditional", "defaultable"].includes(comparison.role)
-  );
-}
-
-function stateCount(
-  comparisons: readonly SelectedSourceVariantFieldFit[],
-  state: SelectedSourceVariantFieldComparisonState
-): number {
-  return comparisons.filter(comparison => comparison.state === state).length;
 }
 
 function compareFieldLocalFactor(

@@ -38,6 +38,8 @@ export interface Session {
   /** Where the buyer lives and which currency prices use, after flags, env and config. */
   destination: Destination;
   currency: Currency;
+  destinationExplicit: boolean;
+  currencyExplicit: boolean;
   /** Resolves the seller settings a command accepts as flags. */
   settings: (
     flags: Partial<Record<SettingKey, string | undefined>>
@@ -98,7 +100,7 @@ const printFailure = (
  */
 export const withSession = <R>(
   body: (session: Session) => Effect.Effect<void, CliFailure, R>,
-  options: { lenientConfig?: boolean } = {}
+  options: { lenientConfig?: boolean; multiTo?: boolean } = {}
 ) =>
   Effect.gen(function* () {
     const globals = yield* readGlobals;
@@ -112,16 +114,20 @@ export const withSession = <R>(
             Effect.catchTag("CliFailure", () => Effect.succeed({}))
           )
         : readConfigFile(configFile);
+      const singleTo =
+        options.multiTo && globals.to !== undefined
+          ? globals.to.split(",")[0]?.trim() || globals.to
+          : globals.to;
       const resolve = (
         flags: Partial<Record<SettingKey, string | undefined>>
       ) =>
         resolveSettings(
-          { ...flags, to: globals.to, currency: globals.currency },
+          { ...flags, to: singleTo, currency: globals.currency },
           process.env,
           file
         );
       const base = yield* resolveSettings(
-        { to: globals.to, currency: globals.currency },
+        { to: singleTo, currency: globals.currency },
         process.env,
         file,
         ["to", "currency"]
@@ -140,6 +146,8 @@ export const withSession = <R>(
         }),
         destination,
         currency: base.values.currency ?? DESTINATION_CURRENCY[destination],
+        destinationExplicit: base.sources.to !== undefined,
+        currencyExplicit: base.sources.currency !== undefined,
         settings: resolve,
         configFile,
       };

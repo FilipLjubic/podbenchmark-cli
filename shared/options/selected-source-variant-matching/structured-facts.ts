@@ -97,6 +97,81 @@ export function selectedSourcePolicyNeedsStructuredVariantFacts(
   return selectedSourceStructuredVariantFactFields(policy).length > 0;
 }
 
+function factsNeedStructuredVariantField(
+  facts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  completionFacts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  field: SelectedSourceStructuredVariantFactField
+): boolean {
+  if (facts) {
+    if (field === "size") {
+      for (const fact of facts) {
+        if (fact.field === "size" && fact.state === "ready" && Boolean(fact.normalizedValue)) {
+          return false;
+        }
+      }
+    } else {
+      for (const fact of facts) {
+        if (fact.field === field) return false;
+      }
+    }
+  }
+  if (completionFacts) {
+    for (const fact of completionFacts) {
+      if (isSelectedSourceStructuredFallbackCompletionFact(fact, field)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function factsNeedAnyStructuredVariantField(
+  facts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  completionFacts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  structuredFields: readonly SelectedSourceStructuredVariantFactField[]
+): boolean {
+  for (const field of structuredFields) {
+    if (factsNeedStructuredVariantField(facts, completionFacts, field)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function wasCheckedFactPair(
+  facts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  completionFacts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  checkedSameRef: Set<readonly SelectedSourceVariantProfileFact[]> | null,
+  checkedPairs: Map<
+    readonly SelectedSourceVariantProfileFact[],
+    Set<readonly SelectedSourceVariantProfileFact[]>
+  > | null
+): boolean {
+  if (!facts || !completionFacts) return false;
+  if (completionFacts === facts) return checkedSameRef?.has(facts) ?? false;
+  return checkedPairs?.get(facts)?.has(completionFacts) ?? false;
+}
+
+function markCheckedFactPair(
+  facts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  completionFacts: readonly SelectedSourceVariantProfileFact[] | undefined,
+  checkedSameRef: Set<readonly SelectedSourceVariantProfileFact[]> | null,
+  checkedPairs: Map<
+    readonly SelectedSourceVariantProfileFact[],
+    Set<readonly SelectedSourceVariantProfileFact[]>
+  > | null
+): void {
+  if (!facts || !completionFacts) return;
+  if (completionFacts === facts) {
+    checkedSameRef?.add(facts);
+    return;
+  }
+  if (!checkedPairs) return;
+  const seen = checkedPairs.get(facts);
+  if (seen) seen.add(completionFacts);
+  else checkedPairs.set(facts, new Set([completionFacts]));
+}
+
 /**
  * Structured product/variant reads are a final fallback for legacy profiles.
  * A complete projected profile fact must retain precedence, matching
@@ -114,37 +189,39 @@ export function selectedSourceProfilesNeedStructuredVariantFacts(input: {
   profileIds: readonly string[];
   policy: SelectedSourceVariantMatchingPolicy;
 }): boolean {
-  if (!selectedSourcePolicyNeedsStructuredVariantFacts(input.policy)) {
-    return false;
-  }
-
   const structuredFields = selectedSourceStructuredVariantFactFields(
     input.policy
   );
+  if (structuredFields.length === 0) {
+    return false;
+  }
 
-  return input.profileIds.some(profileId => {
+  const completionMap = input.structuredFallbackCompletionFactsByProfileId;
+  const checkedSameRef =
+    input.profileIds.length > 1
+      ? new Set<readonly SelectedSourceVariantProfileFact[]>()
+      : null;
+  const checkedPairs =
+    input.profileIds.length > 1 && completionMap
+      ? new Map<
+          readonly SelectedSourceVariantProfileFact[],
+          Set<readonly SelectedSourceVariantProfileFact[]>
+        >()
+      : null;
+
+  for (const profileId of input.profileIds) {
     const facts = input.factsByProfileId.get(profileId);
-    const completionFacts =
-      input.structuredFallbackCompletionFactsByProfileId?.get(profileId) ??
-      facts;
+    const completionFacts = completionMap?.get(profileId) ?? facts;
     if (!facts && !completionFacts) return true;
-
-    return structuredFields.some(field => {
-      const hasMaterializedFact =
-        field === "size"
-          ? (facts ?? []).some(
-              fact =>
-                fact.field === "size" &&
-                fact.state === "ready" &&
-                Boolean(fact.normalizedValue)
-            )
-          : (facts ?? []).some(fact => fact.field === field);
-      if (hasMaterializedFact) return false;
-      return !(completionFacts ?? []).some(fact =>
-        isSelectedSourceStructuredFallbackCompletionFact(fact, field)
-      );
-    });
-  });
+    if (wasCheckedFactPair(facts, completionFacts, checkedSameRef, checkedPairs)) {
+      continue;
+    }
+    if (factsNeedAnyStructuredVariantField(facts, completionFacts, structuredFields)) {
+      return true;
+    }
+    markCheckedFactPair(facts, completionFacts, checkedSameRef, checkedPairs);
+  }
+  return false;
 }
 
 type SelectedSourceStructuredFallbackState = {
@@ -286,7 +363,7 @@ export function applySelectedSourceStructuredFallbackAccumulator(input: {
   policy: SelectedSourceVariantMatchingPolicy;
 }): void {
   for (const [profileId, state] of input.accumulator) {
-    const facts = input.factsByProfileId.get(profileId) ?? [];
+    const facts = [...(input.factsByProfileId.get(profileId) ?? [])];
     if (input.fields.includes("quantity")) {
       applyStructuredQuantityFallback(facts, state);
     }

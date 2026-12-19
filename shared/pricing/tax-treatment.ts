@@ -1,128 +1,52 @@
 import {
-  EU_MEMBER_COUNTRIES,
   LOW_VALUE_DUTY_RELIEF,
   compareWithLowValueLimit,
-  type DutyGoodsValue,
   PRINTIFY_EU_IMPORT_DUTY,
   PRINTKK_EU_IMPORT_DUTY,
   SUBLIMINATOR_EU_IMPORT_DUTY,
-  normalizeOriginCountry,
   readSupplierDutyEstimateProjection,
-  type SupplierDutyEstimateProjection,
 } from "./duty-rules";
 import { PRINTIFY_US_RESTRICTION, isPrintifyUsDutyPaidProvider, supplierRouteRestriction } from "../suppliers/printify-route-restrictions";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
-import type { Destination, ShippingType } from "../kernel/enums";
+import type { Destination } from "../kernel/enums";
 import type { IngestionSupplierId } from "../kernel/suppliers";
+import {
+  CUSTOMER_MAY_PAY,
+  UNKNOWN_DUTY,
+  UNKNOWN_VAT,
+  UNREVIEWED_DUTY,
+  UNREVIEWED_TAX_POLICY,
+  billsNoDutyOnAnyRoute,
+  describeTaxTreatment,
+  dutyFact,
+  exposure,
+  fact,
+  normalizeFulfillmentRegion,
+  onImport,
+  outsideTheUs,
+  resolveOfferRouteWithPolicy,
+  resolveOfferTaxTreatmentWithPolicy,
+  reviewed,
+  vatFact,
+  withCandidateOrigins,
+  type BuyerImportExposure,
+  type OfferRoute,
+  type OfferTaxTreatment,
+  type OfferTaxTreatmentInput,
+  type ReviewedSellerDuty,
+  type ReviewedSellerDutyInput,
+  type SupplierTaxPolicy,
+  type TaxBasis,
+  type TaxDisclosure,
+  type TaxEvidence,
+  type TaxFact,
+} from "./tax-treatment-core";
 
-/**
- * What VAT and import duty mean for one offer's delivered total, by supplier,
- * destination and the route the parcel actually takes. Every statement that
- * is not "unknown" cites a first-party source with the date it was read.
- *
- * Only the route, never cross-border alone, decides buyer exposure: a parcel
- * between two EU countries is not an import, and a supplier's duty-paid (DDP)
- * option is only assumed where its documentation says it is the default.
- */
-
-type TaxEvidenceKind = "supplier-doc" | "supplier-api-doc" | "quote-data" | "government-doc" | "carrier-doc";
-
-export type TaxEvidence = {
-  readonly id: string;
-  readonly label: string;
-  readonly url: string;
-  /** The day the page or response was read, as YYYY-MM-DD. */
-  readonly observedAt: string;
-  readonly kind: TaxEvidenceKind;
-  /** The page itself is old; its claim is kept but flagged. */
-  readonly stale?: true;
-};
-
-/**
- * `included`: the delivered total contains it. `excluded`: it applies and is
- * not in the total. `none`: nothing of this kind applies on the route.
- * `unknown`: no evidence either way, never read as included.
- */
-export type TaxBasis = "included" | "excluded" | "none" | "unknown";
-
-type TaxFact = {
-  readonly basis: TaxBasis;
-  /** What the sentence calls this charge, e.g. "VAT". */
-  readonly label: string;
-  readonly note: string | null;
-  readonly evidence: readonly TaxEvidence[];
-};
-
-type BuyerImportExposure = {
-  readonly exposure: "none" | "possible" | "unknown";
-  /** One short sentence for the seller's customer-facing warning. */
-  readonly warning: string | null;
-  readonly note: string | null;
-  readonly evidence: readonly TaxEvidence[];
-};
-
-type OfferRoute = {
-  /** Normalized country code or "EU"; null when the offer does not say. */
-  readonly origin: string | null;
-  /** Whether the parcel crosses a customs border; null when not known. */
-  readonly crossesCustomsBorder: boolean | null;
-};
-
-export type OfferTaxTreatment = {
-  readonly route: OfferRoute;
-  /** VAT, GST and similar the supplier bills the seller on top of the total. */
-  readonly vat: TaxFact;
-  /** Account/state-specific US sales tax is not established by catalog quotes. */
-  readonly salesTax?: TaxFact;
-  /** Import duty the supplier bills the seller. */
-  readonly duty: TaxFact;
-  /** Import charges the carrier or customs may collect from the customer. */
-  readonly buyerImport: BuyerImportExposure;
-};
-
-type OfferTaxTreatmentInput = {
-  readonly supplierId: string;
-  readonly providerId?: string | null;
-  readonly destination: Destination;
-  /** The variant's stored fulfillment region ("UK" and "EU" are accepted). */
-  readonly fulfillmentRegion: string | null;
-  readonly shippingType: ShippingType | null;
-  /**
-   * The countries the parcel may start from when the offer names no single
-   * origin (several candidate facilities). They settle the route only when all
-   * lie on the same side of the destination's customs border.
-   */
-  readonly candidateOrigins?: readonly string[] | null;
-  /**
-   * The supplier-billed duty stored with the offer, in the offer's currency:
-   * above zero for a separate established charge, 0 when the rules found none,
-   * null when it could not be established. Omitted when the offer carries none.
-   */
-  readonly dutyPrice?: number | null;
-  readonly dutyEstimate?: SupplierDutyEstimateProjection | null;
-  /**
-   * The offer's product price, for rules that turn on a destination's
-   * low-value limit. Without it, or without the FX to compare it, those
-   * rules stay unknown.
-   */
-  readonly goodsValue?: DutyGoodsValue | null;
-};
-
-export type TaxDisclosure = {
-  /** What the total includes or leaves out, in one short sentence or two; absent when only a warning applies. */
-  readonly summary?: string;
-  /** One short warning about charges the customer may pay, when it applies. */
-  readonly warning: string | null;
-  /** The source behind the statement, kept for the link and its date. */
-  readonly source: TaxEvidence | null;
-};
-
-const CUSTOMS_AREA_BY_DESTINATION: Record<Destination, string> = {
-  US: "US",
-  GB: "GB",
-  DE: "EU",
-  CA: "CA",
-  AU: "AU",
+export type { TaxEvidence, TaxBasis, OfferTaxTreatment, TaxDisclosure };
+export {
+  normalizeFulfillmentRegion,
+  withCandidateOrigins,
+  describeTaxTreatment,
 };
 
 const EVIDENCE = {
@@ -791,7 +715,7 @@ const EVIDENCE = {
     id: "finerworks-shipping",
     label: "FinerWorks Shipping Rates (international import duties and taxes)",
     url: "https://finerworks.com/shipping.aspx",
-    observedAt: "2026-12-13",
+    observedAt: "2026-12-14",
     kind: "supplier-doc",
   },
   finerworksFaqs: {
@@ -1005,20 +929,6 @@ const EVIDENCE = {
     observedAt: "2026-12-13",
     kind: "supplier-doc",
   },
-  printedsimplyShipping: {
-    id: "printedsimply-shipping-policy",
-    label: "PrintedSimply Shipping Policy (US-only plant shipping and checkout sales tax)",
-    url: "https://printedsimply.com/shipping",
-    observedAt: "2026-12-13",
-    kind: "supplier-doc",
-  },
-  printedsimplyPricing: {
-    id: "printedsimply-pricing-policy",
-    label: "PrintedSimply Pricing (US-only shipping; non-US refused 422 destination_unavailable)",
-    url: "https://printedsimply.com/pricing",
-    observedAt: "2026-12-13",
-    kind: "supplier-doc",
-  },
   printdoorsIoss: {
     id: "printdoors-ioss",
     label: "PrintDoors signed-in IOSS/VAT settings and public logistics notes",
@@ -1060,120 +970,6 @@ const LOW_VALUE_RELIEF_FACTS: Readonly<Partial<Record<Destination, TaxFact>>> = 
   GB: fact("import duty", "none", "The UK charges no customs duty on goods worth £135 or less.", [EVIDENCE.govUkLowValueGoods]),
   AU: fact("import duty", "none", "Australia charges no duty at the border on goods worth AUD 1,000 or less.", [EVIDENCE.abfLowValueImports]),
 };
-
-function fact(
-  label: string,
-  basis: TaxBasis,
-  note: string | null,
-  evidence: readonly TaxEvidence[] = []
-): TaxFact {
-  return { basis, label, note, evidence };
-}
-
-const vatFact = (
-  basis: TaxBasis,
-  note: string | null,
-  evidence: readonly TaxEvidence[] = []
-) => fact("VAT", basis, note, evidence);
-
-const dutyFact = (
-  basis: TaxBasis,
-  note: string | null,
-  evidence: readonly TaxEvidence[] = [],
-  label = "import duty"
-) => fact(label, basis, note, evidence);
-
-const UNKNOWN_VAT = vatFact("unknown", null);
-const UNKNOWN_DUTY = dutyFact("unknown", null);
-const NO_VAT_IN_US = vatFact("none", "The US has no VAT.");
-const NOT_AN_IMPORT = dutyFact(
-  "none",
-  "The parcel does not cross a customs border."
-);
-
-function exposure(
-  kind: BuyerImportExposure["exposure"],
-  warning: string | null,
-  note: string | null,
-  evidence: readonly TaxEvidence[] = []
-): BuyerImportExposure {
-  return { exposure: kind, warning, note, evidence };
-}
-
-const CUSTOMER_MAY_PAY =
-  "Your customer may pay import charges on delivery.";
-
-/** A stored region as a country code, "EU", or null when it names no place. */
-export function normalizeFulfillmentRegion(
-  region: string | null | undefined
-): string | null {
-  const code = region?.trim().toUpperCase();
-  if (!code) return null;
-  if (code === "EU") return "EU";
-  return normalizeOriginCountry(code);
-}
-
-function customsAreaOf(region: string): string {
-  return region === "EU" || EU_MEMBER_COUNTRIES.has(region) ? "EU" : region;
-}
-
-/**
- * Where the parcel starts and whether it crosses a customs border. A "varies"
- * offer or one without a stored region stays unknown: its stored region is a
- * placeholder for the destination, not a place it ships from. Candidate
- * origins then settle it when they all agree.
- */
-export function resolveOfferRoute(
-  input: Pick<
-    OfferTaxTreatmentInput,
-    "supplierId" | "destination" | "fulfillmentRegion" | "shippingType" | "candidateOrigins"
-  >
-): OfferRoute {
-  const fixedOrigin = taxPolicyFor(input.supplierId).singleOrigin ?? null;
-  const stored = normalizeFulfillmentRegion(input.fulfillmentRegion);
-  const origin =
-    fixedOrigin ??
-    (input.shippingType === "local"
-      ? (stored ?? input.destination)
-      : input.shippingType === "international"
-        ? stored
-        : null);
-  if (origin === null) return resolveCandidateRoute(input.candidateOrigins ?? [], input.destination);
-  return {
-    origin,
-    crossesCustomsBorder:
-      customsAreaOf(origin) !== CUSTOMS_AREA_BY_DESTINATION[input.destination],
-  };
-}
-
-/**
- * An offer's stored candidate origins (`ProductVariant.candidateOrigins`) as
- * rows, selections and offers carry them: absent when it has none, so offers
- * with a named origin carry nothing extra.
- */
-export function withCandidateOrigins(
-  candidates: readonly string[] | null | undefined
-): { candidateOrigins?: string[] } {
-  return candidates && candidates.length > 0 ? { candidateOrigins: [...candidates] } : {};
-}
-
-function resolveCandidateRoute(candidates: readonly string[], destination: Destination): OfferRoute {
-  const regions = candidates.map(normalizeFulfillmentRegion);
-  const known = regions.filter(region => region !== null);
-  if (known.length === 0 || known.length !== regions.length) {
-    return { origin: null, crossesCustomsBorder: null };
-  }
-  const crossings = new Set(known.map(region => customsAreaOf(region) !== CUSTOMS_AREA_BY_DESTINATION[destination]));
-  if (crossings.size !== 1) return { origin: null, crossesCustomsBorder: null };
-  const countries = new Set(known);
-  const origin =
-    countries.size === 1
-      ? (known[0] ?? null)
-      : known.every(region => customsAreaOf(region) === "EU")
-        ? "EU"
-        : null;
-  return { origin, crossesCustomsBorder: crossings.has(true) };
-}
 
 function resolveInkthreadableVat(destination: Destination): TaxFact {
   if (destination === "GB") {
@@ -1370,138 +1166,6 @@ function resolveSubliminatorEuDuty(
     "the €3 EU duty and $2.50 customs handling fee for one item under €150"
   );
 }
-
-function resolveDuty(
-  input: OfferTaxTreatmentInput,
-  route: OfferRoute
-): TaxFact {
-  const { dutyPrice } = input;
-  if (route.crossesCustomsBorder === false) return NOT_AN_IMPORT;
-  const ruleDuty = taxPolicyFor(input.supplierId).ruleDuty?.(input, route) ?? null;
-  if (ruleDuty) return ruleDuty;
-  if (dutyPrice === null) return resolveStoredUnknownDuty(input, route);
-  if (dutyPrice !== undefined && dutyPrice > 0) {
-    return dutyFact(
-      "excluded",
-      "The supplier bills this duty separately from product and shipping.",
-      []
-    );
-  }
-  return resolveDocumentedDuty(input, route);
-}
-
-function resolveStoredUnknownDuty(
-  input: OfferTaxTreatmentInput,
-  route: OfferRoute
-): TaxFact {
-  const documented = route.crossesCustomsBorder === true ? resolveReviewedSellerDuty(input) : null;
-  return dutyFact(
-    "unknown",
-    (documented?.basis === "unknown" ? documented.note : null) ??
-      "The supplier's duty could not be established for this offer.",
-    documented?.basis === "unknown" && documented.evidence ? [documented.evidence] : []
-  );
-}
-
-function resolveDocumentedDuty(input: OfferTaxTreatmentInput, route: OfferRoute): TaxFact {
-  const documented = resolveReviewedSellerDuty(input);
-  if (documented.basis === "supplier-rule") return UNKNOWN_DUTY;
-  const settled = route.crossesCustomsBorder === true || documented.everyRoute;
-  if (settled && documented.basis !== "unknown") {
-    return dutyFact(documented.basis, documented.note, documented.evidence ? [documented.evidence] : []);
-  }
-  const relief = input.dutyPrice === 0 ? LOW_VALUE_RELIEF_FACTS[input.destination] : undefined;
-  if (relief) return relief;
-  if (!settled) return UNKNOWN_DUTY;
-  return dutyFact(documented.basis, documented.note, documented.evidence ? [documented.evidence] : []);
-}
-
-/**
- * Why a supplier does or does not bill the seller duty on a route that
- * crosses a customs border: the stored `data.duty.reason` of a reviewed
- * outcome.
- */
-type ReviewedSellerDutyReason =
-  | "supplier_bills_no_duty"
-  | "duty_paid_in_shipping"
-  | "supplier_duty_unestablished"
-  | "supplier_duty_unreviewed"
-  | "provider_us_orders_on_hold";
-
-/**
- * Seller-billed duty on a route that crosses a customs border, from the
- * supplier's reviewed documents. `none`: no duty billed to the seller (the
- * customer may still pay on delivery); `included`: duty paid with the cost
- * inside shipping; `unknown`: no source establishes it. `supplier-rule`: the
- * supplier's own writer computes the charge (Inkthreadable's US export duty,
- * Printify's EU duty) and these documents do not decide it. `everyRoute`: the
- * fact holds whichever route the parcel takes (no duty billed for this
- * destination at all), so it settles a route whose origin is unknown.
- *
- * Receipts and the offer duty writers (`shared/pricing/offer-duty.ts`) both
- * read this one table.
- */
-type ReviewedSellerDuty =
-  | {
-      readonly basis: "none" | "included" | "unknown";
-      readonly reason: ReviewedSellerDutyReason;
-      readonly note: string | null;
-      readonly evidence: TaxEvidence | null;
-      readonly everyRoute: boolean;
-    }
-  | { readonly basis: "supplier-rule"; readonly ruleId: string };
-
-function reviewed(
-  basis: "none" | "included" | "unknown",
-  reason: ReviewedSellerDutyReason,
-  note: string | null,
-  evidence: TaxEvidence | null,
-  everyRoute = false
-): ReviewedSellerDuty {
-  return { basis, reason, note, evidence, everyRoute };
-}
-
-const billsNoDutyOnAnyRoute = (note: string, evidence: TaxEvidence): ReviewedSellerDuty =>
-  reviewed("none", "supplier_bills_no_duty", note, evidence, true);
-
-const UNREVIEWED_DUTY = reviewed("unknown", "supplier_duty_unreviewed", null, null);
-
-type ReviewedSellerDutyInput = {
-  readonly supplierId: string;
-  readonly destination: Destination;
-  readonly providerId?: string | null;
-};
-
-type SupplierTaxPolicy = {
-  readonly singleOrigin?: string;
-  readonly vat: (destination: Destination, route: OfferRoute) => TaxFact;
-  readonly ruleDuty?: (input: OfferTaxTreatmentInput, route: OfferRoute) => TaxFact | null;
-  readonly reviewedSellerDuty: (input: ReviewedSellerDutyInput) => ReviewedSellerDuty;
-  readonly buyerImport: (input: OfferTaxTreatmentInput, route: OfferRoute) => BuyerImportExposure;
-};
-
-const outsideTheUs =
-  (vat: (destination: Destination, route: OfferRoute) => TaxFact) =>
-  (destination: Destination, route: OfferRoute): TaxFact =>
-    destination === "US" ? NO_VAT_IN_US : vat(destination, route);
-
-const onImport =
-  (resolve: (input: OfferTaxTreatmentInput, route: OfferRoute) => BuyerImportExposure) =>
-  (input: OfferTaxTreatmentInput, route: OfferRoute): BuyerImportExposure => {
-    if (route.crossesCustomsBorder === false) {
-      return exposure("none", null, "The parcel does not cross a customs border.");
-    }
-    if (route.crossesCustomsBorder === null) {
-      return exposure("unknown", null, null);
-    }
-    return resolve(input, route);
-  };
-
-const UNREVIEWED_TAX_POLICY: SupplierTaxPolicy = {
-  vat: outsideTheUs(() => UNKNOWN_VAT),
-  reviewedSellerDuty: () => UNREVIEWED_DUTY,
-  buyerImport: onImport(() => exposure("unknown", null, null)),
-};
 
 const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   apliiq: {
@@ -2545,9 +2209,9 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
     ),
     reviewedSellerDuty: () =>
       reviewed(
-        "unknown",
-        "supplier_duty_unestablished",
-        "FinerWorks shipping policy states destination duty fees or taxes are the recipient's responsibility; international shipping and checkout tax remain cart-only and unestablished.",
+        "none",
+        "supplier_bills_no_duty",
+        "FinerWorks assigns destination duties and taxes to the recipient. Its shipping quotes include no separate seller duty.",
         EVIDENCE.finerworksShipping
       ),
     buyerImport: onImport(() =>
@@ -3008,25 +2672,6 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       )
     ),
   },
-  printedsimply: {
-    singleOrigin: "US",
-    vat: outsideTheUs(() => UNKNOWN_VAT),
-    reviewedSellerDuty: () =>
-      reviewed(
-        "unknown",
-        "supplier_duty_unestablished",
-        "PrintedSimply prints in Redmond, WA and ships poster orders strictly to US addresses ($0 domestic US import duty; non-US poster addresses are refused with 422 destination_unavailable).",
-        EVIDENCE.printedsimplyPricing
-      ),
-    buyerImport: onImport(() =>
-      exposure(
-        "unknown",
-        null,
-        "PrintedSimply refuses non-US poster addresses (422 destination_unavailable); the European UPS route covers stickers only.",
-        [EVIDENCE.printedsimplyShipping, EVIDENCE.printedsimplyPricing]
-      )
-    ),
-  },
   ownprint: {
     vat: outsideTheUs(destination =>
       destination === "DE"
@@ -3092,7 +2737,6 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   bookvault: UNREVIEWED_TAX_POLICY,
   pixels: UNREVIEWED_TAX_POLICY,
   digitalondemand: UNREVIEWED_TAX_POLICY,
-  printrove: UNREVIEWED_TAX_POLICY,
   treatpod: UNREVIEWED_TAX_POLICY,
   makeplayingcards: UNREVIEWED_TAX_POLICY,
   dubow: UNREVIEWED_TAX_POLICY,
@@ -3103,10 +2747,8 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
   casestry: UNREVIEWED_TAX_POLICY,
   digitalab: UNREVIEWED_TAX_POLICY,
   universalpod: UNREVIEWED_TAX_POLICY,
-  picthegift: UNREVIEWED_TAX_POLICY,
   printops: UNREVIEWED_TAX_POLICY,
   printway: UNREVIEWED_TAX_POLICY,
-  woyc: UNREVIEWED_TAX_POLICY,
   decoplate: UNREVIEWED_TAX_POLICY,
   hoplix: UNREVIEWED_TAX_POLICY,
   bonfire: UNREVIEWED_TAX_POLICY,
@@ -3116,65 +2758,38 @@ const reviewedTaxPolicyFor = createClosedStringLookup(SUPPLIER_TAX_POLICIES);
 const taxPolicyFor = (supplierId: string): SupplierTaxPolicy =>
   reviewedTaxPolicyFor(supplierId) ?? UNREVIEWED_TAX_POLICY;
 
-export function resolveReviewedSellerDuty(input: ReviewedSellerDutyInput): ReviewedSellerDuty {
+/**
+ * Where the parcel starts and whether it crosses a customs border. A "varies"
+ * offer or one without a stored region stays unknown: its stored region is a
+ * placeholder for the destination, not a place it ships from. Candidate
+ * origins then settle it when they all agree.
+ */
+export function resolveOfferRoute(
+  input: Pick<
+    OfferTaxTreatmentInput,
+    | "supplierId"
+    | "destination"
+    | "fulfillmentRegion"
+    | "shippingType"
+    | "candidateOrigins"
+  >
+): OfferRoute {
+  return resolveOfferRouteWithPolicy(input, taxPolicyFor);
+}
+
+export function resolveReviewedSellerDuty(
+  input: ReviewedSellerDutyInput
+): ReviewedSellerDuty {
   return taxPolicyFor(input.supplierId).reviewedSellerDuty(input);
 }
 
 export function resolveOfferTaxTreatment(
   input: OfferTaxTreatmentInput
 ): OfferTaxTreatment {
-  const route = resolveOfferRoute(input);
-  return {
-    route,
-    vat: taxPolicyFor(input.supplierId).vat(input.destination, route),
-    salesTax: input.destination === "US"
-      ? fact("sales tax", "unknown", "Catalog and shipping quotes do not establish state-specific sales tax or account exemptions.")
-      : fact("sales tax", "none", null),
-    duty: resolveDuty(input, route),
-    buyerImport: taxPolicyFor(input.supplierId).buyerImport(input, route),
-  };
-}
-
-/**
- * Only established facts: what the total includes or leaves out, plus a
- * warning when the customer may pay import charges. Unconfirmed charges say
- * nothing; null when there is nothing to state.
- */
-export function describeTaxTreatment(
-  treatment: OfferTaxTreatment,
-  options: { dutyShownSeparately?: boolean } = {}
-): TaxDisclosure | null {
-  const { vat, duty, buyerImport } = treatment;
-  const included: string[] = [];
-  const excluded: string[] = [];
-  const classify = (taxFact: TaxFact) => {
-    if (taxFact.basis === "included") included.push(taxFact.label);
-    else if (taxFact.basis === "excluded") excluded.push(taxFact.label);
-  };
-  const dutyInSentence = !options.dutyShownSeparately;
-  classify(vat);
-  if (treatment.salesTax) classify(treatment.salesTax);
-  if (dutyInSentence) classify(duty);
-
-  const sentences: string[] = [];
-  if (excluded.length > 0) sentences.push(`Excludes ${excluded.join(" and ")}.`);
-  if (included.length > 0) sentences.push(`Includes ${included.join(" and ")}.`);
-
-  const warning =
-    buyerImport.exposure === "possible" ? buyerImport.warning : null;
-  if (sentences.length === 0 && !warning) return null;
-  const stated = [...(dutyInSentence ? [duty] : []), vat].filter(
-    part => part.basis === "excluded" || part.basis === "included"
+  return resolveOfferTaxTreatmentWithPolicy(
+    input,
+    taxPolicyFor,
+    LOW_VALUE_RELIEF_FACTS
   );
-  const source =
-    [...stated, ...(warning ? [buyerImport] : [])]
-      .flatMap(part => part.evidence)
-      .find(Boolean) ?? null;
-  const disclosure: { -readonly [Key in keyof TaxDisclosure]: TaxDisclosure[Key] } = {
-    warning,
-    source,
-  };
-  if (sentences.length > 0) disclosure.summary = sentences.join(" ");
-  return disclosure;
 }
 

@@ -9,7 +9,9 @@ export function formatTokenLabel(value: string): string {
   const cleaned = value.trim();
   if (!cleaned) return cleaned;
 
-  const token = cleaned.includes(":") ? cleaned.split(":").at(-1)! : cleaned;
+  const token = cleaned.includes(":")
+    ? (cleaned.split(":").at(-1) ?? cleaned)
+    : cleaned;
   const normalized = token.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   const lower = normalized.toLowerCase();
   const fullLabel = lookupTokenLabelOverride(lower);
@@ -25,7 +27,7 @@ export function formatTokenLabel(value: string): string {
 
 function capitalize(value: string): string {
   if (!value) return value;
-  return `${value[0]!.toUpperCase()}${value.slice(1).toLowerCase()}`;
+  return `${value.charAt(0).toUpperCase()}${value.slice(1).toLowerCase()}`;
 }
 
 const TOKEN_LABEL_OVERRIDES = {

@@ -117,6 +117,8 @@ const FOOTWEAR_SYSTEM_AUDIENCE_SIZE_RE =
 	/^(US|UK|EU)\s*(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?(?:\s*\((men(?:'|’)?s|women(?:'|’)?s|kid(?:'|’)?s|kids|youth|unisex)\))?$/i;
 const FOOTWEAR_SYSTEM_SIZE_RE = /^(US|UK|EU)\s*(\d+(?:\.\d+)?)(?:\s*([A-Z]+))?$/i;
 const FOOTWEAR_ALPHA_SIZE_RE = /^(XS|S|M|L|XL)$/i;
+const FOOTWEAR_US_EU_PAIR_RE =
+	/^(?:(men|women|kids?)\s*-\s*)?US\s*(\d+(?:\.\d+)?)\s*(?:\/\s*EUR?\s*\d+(?:\.\d+)?|\(\s*EUR?\s*\d+(?:\.\d+)?\s*\))$/i;
 const FOOTWEAR_US_KIDS_SIZE_RE = /^kid(?:'|’)?s?\s*(\d+(?:\.\d+)?)$/i;
 const CAPACITY_OZ_RE = /(\d+(?:\.\d+)?)\s*-?\s*oz\b/gi;
 const CAPACITY_ML_RE = /(\d+(?:\.\d+)?)\s*-?\s*ml\b/gi;
@@ -673,6 +675,14 @@ function createFootwearToken(
 	const alphaMatch = rawSize.trim().match(FOOTWEAR_ALPHA_SIZE_RE);
 	if (alphaMatch) {
 		return `alpha:${captureGroup(alphaMatch, 1).toLowerCase()}`;
+	}
+
+	const usEuPair = rawSize.trim().match(FOOTWEAR_US_EU_PAIR_RE);
+	if (usEuPair) {
+		const audience =
+			normalizeFootwearAudience(usEuPair[1]?.replace(/s?$/, "s")) ??
+			inferFootwearAudienceFromContext(context);
+		return `${audience ? `us-${audience}` : "us"}:${captureGroup(usEuPair, 2)}`;
 	}
 
 	const kidsMatch = rawSize.trim().match(FOOTWEAR_US_KIDS_SIZE_RE);
@@ -1383,6 +1393,18 @@ function createNominalWaistToken(
 		: null;
 }
 
+function createTapstitchNumericApparelToken(
+	rawSize: string,
+	context: SizeNormalizationResolverInput,
+): string | null {
+	if (typeof context === "string" || context?.supplierId !== "tapstitch") return null;
+	const numeric = /^(\d{1,3})$/.exec(rawSize.trim())?.[1];
+	if (!numeric) return null;
+	const value = Number(numeric);
+	if (value >= 100 && value <= 190 && value % 10 === 0) return `height-cm:${value}`;
+	return value <= 24 && value % 2 === 0 ? `numeric:${value}` : null;
+}
+
 function kidsAgeBesideLetterSize(rawSize: string): string | null {
 	return /^\d*x{0,3}[sml]\s*\/\s*(\d+\s*-\s*\d+)$/i.exec(rawSize)?.[1] ?? null;
 }
@@ -1426,7 +1448,9 @@ function createNormalizedToken(
 				return null;
 			}
 
-			const apparelToken = createApparelToken(sizeLabel, context, normalizeOptions);
+			const apparelToken =
+				createApparelToken(sizeLabel, context, normalizeOptions) ??
+				createTapstitchNumericApparelToken(sizeLabel, context);
 			if (!apparelToken && !sizeLabelIsKnown) {
 				normalizeSize(sizeLabel, normalizeOptions);
 			}
