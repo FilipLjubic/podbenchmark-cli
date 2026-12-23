@@ -7,6 +7,7 @@ import { calculatePlanBreakevenTool } from "./plan-breakeven";
 import { preparePriceAlert } from "./price-alert";
 import { comparePrintifyProvidersTool } from "./printify-providers";
 import { findSellerToolsTool } from "./seller-tools";
+import { whatToSellTool } from "./what-to-sell";
 import {
   getProductInputSchema,
   getProductOutputSchema,
@@ -162,6 +163,7 @@ export const PUBLIC_TOOLS = {
       "Check if a supplier's paid plan pays off for your monthly mix using live totals, verified fees, annual billing, and break-even orders.",
   },
   find_seller_tools: findSellerToolsTool,
+  what_to_sell: whatToSellTool,
 } as const;
 
 export type PublicToolName = keyof typeof PUBLIC_TOOLS;
@@ -197,3 +199,4 @@ export * from "./plan-breakeven";
 export * from "./printify-providers";
 export * from "./seller-tools";
 export * from "./suppliers";
+export * from "./what-to-sell";

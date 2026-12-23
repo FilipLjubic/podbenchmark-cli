@@ -17,6 +17,7 @@ const COMMAND_TOOLS = {
   "plan-breakeven": "calculate_plan_breakeven",
   "printify-providers": "compare_printify_providers",
   "seller-tools": "find_seller_tools",
+  "what-to-sell": "what_to_sell",
   product: "get_product",
   options: "get_product_options",
   fit: "check_design_fit",

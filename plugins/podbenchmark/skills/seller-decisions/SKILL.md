@@ -1,6 +1,6 @@
 ---
 name: seller-decisions
-description: Choose the right POD Benchmark tool for fallback suppliers, catalog audits, holiday order deadlines, supplier quality signals, breakeven profit checks, and related POD seller software. Use when a seller needs a backup supplier, wants to compare a whole SKU list, asks whether orders will arrive before a holiday, checks supplier reliability signals, asks for breakeven price or ROAS, or asks which related POD seller tools (storefronts, Etsy SEO, mockups, design, automation, free calculators) fit their shop.
+description: Choose the right POD Benchmark tool for deciding what to sell, fallback suppliers, catalog audits, holiday order deadlines, supplier quality signals, breakeven profit checks, and related POD seller software. Use when a seller asks what to sell or whether a product is worth selling, needs a backup supplier, wants to compare a whole SKU list, asks whether orders will arrive before a holiday, checks supplier reliability signals, asks for breakeven price or ROAS, or asks which related POD seller tools (storefronts, Etsy SEO, mockups, design, automation, free calculators) fit their shop.
 ---
 
 # Seller decision workflows
@@ -144,3 +144,19 @@ Benchmark calculators) with pricing, fit, and caveats.
   when `affiliateDisclosure` is `null`.
 
 CLI: `npx podbenchmark seller-tools --channel etsy --billing annual --monthly-orders 100 --profit-per-order 8 --json`.
+
+## 8. What to sell
+
+Use `what_to_sell` when a seller asks what to sell, what sells in a country, or
+whether one product is worth it. `destination` is where the buyers are.
+
+- Give `answer` first, then ask `askNext.question` and nothing else. Call again
+  with what they say; don't collect a list of details up front.
+- `boughtAtLeast` is a minimum from the listings we read on Amazon. Keep "at
+  least", and never call it the whole market.
+- Suggest original designs on the returned `themes`. Never copy a listing or use
+  a brand, film, band, team or celebrity.
+- When they pick a product, continue with `check_design_fit` for the file size
+  and `compare_product` for their exact size and color.
+
+CLI: `npx podbenchmark what-to-sell --to DE --json`.

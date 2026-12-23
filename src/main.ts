@@ -22,6 +22,7 @@ import { priceListCommand } from "./commands/price-list";
 import { printifyProvidersCommand } from "./commands/printify-providers";
 import { searchCommand } from "./commands/search";
 import { sellerToolsCommand } from "./commands/seller-tools";
+import { whatToSellCommand } from "./commands/what-to-sell";
 import { skillsCommand } from "./commands/skills";
 import {
   alertsCommand,
@@ -54,6 +55,7 @@ const cli = root.pipe(
     printifyProvidersCommand,
     planBreakevenCommand,
     sellerToolsCommand,
+    whatToSellCommand,
     suppliersCommand,
     supplierCommand,
     guideCommand,

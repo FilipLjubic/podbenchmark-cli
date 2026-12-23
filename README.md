@@ -189,6 +189,7 @@ podbenchmark matrix bella-canvas-3001 --select size=m,color=black --select size=
 podbenchmark printify-providers --to US --category t-shirts --sort cheapest
 podbenchmark plan-breakeven printify --to US --billing annual --item bella-canvas-3001:100:size=m,color=black
 podbenchmark seller-tools --channel etsy --billing annual --monthly-orders 100 --profit-per-order 8
+podbenchmark what-to-sell --to DE                      # product ideas for buyers in Germany
 ```
 
 `alerts` returns a link to review your choices and sign up. Enter your email on the site.
@@ -201,6 +202,7 @@ podbenchmark seller-tools --channel etsy --billing annual --monthly-orders 100 -
 - `matrix` puts multiple configurations or destinations in one table (`--select key=val,key=val` or `--file`).
 - `printify-providers` ranks Printify print providers by performance score, in-stock and cheapest shares, delivery days, quality notes, held providers, retired aliases and Printify Choice routing (`--provider`, `--category`, `--technology`, `--no-choice`, `--sort score|cheapest|delivery|in_stock`, `--limit`).
 - `plan-breakeven` checks whether a paid plan pays for itself across your monthly mix (`--billing monthly|annual`, repeated `--item <id-or-query>:<monthlyOrders>[:k=v,k2=v2]`, or `--file <path>` / stdin JSON), with the plan fee, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and a recommendation.
+- `what-to-sell` gives product ideas for one country: what people bought on Amazon last month at a price that pays for print on demand, what you'd keep, and a supplier. Name a product (`what-to-sell mugs --to GB`) to check just that one. `--personalized` or `--finished` and `--on` narrow it down.
 - `seller-tools` finds POD seller tools (storefronts, Etsy SEO/research, mockups, design, bulk automation) and free calculators, with verified pricing, caveats, and optional stack break-even (`--category`, `--channel`, `--query`, `--billing`, `--monthly-orders`, `--profit-per-order`, `--no-calculators`, `--limit`).
 
 `guide` takes what you sell (`mugs`, `"posters, tote bags"` or a product id), `--on` with `wix`, `squarespace` and `big-cartel` besides the usual platforms, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`. We collect EU prices in Germany, so other EU countries get Germany's.
@@ -349,6 +351,7 @@ curl -X POST https://podbenchmark.com/api/v1/tools/compare_product \
 | `check_order_deadlines` | Published holiday cutoffs, Lunar New Year closures, normal arrival estimates and observed handoff-lag caveats. |
 | `compare_printify_providers` | Printify print providers by score, shipping, delivery days, in-stock and cheapest shares, quality notes, held providers, retired aliases and Printify Choice routing. |
 | `calculate_plan_breakeven` | Whether a paid plan pays for itself on a monthly product mix: plan fees, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and recommendation. |
+| `what_to_sell` | Product ideas for one country from what buyers bought last month, with the usual price, what you keep, a supplier and a backup, plus popular products that don't pay. |
 | `find_seller_tools` | Related POD seller software (storefronts, Etsy SEO/research, mockups, design, bulk automation) and free calculators, with pricing, caveats, and optional stack break-even. |
 
 Every answer is `{"ok": true, …}`, or `{"ok": false, "error": {"code", "message", "retryable"}}` with an HTTP error status: `invalid_input` (400), `invalid_option` (422), `not_found` or `product_not_found` (404), `rate_limited` (429, with `Retry-After`) and `unavailable` (503). An optional field sent as `null`, `""` or `{}` counts as not sent. Each client can make 120 requests a minute.

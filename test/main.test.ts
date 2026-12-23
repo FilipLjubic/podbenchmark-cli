@@ -1243,6 +1243,33 @@ describe("seller-tools", () => {
   });
 });
 
+describe("what-to-sell", () => {
+  test("asks for ideas, or for one product with what the seller said", async () => {
+    const ideas = await run(["what-to-sell", "--to", "DE", "--dry-run"]);
+    expect(ideas.exitCode).toBe(0);
+    const { body } = JSON.parse(ideas.stdout);
+    expect(body).toMatchObject({ destination: "DE", limit: 3 });
+    expect(body).not.toHaveProperty("personalized");
+
+    const mugs = await run([
+      "what-to-sell",
+      "mugs",
+      "--to",
+      "GB",
+      "--on",
+      "shopify",
+      "--finished",
+      "--dry-run",
+    ]);
+    expect(JSON.parse(mugs.stdout).body).toMatchObject({
+      destination: "GB",
+      productType: "mugs",
+      salesChannel: "shopify",
+      personalized: false,
+    });
+  });
+});
+
 describe("search", () => {
   test("starts from a product the seller has", async () => {
     const similar = await run([
