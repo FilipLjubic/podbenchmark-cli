@@ -22,62 +22,49 @@ const conditionsSchema = z.array(evidenceText).max(12);
 
 const setupFeeSchema = z.strictObject({
   kind: z
-    .enum(["standard", "text-only", "image", "adjustment", "back-or-side", "setup"])
-    .describe(
-      "What the fee is for: standard, text-only, image, adjustment, back-or-side or setup."
-    ),
-  amount: z.number().finite().nonnegative().describe("The fee amount in its own currency."),
+    .enum(["standard", "text-only", "image", "adjustment", "back-or-side", "setup"]),
+  amount: z.number().finite().nonnegative(),
   currency: z
     .enum(SUPPORTED_CURRENCIES)
-    .describe("Original supplier currency; never converted along with the unit price."),
+    .describe("The supplier's own currency."),
   taxBasis: z
-    .enum(["ex-vat", "unknown"])
-    .describe("Whether the fee is quoted before VAT (ex-vat) or unclear."),
+    .enum(["ex-vat", "unknown"]),
   scope: z
-    .enum(["per-design", "per-design-and-area", "per-order", "per-unit", "unknown"])
-    .describe(
-      "What the fee applies to: per design, per design and area, per order, per unit or unknown."
-    ),
+    .enum(["per-design", "per-design-and-area", "per-order", "per-unit", "unknown"]),
   source: evidenceText.describe("What the supplier states about this fee."),
   conditions: conditionsSchema.describe("What must hold for this fee to apply."),
 });
 
 const newDesignSetupSchema = z.discriminatedUnion("status", [
   z.strictObject({
-    status: z.literal("listed").describe("The supplier lists a setup charge."),
+    status: z.literal("listed"),
     fees: z
       .array(setupFeeSchema)
       .min(1)
-      .max(8)
-      .describe("The setup fees the supplier lists."),
+      .max(8),
     applicability: z
       .enum(["design-dependent", "selected"])
       .describe(
-        "design-dependent when the fee depends on the artwork, selected when one fee applies to this order."
+        "design-dependent: the fee depends on the artwork."
       ),
     application: z
-      .literal("not-modelled")
-      .describe(
-        "Always not-modelled: the charge is disclosed but never added to a total."
-      ),
+      .literal("not-modelled"),
     includedInDeliveredTotal: z
       .literal(false)
-      .describe("Always false: setup charges stay outside the delivered total."),
+      .describe("Setup is never in the total."),
   }).refine(setup => setup.applicability !== "selected" || setup.fees.length === 1,
     "A selected setup charge must identify exactly one applicable fee."),
   z.strictObject({
     status: z
-      .literal("included")
-      .describe("Digitisation is included, so there is no setup charge."),
-    source: evidenceText.describe("What the supplier states about the inclusion."),
-    conditions: conditionsSchema.describe("What must hold for the inclusion."),
+      .literal("included"),
+    source: evidenceText,
+    conditions: conditionsSchema,
   }),
   z.strictObject({
     status: z
-      .literal("unknown")
-      .describe("Whether a setup charge applies could not be established."),
-    reason: evidenceText.describe("Why the setup charge is unknown."),
-    source: evidenceText.optional().describe("What the supplier states, when it says anything."),
+      .literal("unknown"),
+    reason: evidenceText,
+    source: evidenceText.optional(),
   }),
 ]);
 
@@ -87,10 +74,10 @@ const physicalSelectionSchema = z.strictObject({
     .describe(
       "sku-option changes the unit price; standard-configuration is a fixed default."
     ),
-  axisId: nonBlank.describe("The option field's id, such as size."),
-  valueId: nonBlank.describe("The chosen value's id."),
-  axisLabel: nonBlank.describe("The option field as shown, such as Size."),
-  valueLabel: nonBlank.describe("The chosen value as shown, such as Adult M."),
+  axisId: nonBlank,
+  valueId: nonBlank,
+  axisLabel: nonBlank,
+  valueLabel: nonBlank,
 });
 
 export const supplierPricingContextSchema = z
@@ -98,18 +85,18 @@ export const supplierPricingContextSchema = z
     basis: z
       .enum([EXISTING_SUPPLIER_DESIGN_BASIS, INCLUDED_SUPPLIER_DIGITISATION_BASIS])
       .describe(
-        "What the price assumes: an existing design the seller already has, or included digitisation."
+        "Whether the seller already has the design or digitisation is included."
       ),
-    policyId: nonBlank.describe("Which pricing policy this context follows."),
-    policyVersion: nonBlank.describe("The version of that pricing policy."),
+    policyId: nonBlank,
+    policyVersion: nonBlank,
     source: evidenceText.describe(
-      "What the supplier states about this price, in its own words."
+      "What the supplier says."
     ),
     recurringConditions: conditionsSchema.describe(
-      "What must remain true for this recurring unit price."
+      "What must stay true for this price."
     ),
     newDesignSetup: newDesignSetupSchema.describe(
-      "How a new design's setup is charged, or that it is included."
+      "The cost of setting up a new design."
     ),
     physicalSelections: z
       .array(physicalSelectionSchema)

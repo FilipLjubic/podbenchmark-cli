@@ -3,8 +3,6 @@ import type { Currency } from "../market/fx/types";
 import type { z } from "zod";
 import type {
   RelativeRatesPolicyModelSchema,
-  PrintfulTieredPolicyModelSchema,
-  SupplierCurrencyPolicyModelSchema,
   SupplierCurrencyPolicySchema,
 } from "./schema";
 import type { PriceAuthority, StoredPriceOrigin } from "./authority";
@@ -16,8 +14,6 @@ export const PRICING_TIER_KEYS = ["base", "tier1", "tier2"] as const;
 export type PricingTierKey = (typeof PRICING_TIER_KEYS)[number];
 
 export type RelativeRatesPolicyModel = z.infer<typeof RelativeRatesPolicyModelSchema>;
-export type PrintfulTieredPolicyModel = z.infer<typeof PrintfulTieredPolicyModelSchema>;
-export type SupplierCurrencyPolicyModel = z.infer<typeof SupplierCurrencyPolicyModelSchema>;
 export type SupplierCurrencyPolicy = z.infer<typeof SupplierCurrencyPolicySchema>;
 
 export type ProjectablePriceFields = {

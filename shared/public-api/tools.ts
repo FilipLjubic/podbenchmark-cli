@@ -6,6 +6,7 @@ import { findFallbackSupplierTool } from "./fallback";
 import { calculatePlanBreakevenTool } from "./plan-breakeven";
 import { preparePriceAlert } from "./price-alert";
 import { comparePrintifyProvidersTool } from "./printify-providers";
+import { findSellerToolsTool } from "./seller-tools";
 import {
   getProductInputSchema,
   getProductOutputSchema,
@@ -44,7 +45,7 @@ export const PUBLIC_TOOLS = {
   search_products: {
     title: "Search POD Benchmark products",
     description:
-      "Find POD products to compare across suppliers by type, brand, model, category, supplier, audience, spec, or weight. Returns ids and starting delivered price; use compare_product for exact option totals. Default destination: US.",
+      "Search products by type, brand, category, supplier, audience, spec or weight. similarTo finds swaps, sellAlongside add-ons. Returns ids and starting prices; compare_product has totals.",
     inputSchema: searchProductsInputSchema,
     outputSchema: searchProductsOutputSchema,
     cacheSeconds: 600,
@@ -52,7 +53,7 @@ export const PUBLIC_TOOLS = {
   list_categories: {
     title: "List product categories",
     description:
-      "Browse product categories or find a category id for search_products. Returns counts and starting delivered price per destination (default US). Pass parent for subcategories.",
+      "List category ids for search_products, with counts and starting prices. Pass parent for subcategories.",
     inputSchema: listCategoriesInputSchema,
     outputSchema: listCategoriesOutputSchema,
     cacheSeconds: 3600,
@@ -60,7 +61,7 @@ export const PUBLIC_TOOLS = {
   get_product: {
     title: "Read a product's details",
     description:
-      "Read curated specs, fabric, fit, print methods, FAQs, and similar products for one product id. Specs describe the product, not every supplier's options. Use compare_product for prices.",
+      "Read specs, fabric, fit, print methods, FAQs, and similar products for a product id. Use compare_product for prices.",
     inputSchema: getProductInputSchema,
     outputSchema: getProductOutputSchema,
     cacheSeconds: 3600,
@@ -68,7 +69,7 @@ export const PUBLIC_TOOLS = {
   get_product_options: {
     title: "Find product configurations",
     description:
-      "List supported sizes, colors, and optionKeys for a product, destination, and currency. Use before compare_product when the seller names a specific size or color.",
+      "List a product's sizes, colors, and optionKeys. Needed only when compare_product does not recognize a choice or the seller asks what exists.",
     inputSchema: getProductOptionsInputSchema,
     outputSchema: getProductOptionsOutputSchema,
     cacheSeconds: 600,
@@ -76,15 +77,15 @@ export const PUBLIC_TOOLS = {
   compare_product: {
     title: "Compare print-on-demand suppliers",
     description:
-      "Compare suppliers for one product, option, destination, and currency: product, shipping, billed duty, total, delivery, and optional profit. Default: base tier and usual option. Use compare_options for multiple options or destinations.",
+      "Pick a supplier and a backup for one product: delivered cost, days, reviews, profit and a link for each, with VAT and import warnings. Pass choices like size M, color Black.",
     inputSchema: compareProductInputSchema,
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,
   },
   compare_options: {
-    title: "Compare several configurations across suppliers",
+    title: "Full price list for one product",
     description:
-      "Compare several sizes, colors, or destinations of one product in one matrix of totals, delivery days, row cheapest, and closest substitutions. Default tier: base. Use compare_product for one option with seller context or profit.",
+      "Every size and color of a product priced in one call: a cost sheet, full price list or size chart with prices, for the suppliers and countries you name, with what the seller keeps and the ids to create it.",
     inputSchema: compareOptionsInputSchema,
     outputSchema: compareOptionsOutputSchema,
     cacheSeconds: 300,
@@ -92,13 +93,17 @@ export const PUBLIC_TOOLS = {
   check_design_fit: {
     ...checkDesignFit,
     description:
-      "Compare upright print areas across suppliers, providers, and sizes for one product and color. Omit design to browse areas; include design for fit, resolution, scaling, stock, and single-placement price.",
+      "Compare upright print areas by supplier, provider, and size. Omit design to browse; include design for fit, DPI, scaling, stock, and price.",
   },
-  prepare_price_alert: preparePriceAlert,
+  prepare_price_alert: {
+    ...preparePriceAlert,
+    description:
+      "Prepare a price/shipping watch link for one supplier and destination. The seller signs up on site; never ask for an email.",
+  },
   resolve_supplier_link: {
     title: "Find the product behind a supplier link",
     description:
-      "Resolve a supplier product URL to its POD Benchmark product id and color choices for compare_product. Never opens the URL.",
+      "Map a supplier product URL to its product id and color choices for compare_product. Never opens the URL.",
     inputSchema: resolveSupplierLinkInputSchema,
     outputSchema: resolveSupplierLinkOutputSchema,
     cacheSeconds: 3600,
@@ -106,7 +111,7 @@ export const PUBLIC_TOOLS = {
   list_suppliers: {
     title: "List suppliers",
     description:
-      "List covered POD suppliers with id, name, type (direct or marketplace), website, and profile link. Use to find supplierId values for get_supplier, get_supplier_prices, or compare_product.",
+      "List POD suppliers with id, website, profile link, and our verdict from recent seller reviews. Use sort `reviews` for which suppliers sellers rate best.",
     inputSchema: listSuppliersInputSchema,
     outputSchema: listSuppliersOutputSchema,
     cacheSeconds: 3600,
@@ -114,7 +119,7 @@ export const PUBLIC_TOOLS = {
   get_supplier: {
     title: "Read a supplier's facts",
     description:
-      "Read one supplier's facts (plans, fees, branding, support, refunds), printing locations, marketplace providers, or dated quality signals. Choose sections via include (default: facts).",
+      "Supplier tax, EU printing, moving listings, AI access, plans, fees, reviews, printers.",
     inputSchema: getSupplierInputSchema,
     outputSchema: getSupplierOutputSchema,
     cacheSeconds: 3600,
@@ -122,24 +127,41 @@ export const PUBLIC_TOOLS = {
   get_supplier_prices: {
     title: "Where a supplier is cheapest",
     description:
-      "See where one supplier is cheapest overall, by category, or against one rival using usual options delivered to destination (default US). Includes billed duty; unknown duty excluded. Use compare_product for one product.",
+      "See where a supplier is cheapest overall, by category, or vs one rival (default US). Billed duty included; unknown excluded.",
     inputSchema: getSupplierPricesInputSchema,
     outputSchema: getSupplierPricesOutputSchema,
     cacheSeconds: 3600,
   },
   supplier_guide: {
-    title: "Which suppliers fit a shop",
+    title: "Pick a supplier and a backup",
     description:
-      "Match suppliers to a product type (default t-shirts), buyer destination (default US), shop, platform, branding, and free-start needs. Returns dated reasons, sources, and example price range.",
+      "One supplier and one backup for everything a seller makes, by destination and shop, with cost, days, reviews and sign-up links. Repeat `answer` to the seller.",
     inputSchema: supplierGuideInputSchema,
     outputSchema: supplierGuideOutputSchema,
     cacheSeconds: 1800,
   },
   find_fallback_supplier: findFallbackSupplierTool,
-  audit_catalog: auditCatalogTool,
-  check_order_deadlines: checkOrderDeadlinesTool,
-  compare_printify_providers: comparePrintifyProvidersTool,
-  calculate_plan_breakeven: calculatePlanBreakevenTool,
+  audit_catalog: {
+    ...auditCatalogTool,
+    description:
+      "Price a whole shop in one call, up to 600 product-country pairs. With targetMargin: the price to charge, what is kept, a backup and links per SKU and country. Else savings against your supplier.",
+  },
+  check_order_deadlines: {
+    ...checkOrderDeadlinesTool,
+    description:
+      "Check holiday order cutoffs, Lunar New Year closures, arrival estimates, and observed lag notes for a destination.",
+  },
+  compare_printify_providers: {
+    ...comparePrintifyProvidersTool,
+    description:
+      "Compare Printify providers by score, shipping, delivery, stock, cheapest share, and quality notes. Flags Printify Choice and retired aliases.",
+  },
+  calculate_plan_breakeven: {
+    ...calculatePlanBreakevenTool,
+    description:
+      "Check if a supplier's paid plan pays off for your monthly mix using live totals, verified fees, annual billing, and break-even orders.",
+  },
+  find_seller_tools: findSellerToolsTool,
 } as const;
 
 export type PublicToolName = keyof typeof PUBLIC_TOOLS;
@@ -173,4 +195,5 @@ export * from "./deadlines";
 export * from "./fallback";
 export * from "./plan-breakeven";
 export * from "./printify-providers";
+export * from "./seller-tools";
 export * from "./suppliers";

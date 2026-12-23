@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import type { z } from "zod";
+import { z } from "zod";
+import { describeInputIssues, sentValueSchema } from "shared/public-api/input-errors";
 import { usageFailure } from "./failure";
 
 const FIELD_FLAGS: Readonly<Record<string, string>> = {
@@ -43,8 +44,11 @@ const FIELD_FLAGS: Readonly<Record<string, string>> = {
   productGroup: "--product-group",
   items: "--file/--item",
   selections: "--select/--file",
+  sizes: "--size",
+  colors: "--color",
   country: "--country",
   provider: "--provider",
+  choices: "--size, --color and other options",
   productType: "<product-type>",
   canonicalProductId: "<product>",
   needsCustomBranding: "--branding",
@@ -61,30 +65,61 @@ const MESSAGE_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["maxWeightOz", "the --weight maximum"],
 ];
 
-const plainChoices = (message: string) =>
-  message.replace(
-    /Invalid option: expected one of ((?:"[^"]*"\|?)+)/,
-    (_, list: string) =>
-      `must be one of ${list.replaceAll('"', "").split("|").join(", ")}`
-  );
-
 const rename = (message: string) =>
   MESSAGE_FIELDS.reduce(
     (text, [field, flag]) => text.replaceAll(field, flag),
-    plainChoices(message)
+    message
   );
 
+export const flagName = (path: readonly PropertyKey[]) => {
+  const [head, ...rest] = path.map(String);
+  const flag = head === undefined ? undefined : FIELD_FLAGS[head];
+  return flag ? [flag, ...rest].join(" ") : path.map(String).join(".");
+};
+
+const namedCountry = z.string().optional().catch(undefined);
+const namedCountriesSchema = z.object({
+  destination: namedCountry,
+  shopLocation: namedCountry,
+  destinations: z.array(z.string()).optional().catch(undefined),
+  selections: z
+    .array(z.object({ destination: namedCountry }))
+    .optional()
+    .catch(undefined),
+});
+const selectionsSchema = z.object({
+  selections: z.array(z.looseObject({})).optional(),
+});
+
+function countriesBeforeGermanPricing(raw: object, parsed: object) {
+  const { selections, ...named } = namedCountriesSchema.parse(raw);
+  const priced = selectionsSchema.parse(parsed).selections;
+  return {
+    ...Object.fromEntries(
+      Object.entries(named).filter(([, value]) => value !== undefined)
+    ),
+    ...(selections &&
+      priced && {
+        selections: priced.map((selection, index) => ({
+          ...selection,
+          ...selections[index],
+        })),
+      }),
+  };
+}
+
 /** Checks the request against the API's own schema before anything is sent. */
-export function parseInput<S extends z.ZodType>(schema: S, raw: object) {
+export function parseInput<S extends z.ZodType<object>>(schema: S, raw: object) {
   const parsed = schema.safeParse(raw);
-  if (parsed.success) return Effect.succeed(parsed.data);
-  const issue = parsed.error.issues[0];
-  if (!issue) return Effect.fail(usageFailure("The request is not valid."));
-  const head = issue.path[0];
-  const flag = typeof head === "string" ? FIELD_FLAGS[head] : undefined;
-  return Effect.fail(
-    usageFailure(
-      flag ? `${flag}: ${rename(issue.message)}` : rename(issue.message)
-    )
-  );
+  return parsed.success
+    ? Effect.succeed(
+        Object.assign(parsed.data, countriesBeforeGermanPricing(raw, parsed.data))
+      )
+    : Effect.fail(
+        usageFailure(
+          rename(describeInputIssues(parsed.error, sentValueSchema.parse(raw), {
+              name: flagName,
+            }))
+        )
+      );
 }

@@ -1,6 +1,7 @@
 import type { PricingTierKey } from "../pricing/types";
 import type { ProductionEstimate } from "./production-estimate";
 import type { SupplierDutyEstimateProjection } from "../pricing/duty";
+import type { HolidayCharge } from "../pricing/holiday-charge";
 
 import type { OfferTaxTreatment } from "../pricing/tax-treatment";
 import type { PriceAuthority } from "../pricing/authority";
@@ -79,6 +80,8 @@ export type DestinationOffer = {
     readonly shipping: number | null;
     /** Each further unit of this offer in one order; information only, never in `deliveredTotal`. */
     readonly additionalItemShipping?: number | null;
+    /** The temporary supplier charge already inside `shipping`; absent when none applies. */
+    readonly holidayCharge?: HolidayCharge;
     readonly duty: number | null;
     readonly dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
     readonly dutyEstimate?: SupplierDutyEstimateProjection | null;

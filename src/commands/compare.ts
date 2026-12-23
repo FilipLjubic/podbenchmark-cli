@@ -7,6 +7,7 @@ import { formatSupplierList } from "shared/kernel/suppliers";
 import { choicesFromFlags, dimensionFlags } from "../choices";
 import { CliFailure, EXIT, nothingFailure, usageFailure } from "../failure";
 import { parseInput } from "../input";
+import { parseKnown } from "../known-fields";
 import { renderCompare } from "../render/compare";
 import { NPX } from "../render/money";
 import { present, readReply, withSession, type Session } from "../session";
@@ -44,12 +45,16 @@ const sellerFlags = {
   on: some("on", "Where you sell: etsy, shopify, woocommerce or tiktok-shop."),
   shopIn: some(
     "shop-in",
-    "The country your shop is in (default: the destination)."
+    "The country your shop is in (default with a price: the destination)."
   ),
   plan: some("plan", "Pricing plan: base (standard), tier1 or tier2."),
   supplier: some(
     "supplier",
     "Only this supplier, with each of its products and print providers."
+  ),
+  provider: some(
+    "provider",
+    "The Printify print provider to price, such as \"Monster Digital\"."
   ),
   margin: some(
     "margin",
@@ -73,6 +78,7 @@ interface CompareConfig {
   shopIn: Option.Option<string>;
   plan: Option.Option<string>;
   supplier: Option.Option<string>;
+  provider: Option.Option<string>;
   margin: Option.Option<string>;
   similar: boolean;
 }
@@ -93,6 +99,7 @@ const resolveLink = (session: Session, url: string) =>
         productId: match.canonicalProductId,
         choices: match.choices,
         supplier: supplierIds.safeParse(match.supplierId).data,
+        provider: match.printProvider?.name,
       };
     }
     const details =
@@ -161,14 +168,14 @@ function compareProgram(
       choices: Object.keys(choices).length > 0 ? choices : undefined,
       pricingTier: Option.getOrUndefined(config.plan),
       supplier: Option.getOrUndefined(config.supplier)?.toLowerCase(),
+      provider: Option.getOrElse(config.provider, () => link?.provider),
       yourSupplier,
       sellingPrice: sellFor,
       targetMargin: margin,
-      salesChannel: hasPrice ? settings.values.on : undefined,
-      shopLocation: hasPrice
-        ? (settings.values.shopIn ??
-          (settings.values.on ? session.destination : undefined))
-        : undefined,
+      salesChannel: settings.values.on,
+      shopLocation:
+        settings.values.shopIn ??
+        (hasPrice && settings.values.on ? session.destination : undefined),
     });
     const reply = yield* session.api.call("compare_product", input);
     yield* present(session, reply, compareOk, data =>
@@ -177,7 +184,7 @@ function compareProgram(
         fromLink: link !== null,
       })
     );
-    const data = compareOk.safeParse(reply);
+    const data = parseKnown(compareOk, reply);
     if (data.success && data.data.suppliers.length === 0) {
       return yield* new CliFailure({ exitCode: EXIT.nothing, message: "" });
     }

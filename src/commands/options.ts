@@ -1,6 +1,7 @@
 import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { z } from "zod";
+import { countryName } from "shared/public-api/countries";
 import { PUBLIC_TOOLS } from "shared/public-api/tools";
 import {
   choiceFlags,
@@ -10,7 +11,7 @@ import {
 } from "../choices";
 import { jsonValueSchema, type JsonValue } from "../failure";
 import { parseInput } from "../input";
-import { DESTINATION_NAMES, NPX } from "../render/money";
+import { NPX } from "../render/money";
 import { renderTable, wrapList } from "../render/table";
 import {
   present,
@@ -154,7 +155,7 @@ function renderOptions(
   showAll: boolean
 ) {
   const { style, terminal } = session;
-  const where = `${DESTINATION_NAMES[session.destination]} in ${session.currency}`;
+  const where = `${countryName(session.destination)} in ${session.currency}`;
   const lines = [
     style.bold(
       `${product} · choices for ${where} · ${data.totalCount} ${narrowed ? "matching " : ""}${data.totalCount === 1 ? "combination" : "combinations"}`

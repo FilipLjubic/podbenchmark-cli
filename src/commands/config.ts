@@ -1,10 +1,10 @@
 import { Console, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 import { usageFailure } from "../failure";
-import { DESTINATION_NAMES } from "../render/money";
+import { countryName, readCountry } from "shared/public-api/countries";
 import { printJson, withSession, type Session } from "../session";
 import {
-  DESTINATION_CURRENCY,
+  currencyFor,
   SETTING_ENV,
   SETTING_FLAGS,
   SETTING_KEYS,
@@ -22,8 +22,8 @@ const some = (name: string, description: string) =>
 const describe = (key: SettingKey, value: string | undefined) => {
   if (value === undefined) return "not set";
   if (key === "to" || key === "shopIn") {
-    const name = DESTINATION_NAMES[value as keyof typeof DESTINATION_NAMES];
-    return name ? `${value} (${name})` : value;
+    const country = readCountry(value);
+    return country ? `${value} (${countryName(country)})` : value;
   }
   return value;
 };
@@ -116,7 +116,7 @@ const showCommand = Command.make("show", {}, () =>
         const resolved: Settings = {
           ...effective.values,
           to,
-          currency: effective.values.currency ?? DESTINATION_CURRENCY[to],
+          currency: effective.values.currency ?? currencyFor(to),
         };
         const sources = {
           ...effective.sources,

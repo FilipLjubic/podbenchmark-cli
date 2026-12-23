@@ -4,6 +4,7 @@ import {
   PRINTIFY_EU_IMPORT_DUTY,
   PRINTKK_EU_IMPORT_DUTY,
   SUBLIMINATOR_EU_IMPORT_DUTY,
+  YOYCOL_EU_IMPORT_DUTY,
   readSupplierDutyEstimateProjection,
 } from "./duty-rules";
 import { PRINTIFY_US_RESTRICTION, isPrintifyUsDutyPaidProvider, supplierRouteRestriction } from "../suppliers/printify-route-restrictions";
@@ -153,8 +154,8 @@ const EVIDENCE = {
   inkthreadableUsTariffs: {
     id: "inkthreadable-us-tariffs",
     label: "Inkthreadable US tariffs",
-    url: "https://www.inkthreadable.co.uk/usa-tariffs-august-2025",
-    observedAt: "2026-10-19",
+    url: "https://www.inkthreadable.co.uk/usa-tariffs",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
   inkthreadableVat: {
@@ -182,7 +183,7 @@ const EVIDENCE = {
     id: "inkthreadable-us-duty-quotes",
     label: "Inkthreadable US export-duty quotes",
     url: "https://www.inkthreadable.co.uk/basket",
-    observedAt: "2026-10-20",
+    observedAt: "2026-12-23",
     kind: "quote-data",
   },
   fourthwallTax: {
@@ -319,17 +320,17 @@ const EVIDENCE = {
     kind: "supplier-doc",
   },
   teelaunchTerms: {
-    id: "teelaunch-terms-of-use",
-    label: "Teelaunch Terms of Use (prices exclusive of taxes)",
-    url: "https://teelaunch.com/terms-of-use/",
-    observedAt: "2026-12-13",
+    id: "teelaunch-terms",
+    label: "Teelaunch terms (prices exclude taxes)",
+    url: "https://teelaunch.com/terms/",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
-  teelaunchInternational: {
-    id: "teelaunch-international-shipping-guide",
-    label: "Teelaunch International Shipping Guide",
-    url: "https://docs.teelaunch.com/hc/en-us/articles/4413281887380-international-shipping-guide",
-    observedAt: "2026-12-13",
+  teelaunchCountries: {
+    id: "teelaunch-countries",
+    label: "Teelaunch countries it ships to",
+    url: "https://support.teelaunch.com/portal/en/kb/articles/countries-we-cannot-ship-to",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
   merchizeShippingCountries: {
@@ -364,7 +365,14 @@ const EVIDENCE = {
     id: "yoycol-ioss",
     label: "Yoycol IOSS and VAT",
     url: "https://www.yoycol.com/helpcenter/10/186",
-    observedAt: "2026-12-02",
+    observedAt: "2026-12-23",
+    kind: "supplier-doc",
+  },
+  yoycolEuDuty: {
+    id: "yoycol-eu-duty",
+    label: "Yoycol EU customs duty and clearance fee",
+    url: "https://www.yoycol.com/helpcenter/10/288",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
   printfulEuVat: {
@@ -456,6 +464,13 @@ const EVIDENCE = {
     label: "JetPrint EU IOSS and seller-billed VAT",
     url: "https://help.jetprintapp.com/en/articles/9765306-how-does-ioss-work-at-jetprint",
     observedAt: "2026-12-13",
+    kind: "supplier-doc",
+  },
+  jetprintTerms: {
+    id: "jetprint-terms",
+    label: "JetPrint terms of service (import duties and taxes)",
+    url: "https://jetprintapp.com/terms-of-service/",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
   jetprintRemoteAreas: {
@@ -889,8 +904,8 @@ const EVIDENCE = {
   burgerprintsEuVat: {
     id: "burgerprints-eu-vat",
     label: "BurgerPrints Help Center (IOSS, EU VAT, and July 2026 EU customs duty)",
-    url: "https://help.burgerprints.com/docs/billing-and-taxes/ioss-and-vat/",
-    observedAt: "2026-12-13",
+    url: "https://help.burgerprints.com/payments-billing-and-taxes/taxes/understanding-customs-taxes-and-international-charges",
+    observedAt: "2026-12-23",
     kind: "supplier-doc",
   },
   burgerprintsFulfillmentPolicy: {
@@ -1018,7 +1033,7 @@ function resolveInkthreadableDuty(input: OfferTaxTreatmentInput): TaxFact {
   if (dutyPrice > 0) {
     return dutyFact(
       "excluded",
-      "Inkthreadable bills US duty as a separate line at a rate it sets per product. It is separate from the product + shipping comparison price.",
+      "Inkthreadable bills US duty as a separate line at a rate it sets per product. The amount is what its checkout shows on your product cost; it says it charges the rate on what your buyer pays, shipping included.",
       [EVIDENCE.inkthreadableUsTariffs, EVIDENCE.inkthreadableUsDutyQuotes],
       "US duty"
     );
@@ -1150,6 +1165,18 @@ function resolvePrintkkEuDuty(
     "PrintKK collects €3 EU duty per item at checkout on shipments under €150. Standard customs rates apply at €150 and above.",
     [EVIDENCE.printkkEuDuty],
     "the €3 EU duty for one item under €150"
+  );
+}
+
+function resolveYoycolEuDuty(dutyPrice: number | null | undefined): TaxFact {
+  if (dutyPrice === null || dutyPrice === undefined || dutyPrice === 0) {
+    return dutyFact("unknown", "Yoycol's EU customs charge for this item is unknown.", [EVIDENCE.yoycolEuDuty]);
+  }
+  return dutyFact(
+    "excluded",
+    "Yoycol bills €3 EU duty plus a €2 clearance fee per customs code on orders under €150 shipped from China.",
+    [EVIDENCE.yoycolEuDuty],
+    "the €5 EU duty and clearance fee for one item under €150"
   );
 }
 
@@ -1455,8 +1482,8 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
       reviewed(
         "unknown",
         "supplier_duty_unestablished",
-        "All JetPrint orders ship from China. JetPrint says it declares lower customs values to avoid or reduce VAT (not guaranteed), uses its IOSS ID for EU orders unless you supply one (and may bill you VAT on production and shipping), and may charge additional remote-area shipping surcharges after ordering; no fixed duty rate or DDP guarantee is published.",
-        EVIDENCE.jetprintTax
+        "All JetPrint orders ship from China. JetPrint says it declares lower customs values to avoid or reduce VAT (not guaranteed), uses its IOSS ID for EU orders unless you supply one (and may bill you VAT on production and shipping), and may charge additional remote-area shipping surcharges after ordering. Its terms make the recipient pay import duties on receipt, yet let JetPrint bill you for charges it incurs; no fixed duty rate or DDP guarantee is published.",
+        EVIDENCE.jetprintTerms
       ),
     buyerImport: onImport(({ destination }) =>
       destination === "DE"
@@ -1957,7 +1984,7 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
         "unknown",
         null,
         "Teelaunch publishes no import-duty or VAT collection policy for cross-border orders.",
-        [EVIDENCE.teelaunchTerms, EVIDENCE.teelaunchInternational]
+        [EVIDENCE.teelaunchTerms, EVIDENCE.teelaunchCountries]
       )
     ),
   },
@@ -2030,20 +2057,33 @@ const SUPPLIER_TAX_POLICIES: Record<IngestionSupplierId, SupplierTaxPolicy> = {
           )
         : UNKNOWN_VAT
     ),
-    reviewedSellerDuty: () =>
-      reviewed(
-        "unknown",
-        "supplier_duty_unestablished",
-        "Yoycol states destination duties and taxes may still apply and publishes no seller-billed duty rule.",
-        EVIDENCE.yoycolGlobalShipping
-      ),
-    buyerImport: onImport(() =>
-      exposure(
-        "possible",
-        CUSTOMER_MAY_PAY,
-        "Yoycol says destination duties and taxes may still apply.",
-        [EVIDENCE.yoycolGlobalShipping]
-      )
+    ruleDuty: (input, route) =>
+      input.destination === "DE" && route.crossesCustomsBorder === true
+        ? resolveYoycolEuDuty(input.dutyPrice)
+        : null,
+    reviewedSellerDuty: ({ destination }) =>
+      destination === "DE"
+        ? { basis: "supplier-rule", ruleId: YOYCOL_EU_IMPORT_DUTY.ruleId }
+        : reviewed(
+            "unknown",
+            "supplier_duty_unestablished",
+            "Outside the EU, Yoycol says destination duties and taxes may still apply and publishes no charge.",
+            EVIDENCE.yoycolGlobalShipping
+          ),
+    buyerImport: onImport(({ destination }) =>
+      destination === "DE"
+        ? exposure(
+            "none",
+            null,
+            "Yoycol clears EU parcels under its own IOSS and says customers are not required to pay tax on delivery.",
+            [EVIDENCE.yoycolIoss]
+          )
+        : exposure(
+            "possible",
+            CUSTOMER_MAY_PAY,
+            "Yoycol says destination duties and taxes may still apply.",
+            [EVIDENCE.yoycolGlobalShipping]
+          )
     ),
   },
   shirtee: {

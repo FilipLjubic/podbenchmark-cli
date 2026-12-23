@@ -20,9 +20,9 @@ import {
 import type { DetectedAgent } from "./agent";
 
 export const VERSION: string = pkg.version;
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_SECONDS = 30;
+const AUDIT_TIMEOUT_SECONDS = 120;
 const RETRY_PAUSE = "400 millis";
-const RATE_LIMIT_PER_MINUTE = 120;
 
 /** The origin requests go to; `PODBENCHMARK_API_URL` points the CLI elsewhere. */
 export const apiOrigin = (env: Readonly<Record<string, string | undefined>>) =>
@@ -63,13 +63,17 @@ async function send(
   url: string,
   body: string,
   headers: Record<string, string>,
+  timeoutSeconds: number,
   signal: AbortSignal
 ): Promise<Reply> {
   const response = await fetch(url, {
     method: "POST",
     headers,
     body,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(timeoutSeconds * 1000),
+    ]),
   });
   return {
     status: response.status,
@@ -78,9 +82,13 @@ async function send(
   };
 }
 
-const describeNetworkError = (origin: string, error: Error) =>
+const describeNetworkError = (
+  origin: string,
+  timeoutSeconds: number,
+  error: Error
+) =>
   error.name === "TimeoutError" || error.name === "AbortError"
-    ? `${origin} did not answer within ${TIMEOUT_MS / 1000} seconds.`
+    ? `${origin} did not answer within ${timeoutSeconds} seconds.`
     : `Could not reach ${origin}${error.cause instanceof Error ? ` (${error.cause.message})` : ""}.`;
 
 const serviceFailure = (message: string, hint?: string) =>
@@ -130,7 +138,7 @@ function interpret(reply: Reply, origin: string): CliFailure | JsonValue {
     const wait = Number.isFinite(seconds) && seconds > 0 ? seconds : 60;
     return new CliFailure({
       exitCode: EXIT.service,
-      message: `Rate limit reached (${RATE_LIMIT_PER_MINUTE} requests per minute). Try again in ${wait} seconds.`,
+      message: `Too many requests at once. Try again in ${wait} seconds.`,
       body: json,
     });
   }
@@ -159,6 +167,8 @@ export function makeApi(options: ApiOptions): ApiClient {
   ) {
     const url = `${options.origin}${publicApiToolPath(name)}`;
     const body = JSON.stringify(input);
+    const timeoutSeconds =
+      name === "audit_catalog" ? AUDIT_TIMEOUT_SECONDS : TIMEOUT_SECONDS;
     if (options.dryRun) {
       yield* Console.log(
         options.machine
@@ -168,11 +178,12 @@ export function makeApi(options: ApiOptions): ApiClient {
       return yield* stopQuietly();
     }
     const attempt = Effect.tryPromise({
-      try: signal => send(url, body, headers, signal),
+      try: signal => send(url, body, headers, timeoutSeconds, signal),
       catch: error =>
         new Transient({
           reason: describeNetworkError(
             options.origin,
+            timeoutSeconds,
             error instanceof Error ? error : new Error(String(error))
           ),
         }),

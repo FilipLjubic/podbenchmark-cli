@@ -18,8 +18,10 @@ import { fitCommand } from "./commands/fit";
 import { matrixCommand } from "./commands/matrix";
 import { optionsCommand } from "./commands/options";
 import { planBreakevenCommand } from "./commands/plan-breakeven";
+import { priceListCommand } from "./commands/price-list";
 import { printifyProvidersCommand } from "./commands/printify-providers";
 import { searchCommand } from "./commands/search";
+import { sellerToolsCommand } from "./commands/seller-tools";
 import { skillsCommand } from "./commands/skills";
 import {
   alertsCommand,
@@ -43,6 +45,7 @@ const cli = root.pipe(
     optionsCommand,
     fitCommand,
     compareCommand,
+    priceListCommand,
     matrixCommand,
     priceCommand,
     fallbackCommand,
@@ -50,6 +53,7 @@ const cli = root.pipe(
     deadlinesCommand,
     printifyProvidersCommand,
     planBreakevenCommand,
+    sellerToolsCommand,
     suppliersCommand,
     supplierCommand,
     guideCommand,
@@ -75,6 +79,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "options",
   "fit",
   "compare",
+  "price-list",
   "matrix",
   "price",
   "fallback",
@@ -82,6 +87,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "deadlines",
   "printify-providers",
   "plan-breakeven",
+  "seller-tools",
   "suppliers",
   "supplier",
   "guide",

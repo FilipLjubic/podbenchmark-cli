@@ -36,6 +36,16 @@ export const searchProductsInputSchema = z
       .describe(
         "Product type, brand or model, such as `hoodie` or `bella canvas 3001`. Leave empty to browse with filters."
       ),
+    similarTo: canonicalProductIdSchema
+      .optional()
+      .describe(
+        "A product id the seller offers: returns similar ones, closest first. Add suppliers for their own supplier's."
+      ),
+    sellAlongside: canonicalProductIdSchema
+      .optional()
+      .describe(
+        "A product id the seller offers: returns other product types to sell next to it, one product per type. Add suppliers to stay with theirs."
+      ),
     category: publicIdSchema
       .optional()
       .describe("A category id from list_categories, such as `t-shirts`."),
@@ -103,6 +113,10 @@ export const searchProductsInputSchema = z
       value.maxWeightOz === undefined ||
       value.minWeightOz <= value.maxWeightOz,
     "minWeightOz cannot exceed maxWeightOz."
+  )
+  .refine(
+    value => !value.similarTo || !value.sellAlongside,
+    "Pass similarTo or sellAlongside, not both."
   );
 export type SearchProductsInput = z.infer<typeof searchProductsInputSchema>;
 
@@ -154,15 +168,62 @@ const searchProductSchema = z.strictObject({
       "The lowest delivered price (product plus shipping) across suppliers' usual configuration, in the response currency; null when no supplier has one. Compare a specific size or colour with compare_product."
     ),
 });
+const similaritySchema = z
+  .strictObject({
+    level: z
+      .string()
+      .describe("close alternative, or acceptable substitute when looser."),
+    sharedTraits: z
+      .array(z.string())
+      .describe("What it has in common with the similarTo product."),
+    differences: z
+      .array(z.string())
+      .describe("Where it differs in a way that matters."),
+  })
+  .describe("How it compares with the similarTo product.");
+const cheaperPaperSchema = z
+  .strictObject({
+    canonicalProductId: z.string().describe("The cheaper paper's product id."),
+    name: z.string().describe("The cheaper paper's name."),
+    size: z.string().describe("The size both prices are for."),
+    price: z.number().describe("The cheaper paper's lowest delivered price."),
+    thisPrice: z
+      .number()
+      .describe("This product's lowest delivered price in the same size."),
+  })
+  .describe("Posters only: another paper that costs less in the same size.");
 export const searchProductsOutputSchema = publicResult({
+  message: z
+    .string()
+    .optional()
+    .describe(
+      "Why nothing matched, or that these are only close. Tell the seller; absent when the products fit the search."
+    ),
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country these prices are for."),
   currency: CurrencySchema.describe(
     "Currency for every price, such as USD, GBP or EUR."
   ),
+  similarTo: searchProductSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The product similarTo named, with its own price for the same suppliers to compare against; null when they don't sell it."
+    ),
   products: z
-    .array(searchProductSchema)
+    .array(
+      searchProductSchema.extend({
+        similarity: similaritySchema.optional(),
+        cheaperPaper: cheaperPaperSchema.optional(),
+        alongside: z
+          .string()
+          .optional()
+          .describe(
+            "Why it could sell next to the sellAlongside product. Our suggestion, not sales data."
+          ),
+      })
+    )
     .describe("The matching products, in the requested order."),
   ...pageOutputShape,
   facets: z
@@ -383,6 +444,19 @@ const resolvedChoiceSchema = z.strictObject({
     .record(z.string(), z.string())
     .describe(
       "What the link selects, ready for compare_product `choices`; empty for the product's usual choice."
+    ),
+  printProvider: z
+    .strictObject({
+      id: z.string().describe("The print provider's id at Printify."),
+      name: z.string().describe("The print provider's name."),
+    })
+    .optional()
+    .describe("The Printify print provider the link picks."),
+  closest: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Set when the supplier sells a similar product, not this one: how it differs."
     ),
 });
 export const resolveSupplierLinkOutputSchema = publicResult({

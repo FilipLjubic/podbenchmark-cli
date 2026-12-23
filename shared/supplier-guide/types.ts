@@ -7,7 +7,10 @@ import type {
 import type { DestinationQuoteState } from "shared/offers/destination-quote-state";
 import type { Destination } from "shared/kernel/enums";
 import type { Currency } from "shared/market/fx/types";
-import type { SalesChannel } from "shared/sales-channel-fees/channels";
+import {
+  SALES_CHANNELS,
+  type SalesChannel,
+} from "shared/sales-channel-fees/channels";
 
 export const BEGINNER_PRODUCT_FAMILY_IDS = [
   "t-shirts",
@@ -21,6 +24,14 @@ export type BeginnerProductFamilyId =
   (typeof BEGINNER_PRODUCT_FAMILY_IDS)[number];
 
 export type BeginnerSalesChannel = "not-decided" | SalesChannel;
+
+/** Shop platforms the guide can match; more than we have fee research for. */
+export const GUIDE_SALES_CHANNELS = [
+  ...SALES_CHANNELS,
+  "wix",
+  "squarespace",
+  "big-cartel",
+] as const;
 
 type BeginnerBrandingNeed = "not-required" | "custom-required";
 type BeginnerPlanPreference = "free-start" | "paid-okay";
@@ -41,6 +52,22 @@ export type BeginnerGuideInput = {
   brandingNeed: BeginnerBrandingNeed;
   planPreference: BeginnerPlanPreference;
   providerPreference: BeginnerProviderPreference;
+};
+
+/** The guide's questions for any product category and shop platform. */
+export type GuideSelections = Omit<
+  BeginnerGuideInput,
+  "productFamilyId" | "salesChannel"
+> & {
+  productFamilyId: string;
+  salesChannel: "not-decided" | (typeof GUIDE_SALES_CHANNELS)[number];
+};
+
+export type GuideScope<FamilyId extends string = string> = {
+  productFamilyId: FamilyId;
+  destination: Destination;
+  /** Prices this product instead of the category's most widely sold one. */
+  productId?: string | null;
 };
 
 type BeginnerGuideEvidenceLink = {
@@ -100,7 +127,11 @@ export type BeginnerGuidePrintProvider = {
  * Where the supplier sells any product in the family: this destination,
  * only other destinations, or nowhere in our weekly-scraped catalog.
  */
-export type BeginnerGuideFamilyReach = "destination" | "elsewhere" | "none";
+export type BeginnerGuideFamilyReach =
+  | "destination"
+  | "elsewhere"
+  | "none"
+  | "unchecked";
 
 export type BeginnerGuideProductCoverage = {
   state: BeginnerGuideProductCoverageState;
@@ -202,20 +233,22 @@ export type BeginnerGuideDestinationCoverage = {
   startingProduct: BeginnerGuideStartingProduct | null;
 };
 
-export type BeginnerGuideProductFamily = {
-  id: BeginnerProductFamilyId;
+export type BeginnerGuideProductFamily<
+  FamilyId extends string = BeginnerProductFamilyId,
+> = {
+  id: FamilyId;
+  parentId?: string | null;
   label: string;
   categoryHref: string;
   byDestination: Record<Destination, BeginnerGuideDestinationCoverage>;
 };
 
-export type BeginnerSupplierGuideSnapshot = {
+export type BeginnerSupplierGuideSnapshot<
+  FamilyId extends string = BeginnerProductFamilyId,
+> = {
   /** Omitted on complete build snapshots; interactive reads name their coverage. */
-  scope?: {
-    productFamilyId: BeginnerProductFamilyId;
-    destination: Destination;
-  };
-  productFamilies: BeginnerGuideProductFamily[];
+  scope?: GuideScope<FamilyId>;
+  productFamilies: BeginnerGuideProductFamily<FamilyId>[];
   suppliers: BeginnerGuideSupplier[];
   generatedAt: string;
   latestComparisonObservedAt: string | null;
@@ -254,9 +287,9 @@ export type BeginnerGuideSupplierResult = {
   reasons: BeginnerGuideReason[];
 };
 
-type BeginnerGuideShortlistResultCore = {
-  input: BeginnerGuideInput;
-  productFamily: BeginnerGuideProductFamily;
+type BeginnerGuideShortlistResultCore<Selections extends GuideSelections> = {
+  input: Selections;
+  productFamily: BeginnerGuideProductFamily<Selections["productFamilyId"]>;
   destinationLabel: string;
 };
 
@@ -270,8 +303,10 @@ export type BeginnerGuidePriceRange = {
   checkedTo: string | null;
 };
 
-export type BeginnerGuideShortlistResult =
-  | (BeginnerGuideShortlistResultCore & {
+export type BeginnerGuideShortlistResult<
+  Selections extends GuideSelections = BeginnerGuideInput,
+> =
+  | (BeginnerGuideShortlistResultCore<Selections> & {
       state: "ready";
       startingProduct: BeginnerGuideStartingProduct;
       aligned: BeginnerGuideSupplierResult[];
@@ -279,7 +314,7 @@ export type BeginnerGuideShortlistResult =
       blocked: BeginnerGuideSupplierResult[];
       priceRange: BeginnerGuidePriceRange | null;
     })
-  | (BeginnerGuideShortlistResultCore & {
+  | (BeginnerGuideShortlistResultCore<Selections> & {
       state: "coverage-unknown";
       startingProduct: null;
       aligned: [];

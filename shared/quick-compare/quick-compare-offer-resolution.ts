@@ -13,13 +13,15 @@ import type {
   OfferSemanticBand,
   OfferSemanticFitness,
 } from "../options/offer-semantic-fitness";
+import { NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE } from "../options/absent-color-choice";
+import type { SelectedSourceVariantFieldFit } from "../options/selected-source-variant-matching";
 import { compareSelectedSourceVariantOptionFit } from "../options/selected-source-variant-matching/ranking";
 import { readCanonicalQuickCompareVariantPickerOptionKeyValues } from "./quick-compare-picker-option-keys";
 import { billedTotalMinor } from "./cheapest-claim";
 
 const OPTION_FIT_PRIORITY: Record<OptionFitKind, number> = {
   exact: 0,
-  equivalent: 1,
+  equivalent: 0,
   defaulted: 2,
   closest: 3,
   unresolved: 4,
@@ -64,9 +66,10 @@ function compareDestinationOffers(
   right: DestinationOffer,
   pickedFields: ReadonlySet<string>
 ): { order: number; factor: ResolutionDecidingFactor } {
+  const leftGaps = pickedOptionGaps(left, pickedFields);
+  const rightGaps = pickedOptionGaps(right, pickedFields);
   const fit =
-    OPTION_FIT_PRIORITY[left.optionFit.kind] -
-    OPTION_FIT_PRIORITY[right.optionFit.kind];
+    optionFitPriority(left, leftGaps) - optionFitPriority(right, rightGaps);
   if (fit !== 0) return { order: fit, factor: "option-fit" };
 
   const selected =
@@ -74,10 +77,7 @@ function compareDestinationOffers(
     selectedOptionListingRank(left, pickedFields);
   if (selected !== 0) return { order: selected, factor: "selected-variant" };
 
-  const alignment = compareSelectedSourceVariantOptionFit(
-    left.optionFit.optionComparisons ?? left.optionFit.differences,
-    right.optionFit.optionComparisons ?? right.optionFit.differences
-  );
+  const alignment = compareSelectedSourceVariantOptionFit(leftGaps, rightGaps);
   if (alignment !== 0) return { order: alignment, factor: "option-fit-factor" };
 
   const leftQuoted = hasCurrentComparableQuote(left);
@@ -103,6 +103,42 @@ function compareDestinationOffers(
     order: compareUtf8Bytes(left.offerId, right.offerId),
     factor: "offer-id",
   };
+}
+
+const NO_GAP_FIELD_STATES = new Set(["matched", "equivalent", "ignored"]);
+
+function pickedOptionGaps(
+  { optionFit }: DestinationOffer,
+  pickedFields: ReadonlySet<string>
+): readonly SelectedSourceVariantFieldFit[] {
+  return (optionFit.optionComparisons ?? optionFit.differences).filter(
+    comparison =>
+      !NO_GAP_FIELD_STATES.has(comparison.state) &&
+      !colorDefaultMeetsThePick(comparison, pickedFields)
+  );
+}
+
+function colorDefaultMeetsThePick(
+  { field, state, sourceValue, targetValue }: SelectedSourceVariantFieldFit,
+  pickedFields: ReadonlySet<string>
+): boolean {
+  if (field !== "color" || state !== "defaulted") return false;
+  return (
+    !pickedFields.has("color") ||
+    (sourceValue === "white" &&
+      targetValue === NO_BLANK_COLOR_OPTION_NORMALIZED_VALUE)
+  );
+}
+
+function optionFitPriority(
+  { optionFit }: DestinationOffer,
+  gaps: readonly SelectedSourceVariantFieldFit[]
+): number {
+  const meetsThePick =
+    optionFit.kind === "defaulted" &&
+    optionFit.optionComparisons !== undefined &&
+    !gaps.some(({ state }) => state === "defaulted");
+  return OPTION_FIT_PRIORITY[meetsThePick ? "equivalent" : optionFit.kind];
 }
 
 const HARD_FIELD_ROLES = new Set(["required", "conditional", "defaultable"]);

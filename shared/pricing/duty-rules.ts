@@ -26,6 +26,12 @@ export type SupplierDutyEstimateProjection = {
 	converted: { min: number; max: number; currency: Currency } | null;
 };
 
+/** The two amounts of an estimate, whatever rule they come from. */
+export type SupplierDutyEstimateAmounts = {
+	native: { min: number; max: number; currency: Currency };
+	converted: { min: number; max: number; currency: Currency } | null;
+};
+
 function isDutyCurrency(value: unknown): value is Currency {
 	return (
 		typeof value === "string" &&
@@ -100,12 +106,12 @@ export function projectSupplierDutyEstimate(
 	return result;
 }
 
-function formatDutyAmount(amount: number, currency: Currency): string {
+export function formatDutyAmount(amount: number, currency: Currency): string {
 	return new Intl.NumberFormat(currency === "USD" ? "en-US" : "en-GB", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 }
 
 /** Show one estimate matching the amount used for profit; keep bounds in evidence. */
-export function formatSupplierDutyEstimate(estimate: SupplierDutyEstimateProjection): string {
+export function formatSupplierDutyEstimate(estimate: SupplierDutyEstimateAmounts): string {
 	const range = estimate.converted ?? estimate.native;
 	const formatted = formatDutyAmount(range.max, range.currency);
 	return `${formatted}${estimate.converted ? "" : " (not converted)"}`;
@@ -315,8 +321,10 @@ export function compareWithLowValueLimit(
  * 2026-07-01 (https://printify.com/blog/eu-customs-duty/, modified 2026-10-05).
  * A comparison prices one item, so one parcel and one commodity code.
  *
- * Printify announces a second duty of about EUR 2 per parcel from November
- * 2026. It stays out of `perParcel` until Printify confirms it applies.
+ * A second fee of EUR 2 per commodity code applies since 2026-11-01. Printify
+ * pays it itself through the end of 2026 and says it will add it to shipping
+ * prices in early 2027 without naming the day (same page, read 2026-12-23), so
+ * it reaches our totals through the shipping price.
  */
 export const PRINTIFY_EU_IMPORT_DUTY = {
 	ruleId: "printify-eu-import-duty",
@@ -367,6 +375,27 @@ export const SUBLIMINATOR_EU_IMPORT_DUTY = {
 	handlingFee: { amount: 2.5, currency: "USD", firstDay: "2026-11-01" },
 } as const;
 
+/**
+ * Yoycol bills orders to the EU from its China factory EUR 5 per distinct
+ * customs code in one fulfillment order: EUR 3 import duty (since 2026-07-01)
+ * plus a EUR 2 clearance fee (since 2026-11-01), on orders under EUR 150. Its
+ * own example prices one T-shirt at EUR 5 and a tee with a mug at EUR 10
+ * (https://www.yoycol.com/helpcenter/10/288, read 2026-12-23). VAT is billed
+ * apart. A comparison prices one item, so one customs code.
+ *
+ * The flat-rate end date is the EU regulation's, as PrintKK states it.
+ */
+export const YOYCOL_EU_IMPORT_DUTY = {
+	ruleId: "yoycol-eu-import-duty",
+	ruleVersion: "2026-11-01",
+	currency: "EUR",
+	dutyPerCustomsCode: 3,
+	clearancePerCustomsCode: 2,
+	orderValueLimit: 150,
+	firstDay: "2026-11-01",
+	lastDay: "2028-06-30",
+} as const;
+
 type DutyCharge = { amount: number; currency: Currency };
 
 type FlatEuImportDuty = {
@@ -374,10 +403,11 @@ type FlatEuImportDuty = {
 	ruleVersion: string;
 	amount: number;
 	valueLimit: number;
+	firstDay: string | null;
 	lastDay: string | null;
 	basis: string;
 	assumptions: readonly string[];
-	fee: (DutyCharge & { basis: string; firstDay: string }) | null;
+	fee: (DutyCharge & { basis: string }) | null;
 };
 
 const FLAT_EU_IMPORT_DUTIES = {
@@ -386,6 +416,7 @@ const FLAT_EU_IMPORT_DUTIES = {
 		ruleVersion: PRINTIFY_EU_IMPORT_DUTY.ruleVersion,
 		amount: PRINTIFY_EU_IMPORT_DUTY.perCommodityCode + PRINTIFY_EU_IMPORT_DUTY.perParcel,
 		valueLimit: PRINTIFY_EU_IMPORT_DUTY.parcelValueLimit,
+		firstDay: null,
 		lastDay: null,
 		basis: "per_commodity_code_per_parcel",
 		assumptions: ["one_item", "one_parcel", "one_commodity_code", "declared_value_below_eur_150"],
@@ -396,6 +427,7 @@ const FLAT_EU_IMPORT_DUTIES = {
 		ruleVersion: PRINTKK_EU_IMPORT_DUTY.ruleVersion,
 		amount: PRINTKK_EU_IMPORT_DUTY.perItem,
 		valueLimit: PRINTKK_EU_IMPORT_DUTY.itemValueLimit,
+		firstDay: null,
 		lastDay: PRINTKK_EU_IMPORT_DUTY.lastDay,
 		basis: "per_customs_item",
 		assumptions: ["one_item", "declared_value_below_eur_150", "supplier_ioss"],
@@ -406,10 +438,26 @@ const FLAT_EU_IMPORT_DUTIES = {
 		ruleVersion: SUBLIMINATOR_EU_IMPORT_DUTY.ruleVersion,
 		amount: SUBLIMINATOR_EU_IMPORT_DUTY.perProductType,
 		valueLimit: SUBLIMINATOR_EU_IMPORT_DUTY.orderValueLimit,
+		firstDay: SUBLIMINATOR_EU_IMPORT_DUTY.handlingFee.firstDay,
 		lastDay: SUBLIMINATOR_EU_IMPORT_DUTY.lastDay,
 		basis: "per_product_type_per_order",
 		assumptions: ["one_item", "one_product_type", "one_order", "customs_value_below_eur_150"],
-		fee: { ...SUBLIMINATOR_EU_IMPORT_DUTY.handlingFee, basis: "eu_customs_handling_fee_per_order" },
+		fee: {
+			amount: SUBLIMINATOR_EU_IMPORT_DUTY.handlingFee.amount,
+			currency: SUBLIMINATOR_EU_IMPORT_DUTY.handlingFee.currency,
+			basis: "eu_customs_handling_fee_per_order",
+		},
+	},
+	yoycol: {
+		ruleId: YOYCOL_EU_IMPORT_DUTY.ruleId,
+		ruleVersion: YOYCOL_EU_IMPORT_DUTY.ruleVersion,
+		amount: YOYCOL_EU_IMPORT_DUTY.dutyPerCustomsCode + YOYCOL_EU_IMPORT_DUTY.clearancePerCustomsCode,
+		valueLimit: YOYCOL_EU_IMPORT_DUTY.orderValueLimit,
+		firstDay: YOYCOL_EU_IMPORT_DUTY.firstDay,
+		lastDay: YOYCOL_EU_IMPORT_DUTY.lastDay,
+		basis: "duty_and_clearance_per_customs_code",
+		assumptions: ["one_item", "one_customs_code", "one_order", "declared_value_below_eur_150"],
+		fee: null,
 	},
 } as const satisfies Record<string, FlatEuImportDuty>;
 
@@ -513,10 +561,23 @@ export function assessSubliminatorEuImportDuty(input: {
 	return assessFlatEuImportDuty(FLAT_EU_IMPORT_DUTIES.subliminator, { ...input, assumeLowValueParcel: true });
 }
 
+/** Yoycol's EU duty and clearance fee for one item; the same guards. */
+export function assessYoycolEuImportDuty(input: {
+	originCountry: string | null | undefined;
+	destination: string;
+	goodsPrice: number;
+	currency: Currency;
+	fx: DutyFxEnvironment | null;
+	/** When the quote was observed; the clearance fee starts and the flat duty ends on set days. */
+	observedAt: Date;
+}): DutyAssessment {
+	return assessFlatEuImportDuty(FLAT_EU_IMPORT_DUTIES.yoycol, { ...input, assumeLowValueParcel: true });
+}
+
 function flatRatePeriodGap(rule: FlatEuImportDuty, observedAt: Date | undefined): string | null {
 	const observedDay = observedAt?.toISOString().slice(0, 10) ?? null;
 	if (rule.lastDay !== null && (observedDay === null || observedDay > rule.lastDay)) return "flat_rate_period_ended";
-	if (rule.fee && (observedDay === null || observedDay < rule.fee.firstDay)) return "before_rule_version";
+	if (rule.firstDay !== null && (observedDay === null || observedDay < rule.firstDay)) return "before_rule_version";
 	return null;
 }
 

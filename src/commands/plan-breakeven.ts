@@ -10,8 +10,9 @@ import { renderTable } from "../render/table";
 import { present, withSession, type Session } from "../session";
 import {
   looseRecordSchema,
+  mergeRequest,
   parseKeyValuePairs,
-  readJsonInput,
+  readRequestFile,
 } from "../wave1-input";
 
 const planBreakevenOk =
@@ -21,15 +22,6 @@ type PlanBreakevenOutput = z.output<typeof planBreakevenOk>;
 const planBreakevenItemSchema =
   PUBLIC_TOOLS.calculate_plan_breakeven.inputSchema.shape.items.element;
 type PlanBreakevenItemRaw = z.input<typeof planBreakevenItemSchema>;
-
-const planBreakevenFileSchema = z.object({
-  supplierId: z.string().optional(),
-  destination: z.string().optional(),
-  currency: z.string().optional(),
-  billingCycle: z.enum(["monthly", "annual"]).optional(),
-  customMonthlyFee: z.number().positive().max(100_000).optional(),
-  items: z.array(planBreakevenItemSchema),
-});
 
 const optionalText = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.optional);
@@ -146,37 +138,13 @@ export const planBreakevenCommand = Command.make(
   config =>
     withSession(session =>
       Effect.gen(function* () {
-        const filePath = Option.getOrUndefined(config.file);
-        const jsonPayload = yield* readJsonInput(
-          filePath,
-          config.item.length === 0
+        const file = yield* readRequestFile(
+          Option.getOrUndefined(config.file),
+          config.item.length === 0,
+          "items"
         );
         const flagItems = yield* Effect.forEach(config.item, parseItemFlag);
-
-        let fileItems: PlanBreakevenItemRaw[] = [];
-        let fileFields: Partial<z.infer<typeof planBreakevenFileSchema>> = {};
-        if (jsonPayload !== undefined) {
-          if (Array.isArray(jsonPayload)) {
-            fileItems = yield* Effect.forEach(jsonPayload, item => {
-              const parsed = looseRecordSchema.safeParse(item);
-              return parseInput(
-                planBreakevenItemSchema,
-                parsed.success ? parsed.data : {}
-              );
-            });
-          } else {
-            const parsed = planBreakevenFileSchema.safeParse(jsonPayload);
-            if (!parsed.success) {
-              return yield* usageFailure(
-                `Invalid plan-breakeven JSON: ${parsed.error.issues[0]?.message ?? "expected an items array or object with items."}`
-              );
-            }
-            fileItems = parsed.data.items;
-            fileFields = parsed.data;
-          }
-        }
-
-        const items = [...fileItems, ...flagItems];
+        const items = [...file.list, ...flagItems];
         if (items.length === 0) {
           return yield* usageFailure(
             "plan-breakeven needs at least one product via --item, --file or stdin JSON.",
@@ -184,27 +152,25 @@ export const planBreakevenCommand = Command.make(
           );
         }
 
-        const destination = session.destinationExplicit
-          ? session.destination
-          : (fileFields.destination ?? session.destination);
-        const currency = session.currencyExplicit
-          ? session.currency
-          : fileFields.currency;
-        const billingCycle =
-          Option.getOrUndefined(config.billing) ??
-          fileFields.billingCycle ??
-          "monthly";
-
+        const { globals } = session;
         const input = yield* parseInput(
           PUBLIC_TOOLS.calculate_plan_breakeven.inputSchema,
-          {
-            supplierId: config.supplier.toLowerCase(),
-            destination,
-            currency,
-            billingCycle,
-            customMonthlyFee: fileFields.customMonthlyFee,
-            items,
-          }
+          mergeRequest(
+            {
+              destination: session.destination,
+              currency: session.currencyExplicit ? session.currency : undefined,
+            },
+            file.fields,
+            {
+              supplierId: config.supplier.toLowerCase(),
+              destination:
+                globals.to === undefined ? undefined : session.destination,
+              currency:
+                globals.currency === undefined ? undefined : session.currency,
+              billingCycle: Option.getOrUndefined(config.billing),
+              items,
+            }
+          )
         );
         const reply = yield* session.api.call(
           "calculate_plan_breakeven",

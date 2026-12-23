@@ -5,16 +5,23 @@ import { supplierPricingContextSchema } from "../pricing/required-charges";
 import { supplierDutyEstimateProjectionSchema } from "../pricing/duty";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
+import { PAGE_LIMIT_MAX } from "../site/contracts";
+import { costSheetInputShape, costSheetSchema } from "./cost-sheet";
+import { PUBLIC_COUNTRIES } from "./countries";
+import { sellerTaxSchema } from "./seller-tax";
 import {
   canonicalProductIdSchema,
+  countrySchema,
   currencySchema,
   destinationSchema,
   limitDescription,
   offsetDescription,
   publicErrorSchema,
   publicResult,
+  publicSellerFeedbackSummarySchema,
   supplierIdSchema,
 } from "./common";
+import { exportFileSchema } from "./export-file";
 
 const choicesSchema = z
   .record(z.string().trim().min(1).max(60), z.string().trim().min(1).max(120))
@@ -45,7 +52,7 @@ export const getProductOptionsInputSchema = z.strictObject({
     .number()
     .int()
     .min(1)
-    .max(100)
+    .max(PAGE_LIMIT_MAX)
     .default(50)
     .describe(limitDescription),
 });
@@ -76,6 +83,15 @@ export const compareProductInputSchema = z
       .describe(
         "Show only this supplier, with every product and print provider it offers for the choice."
       ),
+    provider: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        "The Printify print provider the seller names, such as Monster Digital. Printify is priced there."
+      ),
     yourSupplier: supplierIdSchema
       .optional()
       .describe(
@@ -103,8 +119,7 @@ export const compareProductInputSchema = z
       .describe(
         "The platform the seller sells on. Needed with sellingPrice or targetMargin for platform fees."
       ),
-    shopLocation: z
-      .enum(TARGET_DESTINATIONS)
+    shopLocation: countrySchema
       .optional()
       .describe(
         "The country the seller's shop is based in, which can differ from the destination the order ships to. Needed with sellingPrice or targetMargin for platform fees."
@@ -154,23 +169,47 @@ const optionFieldSchema = z.strictObject({
 });
 
 const feeComponentSchema = z.strictObject({
-  label: z.string().describe("The fee's name, such as transaction fee."),
-  amount: z.number().describe("The fee amount in the response currency."),
+  label: z.string(),
+  amount: z.number(),
 });
+export const profitVatSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("after_vat"),
+    basis: z
+      .enum(["small_business", "vat_registered", "marketplace_collects"])
+      .describe("Whose figures keep and sale are."),
+    ratePercent: z.number(),
+    supplierVat: z.number(),
+    vatRegistered: z
+      .strictObject({
+        keep: z.number(),
+        sale: z.number(),
+        breakevenPrice: z.number().nullable(),
+      })
+      .nullable()
+      .describe("The same figures for a VAT-registered shop."),
+  }),
+  z.strictObject({
+    status: z
+      .literal("before_vat")
+      .describe("Don't compare with after_vat offers."),
+    reason: z.string(),
+    smallBusiness: z
+      .strictObject({ keep: z.number(), sale: z.number() })
+      .optional()
+      .describe("After the VAT it can't reclaim."),
+  }),
+]);
 const offerProfitSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z
-      .literal("calculated")
-      .describe("Profit could be worked out for this offer."),
+      .literal("calculated"),
     dutyStatus: z
-      .enum(["known", "estimated", "unknown"])
-      .describe(
-        "How well the supplier-billed duty is established: known, estimated from bounded quotes, or unknown."
-      ),
+      .enum(["known", "estimated", "unknown"]),
     qualification: z
       .string()
       .describe(
-        "In words, whether supplier-billed duty is included in or left out of this profit."
+        "Whether this profit counts duty, in words."
       ),
     estimatedDutyDeducted: z
       .number()
@@ -178,34 +217,36 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .nullable()
       .optional()
       .describe(
-        "The estimated duty deducted from the sale; null when duty is known or was not deducted."
+        "Null when none was."
       ),
     sale: z
       .number()
       .describe(
-        "The selling price in the response currency; with targetMargin, the price to charge."
+        "With targetMargin, the price to charge."
       ),
     supplierCost: z
       .number()
       .describe(
-        "What the supplier charges in the response currency: product, shipping and any known duty."
+        "Product, shipping, known duty and salesTax."
       ),
     fees: z
       .number()
-      .describe("Platform fees for this sale in the response currency."),
+      .describe("Platform fees."),
     feeBreakdown: z
-      .array(feeComponentSchema)
-      .describe("Each platform fee and its amount."),
+      .array(feeComponentSchema),
+    saleVat: feeComponentSchema
+      .optional()
+      .describe("VAT apart from fees."),
     keep: z
       .number()
       .describe(
-        "What the seller keeps per sale before tax, in the response currency."
+        "What the seller keeps per sale, before income tax."
       ),
     margin: z
       .number()
       .nullable()
       .describe(
-        "Share of the sale the seller keeps, 0 to 1; null when the sale is zero."
+        "Share of the sale kept, 0 to 1."
       ),
     breakevenPrice: z
       .number()
@@ -213,7 +254,7 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .nullable()
       .optional()
       .describe(
-        "Lowest selling price covering supplier cost, fees and deducted duty at zero profit; null when unavailable."
+        "Selling price at zero profit."
       ),
     breakevenRoas: z
       .number()
@@ -221,30 +262,17 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .nullable()
       .optional()
       .describe(
-        "Selling price divided by profit before ad spend; null when profit is zero or negative."
+        "Null without a profit."
       ),
-    setupFeeExcluded: z
-      .literal(true)
+    vat: profitVatSchema
       .optional()
-      .describe(
-        "One-time setup or digitisation charges stay out of per-order profit."
-      ),
-    separateSetupFeeNote: z
-      .string()
-      .optional()
-      .describe(
-        "The listed one-time setup charge and its scope, kept separate from per-order profit."
-      ),
+      .describe("Set for shops in the EU and UK."),
   }),
   z.strictObject({
     status: z
-      .literal("unavailable")
-      .describe("Profit could not be worked out for this offer."),
+      .literal("unavailable"),
     reason: z
-      .enum(["missing_cost", "fees_unavailable", "target_not_reachable"])
-      .describe(
-        "Why: the supplier cost is unknown, the platform fees are unavailable, or the target margin cannot be reached."
-      ),
+      .enum(["missing_cost", "fees_unavailable", "target_not_reachable"]),
     breakevenPrice: z
       .number()
       .nonnegative()
@@ -259,92 +287,145 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .describe("Always null when profit is unavailable."),
   }),
 ]);
+/** Ids are only ever for the exact offer that was priced. */
+export const createBlockSchema = z.strictObject({
+  firstStep: z
+    .string()
+    .optional()
+    .describe("Do this first: open an account, with the link."),
+  blueprint: z
+    .strictObject({ id: z.string(), name: z.string() })
+    .optional()
+    .describe("The Printify product."),
+  printProvider: z
+    .strictObject({ id: z.string(), name: z.string().nullable() })
+    .optional()
+    .describe("The Printify print provider that was priced."),
+  product: z
+    .strictObject({ id: z.string().optional(), name: z.string() })
+    .optional()
+    .describe("The supplier's product; no id when its API orders by variant."),
+  print: z
+    .strictObject({
+      method: z.string().nullable(),
+      position: z.string().nullable(),
+    })
+    .optional()
+    .describe("The print method and position the price is for."),
+  variants: z
+    .array(
+      z.strictObject({
+        option: z.string().nullable().describe("The size and color."),
+        id: z.string().describe("The supplier's own variant id or SKU."),
+        total: z
+          .number()
+          .nullable()
+          .describe("Product, shipping and duty; null when unknown."),
+        keep: z.number().optional().describe("What the seller keeps."),
+      })
+    )
+    .optional()
+    .describe("Absent when the supplier's id is not known."),
+  file: exportFileSchema
+    .nullable()
+    .optional()
+    .describe("The file to export; null when the size is not confirmed."),
+  note: z.string().optional().describe("What is missing or needs care."),
+  checked: z.string().optional().describe("When the price was checked."),
+});
 const offerSchema = z.strictObject({
   supplierId: z.string().describe("The supplier's id."),
-  supplier: z.string().describe("The supplier's name."),
+  supplier: z.string(),
   provider: z
     .string()
     .nullable()
     .describe(
-      "The print provider that makes the order, for a marketplace; null for a direct supplier."
+      "The print provider; null for a direct supplier."
     ),
-  product: z.string().describe("The supplier's own name for the product."),
+  product: z.string().describe("The supplier's name for it."),
   price: z
     .number()
     .nonnegative()
     .nullable()
     .describe(
-      "Product cost in the response currency, before shipping; null when unknown, never 0."
+      "Product cost; null when unknown, never 0."
     ),
   shipping: z
     .number()
     .nonnegative()
     .nullable()
     .describe(
-      "Shipping cost in the response currency; null when unknown, never 0."
+      "Null when unknown, never 0."
     ),
   duty: z
     .number()
     .nonnegative()
     .nullable()
     .describe(
-      "Supplier-billed duty in the response currency, separate from the delivered total; 0 when the supplier bills none, null when unverified."
+      "Billed by the supplier, not in delivered; 0 when none, null when unknown."
     ),
   dutyOutcome: z
     .enum(["charged", "not_applicable", "estimated", "unknown"])
     .nullable()
-    .optional()
-    .describe(
-      "charged when the supplier bills duty, not_applicable when none applies, estimated when only a range is known, unknown when unverified."
-    ),
+    .optional(),
   dutyEstimate: supplierDutyEstimateProjectionSchema
     .nullable()
     .optional()
     .describe(
-      "The bounded duty estimate when only a range is known; absent otherwise."
+      "Set when only a range is known."
     ),
   priceBasis: z
     .literal("product-and-shipping")
     .describe(
-      "What the delivered total covers: product and shipping. Rankings use billedTotal, which adds supplier-billed duty."
+      "What delivered covers."
     ),
   dutySource: z
     .object({
       amount: z
         .number()
-        .nonnegative()
-        .describe("The supplier's own duty amount, in its own currency."),
-      currency: CurrencySchema.describe(
-        "The currency the supplier states that duty in."
-      ),
+        .nonnegative(),
+      currency: CurrencySchema,
     })
     .nullable()
     .optional()
     .describe(
-      "The supplier's own duty charge as it states it; null when none is published."
-    ),
-  sourceCurrency: CurrencySchema.nullable()
-    .optional()
-    .describe(
-      "The currency the supplier quoted its price in, before conversion to the response currency; null when no quote exists."
+      "The duty as the supplier states it."
     ),
   taxNote: z
     .string()
     .optional()
-    .describe("How VAT or sales tax applies to this price, in words."),
+    .describe("How VAT or sales tax applies."),
   buyerImportWarning: z
     .string()
     .nullable()
     .optional()
     .describe(
-      "A charge the buyer may pay on import, in words; null when there is none."
+      "What the buyer may pay on import."
     ),
+  vatStatus: z
+    .enum(["included", "excluded", "none", "unknown"])
+    .optional()
+    .describe(
+      "VAT in this price; unknown: it may be added at checkout."
+    ),
+  shipsFrom: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "Country; null when not stated."
+    ),
+  crossesBorder: z.boolean().nullable().optional(),
+  salesTax: z
+    .number()
+    .optional()
+    .describe("Average US sales tax on the seller's bill, not in the total."),
   delivered: z
     .number()
     .nonnegative()
     .nullable()
     .describe(
-      "Product plus shipping in the response currency; null when the supplier cannot price it, never 0."
+      "Product plus shipping; null when unknown, never 0."
     ),
   billedTotal: z
     .number()
@@ -352,76 +433,79 @@ const offerSchema = z.strictObject({
     .nullable()
     .optional()
     .describe(
-      "Product, shipping and supplier-billed duty, which cheapest and versusYours compare. Null when the delivered total or duty is unknown."
+      "Delivered plus duty, which rankings compare; null when either is unknown."
     ),
-  currency: CurrencySchema.nullable().describe(
-    "The currency these amounts are in; null when no price is known."
-  ),
+  currency: CurrencySchema.nullable(),
   available: z
     .boolean()
     .describe(
-      "The supplier sells this configuration and quotes it for the destination."
+      "Sold and quoted for this destination."
     ),
   comparable: z
     .boolean()
     .describe(
-      "The priced configuration matches the requested choice closely enough to compare."
+      "Close enough to the choice to rank."
     ),
+  shippingUnconfirmed: z
+    .boolean()
+    .optional()
+    .describe("Shipping is Germany's price; it may differ. Never the cheapest."),
   cheapest: z
     .boolean()
     .describe(
-      "Has the lowest product plus shipping plus supplier-billed duty among comparable offers; false when the comparison cannot rank suppliers or an unknown duty could change the result."
+      "Lowest billedTotal; false when an unknown duty could change that."
     ),
   mostKept: z
     .boolean()
     .describe(
-      "Leaves the seller the most per sale; false unless profit is shown, every supplier-billed duty is known and no other supplier ties it."
+      "Leaves the seller the most per sale; false when unsure or tied."
     ),
   isYourSupplier: z
-    .boolean()
-    .describe("The supplier the seller said they use today."),
+    .boolean(),
   profit: offerProfitSchema
     .nullable()
     .describe(
-      "This offer's profit when a selling price or target margin was given; null otherwise."
+      "Null without a selling price or target margin."
     ),
   versusYours: z
     .number()
     .nullable()
     .describe(
-      "Per sale against the seller's own supplier: positive means the seller keeps more here. Uses profit when shown, otherwise product plus shipping plus supplier-billed duty; null when the two cannot be compared or either duty is unknown."
+      "Per sale against yourSupplier: positive means the seller keeps more here; null when not comparable."
     ),
   note: z
     .string()
     .nullable()
     .describe(
-      "How this offer's configuration differs from the one asked about, in words; null when there is nothing to add."
+      "How this differs from what was asked."
+    ),
+  sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+  create: createBlockSchema
+    .optional()
+    .describe(
+      "What you need to create this exact product there."
     ),
   substitution: z
     .strictObject({
       fields: z
-        .array(z.string())
-        .describe("The fields substituted, such as size or color."),
+        .array(z.string()),
       label: z
-        .string()
-        .describe(
-          "What this supplier priced instead, such as `18\" x 24\" · Portrait`."
-        ),
+        .string(),
       sizeChangePercent: z
         .number()
         .nullable()
         .describe(
-          "How much larger (positive) or smaller (negative) a substituted print size is, in percent of width and height; null when no size was substituted."
+          "How much larger (positive) or smaller the print is."
         ),
     })
     .nullable()
     .describe(
-      "Set when the supplier lacks the configuration asked about and its closest one is priced instead; null for an exact match."
+      "The closest option priced instead; null for an exact match."
     ),
   criticalDifferences: z
     .array(z.string().trim().min(1))
     .describe(
-      "Ways this product differs from the one asked about; empty for the same product."
+      "How this product differs; empty for the same one."
     ),
   differencesUnresolved: z
     .string()
@@ -429,85 +513,88 @@ const offerSchema = z.strictObject({
     .min(1)
     .nullable()
     .describe(
-      "A difference that could not be confirmed; null when everything is known."
+      "A difference we could not confirm."
     ),
   pricingContext: supplierPricingContextSchema
     .optional()
     .describe(
-      "Present when this price only holds under stated conditions, such as a design the seller already has."
+      "Conditions this price depends on."
     ),
   pricingBasis: z
     .string()
     .optional()
-    .describe("The selected price basis and any setup disclosure, in words."),
+    .describe("The price basis and setup cost, in words."),
   pricingPlan: z
     .string()
     .describe(
-      "The supplier plan this price uses, such as Standard pricing."
+      "The supplier plan priced."
     ),
   pricingPlanId: z
     .string()
     .nullable()
     .describe(
-      "The stable id of that plan, such as `printify:premium`; pass it back instead of guessing from its name. Null when no price is known."
+      "Such as `printify:premium`."
     ),
   deliveryDaysMin: z
     .number()
     .nullable()
     .describe(
-      "The supplier's shortest stated delivery time, in days from order to arrival; null when unknown."
+      "Fastest, order to arrival."
     ),
   deliveryDaysMax: z
     .number()
     .nullable()
     .describe(
-      "The supplier's longest stated delivery time, in days from order to arrival; null when unknown."
+      "Slowest, order to arrival."
     ),
   checkedAt: z
     .string()
     .nullable()
     .describe(
-      "When this price was last checked, as an ISO date-time; null when unknown."
+      "ISO date-time of the last price check."
     ),
   actionUrl: z
     .url()
     .describe(
-      "The main link out to this offer: the supplier's product page, or its sign-up page when the affiliate programme pays only for sign-ups."
+      "The supplier's product or sign-up page."
+    ),
+  link: z
+    .url()
+    .optional()
+    .describe(
+      "Give the seller this link."
     ),
   productUrl: z
     .url()
-    .describe("The supplier's page for this product and configuration."),
+    .describe("The supplier's product page."),
   affiliate: z
     .boolean()
     .describe(
-      "Whether actionUrl earns a commission; it never changes prices or rankings."
+      "The link earns us a commission; it never changes rankings."
     ),
   facts: z
     .array(
       z.strictObject({
-        label: z.string().describe("What the fact is about."),
-        value: z.string().describe("The fact's value."),
+        label: z.string(),
+        value: z.string(),
       })
     )
     .describe(
-      "Labelled facts about this offer, such as print method, size range and quantity."
+      "Such as print method and size range."
     ),
 });
 const groupSchema = z.strictObject({
-  offer: offerSchema.describe("The offer this supplier's row shows."),
+  offer: offerSchema,
   otherOffers: z
     .array(offerSchema)
     .max(50)
     .describe(
-      "This supplier's other products and print providers for the choice."
+      "Its other products and print providers."
     ),
   otherOfferCount: z
     .number()
     .int()
-    .nonnegative()
-    .describe(
-      "How many other offers this supplier has, including any beyond otherOffers."
-    ),
+    .nonnegative(),
 });
 export type ComparisonOffer = z.infer<typeof offerSchema>;
 export type ComparisonGroup = z.infer<typeof groupSchema>;
@@ -515,192 +602,228 @@ export type ComparisonGroup = z.infer<typeof groupSchema>;
 const profitSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z
-      .literal("off")
-      .describe(
-        "No selling price or target margin was given, so profit is not calculated."
-      ),
+      .literal("off"),
   }),
   z.strictObject({
     status: z
-      .literal("needs_input")
-      .describe(
-        "Profit needs the sales channel or the shop country before it can be calculated."
-      ),
+      .literal("needs_input"),
     missing: z
       .array(z.enum(["salesChannel", "shopLocation"]))
-      .min(1)
-      .describe("What to ask the seller for."),
-    message: z.string().describe("What to ask the seller, in words."),
+      .min(1),
+    message: z.string().describe("What to ask the seller."),
   }),
   z.strictObject({
     status: z
-      .literal("unavailable")
-      .describe("Profit cannot be calculated for this comparison."),
-    message: z.string().describe("Why profit is unavailable, in words."),
+      .literal("unavailable"),
+    message: z.string().describe("Why."),
   }),
   z.strictObject({
     status: z
       .literal("ready")
       .describe(
-        "Profit is calculated for every offer whose supplier cost is complete."
+        "Offers with a complete cost carry a profit."
       ),
     mode: z
-      .enum(["selling-price", "target-margin"])
-      .describe(
-        "selling-price uses the price the seller gave; target-margin returns the price to charge."
-      ),
+      .enum(["selling-price", "target-margin"]),
     sellingPrice: z
       .number()
-      .nullable()
-      .describe(
-        "The selling price given, in the response currency; null with targetMargin."
-      ),
+      .nullable(),
     targetMargin: z
       .number()
       .nullable()
-      .describe("The target margin in percent; null with sellingPrice."),
+      .describe("In percent."),
     salesChannel: z
-      .enum(SALES_CHANNELS)
-      .describe("The sales channel whose platform fees apply."),
+      .enum(SALES_CHANNELS),
     salesChannelLabel: z
-      .string()
-      .describe("That sales channel as a person would say it."),
+      .string(),
     shopLocation: z
-      .enum(TARGET_DESTINATIONS)
-      .describe(
-        "The country the seller's shop is based in, which sets the fees."
-      ),
+      .enum(PUBLIC_COUNTRIES),
     fallbackFromLabel: z
       .string()
       .nullable()
       .describe(
-        "Set when the requested channel has no fees for the shop, so another was used."
+        "The channel asked for, when another's fees were used."
       ),
     feesCheckedAt: z
       .string()
       .nullable()
       .describe(
-        "The date of the fee research in use, as `YYYY-MM-DD`; null when unknown."
+        "`YYYY-MM-DD`."
       ),
+    feesNote: z
+      .string()
+      .optional()
+      .describe("A fee left out."),
     assumptions: z
       .strictObject({
         shopLocationDefaulted: z
-          .literal(true)
-          .describe(
-            "True when shopLocation was omitted and defaulted to the destination."
-          ),
+          .literal(true),
         assumedShopLocation: z
-          .enum(TARGET_DESTINATIONS)
-          .describe("The destination used as the shop country."),
+          .enum(PUBLIC_COUNTRIES),
       })
       .optional()
-      .describe("Assumptions used to calculate profit."),
+      .describe("Set when no shopLocation was sent."),
     buyerImportWarning: z
       .string()
       .optional()
       .describe(
-        "Buyer-side import duty or VAT that may apply on cross-border orders to this destination."
+        "Import duty or VAT the buyer may pay."
       ),
+    vat: z
+      .string()
+      .optional()
+      .describe("What the figures assume about VAT."),
   }),
 ]);
 const yourSupplierSchema = z.strictObject({
   id: z.string().describe("The supplier's id."),
-  name: z.string().describe("The supplier's name."),
+  name: z.string(),
   sellsProduct: z
-    .boolean()
-    .describe(
-      "False when the supplier does not sell this product in this configuration."
-    ),
+    .boolean(),
 });
 
+const decidedSupplierShape = {
+  supplierId: z.string().describe("The supplier's id."),
+  supplier: z.string(),
+  link: z
+    .string()
+    .describe("Give it to the seller."),
+};
+const comparisonDecisionSchema = z
+  .strictObject({
+    answer: z
+      .array(z.string())
+      .describe(
+        "The supplier and why, the backup, what the seller keeps, warnings."
+      ),
+    start: z
+      .strictObject(decidedSupplierShape)
+      .nullable()
+      .describe(
+        "Null when none can be named."
+      ),
+    backup: z
+      .strictObject({
+        ...decidedSupplierShape,
+        extraPerSale: z
+          .number(),
+      })
+      .nullable()
+      .describe("Null when none is good enough."),
+  })
+  .describe("Our advice. Read this first; the prices behind it follow.");
+export type ComparisonDecision = z.infer<typeof comparisonDecisionSchema>;
+
 export const compareProductOutputSchema = publicResult({
+  decision: comparisonDecisionSchema.optional(),
   product: z
     .strictObject({
-      id: z.string().describe("The product's id."),
-      name: z.string().describe("The product's name."),
+      id: z.string(),
+      name: z.string(),
       subtitle: z
         .string()
-        .nullable()
-        .describe("A short qualifier under the name; null when there is none."),
+        .nullable(),
       category: z
-        .string()
-        .describe(
-          "The category slug from the product's path, such as `t-shirts`."
-        ),
+        .string(),
       url: z
         .url()
-        .describe("The product's comparison page with these choices applied."),
-    })
-    .describe("The product that was compared."),
+        .describe("Our page with these choices."),
+    }),
   destination: z
-    .enum(TARGET_DESTINATIONS)
-    .describe("The buyer's country these prices are for."),
+    .enum(TARGET_DESTINATIONS),
   currency: CurrencySchema.describe(
-    "Currency for every price, such as USD, GBP or EUR."
+    "Of every price."
   ),
   pricingTier: z
     .enum(PRICING_TIER_KEYS)
     .describe(
-      "The supplier plan the prices come from: base is standard, tier1 and tier2 are paid plans."
+      "base is standard; tier1 and tier2 are paid plans."
     ),
   optionKey: z
     .string()
-    .nullable()
-    .describe(
-      "The configuration compared, from the product's options; null when the product has none."
-    ),
+    .nullable(),
   optionLabel: z
     .string()
     .nullable()
     .describe(
-      "That configuration in words, such as `Adult M / Black`; null when the product has none."
+      "The option compared, in words."
     ),
   optionChoices: z
     .record(z.string(), z.string())
     .describe(
-      "The selected option by field, such as { size: \"Adult M\", color: \"Black\" }."
+      "The same option by field."
     ),
-  profit: profitSchema.describe(
-    "Whether profit is shown, and the selling price or target margin it uses."
-  ),
-  yourSupplier: yourSupplierSchema
-    .nullable()
+  salesChannel: z
+    .enum(SALES_CHANNELS)
+    .optional(),
+  choiceNote: z
+    .string()
+    .optional()
     .describe(
-      "The supplier the seller said they use; null when they did not say."
+      "A choice we left out, and why. Tell the seller."
     ),
+  printerNote: z
+    .string()
+    .optional()
+    .describe(
+      "The print provider asked for has no price; what is shown instead. Tell the seller."
+    ),
+  chosenColor: z
+    .strictObject({
+      color: z.string(),
+      cheaper: z
+        .array(
+          z.strictObject({
+            supplierId: z.string().describe("The supplier's id."),
+            color: z.string(),
+            total: z
+              .number()
+              .describe(
+                "Its billed total in that color."
+              ),
+          })
+        )
+        .describe(
+          "Suppliers that charge less in another color."
+        ),
+    })
+    .optional()
+    .describe(
+      "Set when no color was named, so we chose one."
+    ),
+  tax: sellerTaxSchema.optional(),
+  profit: profitSchema,
+  yourSupplier: yourSupplierSchema
+    .nullable(),
   supplier: z
     .strictObject({
       id: z.string().describe("The supplier's id."),
-      name: z.string().describe("The supplier's name."),
+      name: z.string(),
     })
     .nullable()
-    .describe("Set when the request asked for one supplier's offers."),
+    .describe("Set when one supplier was asked for."),
   optionCount: z
     .number()
     .int()
-    .nonnegative()
-    .describe(
-      "How many configurations the product supports; get_product_options lists them."
-    ),
+    .nonnegative(),
   suppliers: z
     .array(groupSchema)
     .describe(
-      "One entry per supplier, the seller's own pinned first when given, then most profit first when profit is shown."
+      "One per supplier, yourSupplier first, then best first."
     ),
   alternatives: z
     .array(groupSchema)
     .describe(
-      "Similar products compared alongside, kept separate from the same product's suppliers."
+      "Similar products, never the same one."
     ),
   priceContext: z
     .string()
-    .describe("What the prices cover and which option they reflect, in words."),
+    .describe("What the prices cover."),
   servedAt: z
     .string()
-    .describe("When this comparison's data was read, as an ISO date-time."),
+    .describe("ISO date-time."),
   affiliateDisclosure: z
-    .string()
-    .describe("The commission disclosure that applies to affiliate links."),
+    .string(),
 });
 export type CompareProductOutput = z.infer<typeof compareProductOutputSchema>;
 export type CompareProductSuccess = Extract<CompareProductOutput, { ok: true }>;
@@ -731,22 +854,62 @@ const optionSelectionSchema = z
     "Give optionKey or choices, not both."
   );
 
-export const compareOptionsInputSchema = z.strictObject({
-  canonicalProductId: canonicalProductIdSchema,
-  selections: z
-    .array(optionSelectionSchema)
-    .min(1)
-    .max(100)
-    .describe(
-      "The configurations to compare, each with the destination and currency it is priced for. Rows keep this order, grouped by destination."
-    ),
-  pricingTier: z
-    .enum(PRICING_TIER_KEYS)
-    .default("base")
-    .describe(
-      "base is each supplier's standard price; tier1 and tier2 are its paid plans."
-    ),
-});
+export const compareOptionsInputSchema = z
+  .strictObject({
+    canonicalProductId: canonicalProductIdSchema,
+    ...costSheetInputShape,
+    choices: choicesSchema
+      .optional()
+      .describe(
+        'Other choices for the whole price list, such as { "finish": "matte" }.'
+      ),
+    selections: z
+      .array(optionSelectionSchema)
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        "Instead of a price list: a few exact configurations side by side, each with its own destination and currency."
+      ),
+    pricingTier: z
+      .enum(PRICING_TIER_KEYS)
+      .default("base")
+      .describe(
+        "base is each supplier's standard price; tier1 and tier2 are its paid plans."
+      ),
+  })
+  .refine(value => value.selections || value.destinations, {
+    message:
+      'Say where it ships, such as destinations: ["US"], to get every size and color.',
+    path: ["destinations"],
+  })
+  .refine(
+    value =>
+      !value.selections ||
+      !(
+        value.destinations ??
+        value.sizes ??
+        value.colors ??
+        value.choices ??
+        value.sellingPrice ??
+        value.provider
+      ),
+    {
+      message:
+        "Send selections, or destinations with sizes and colors, not both.",
+      path: ["selections"],
+    }
+  )
+  .refine(
+    value =>
+      value.sellingPrice === undefined ||
+      value.currency !== undefined ||
+      (value.destinations?.length ?? 1) === 1,
+    {
+      message: "Send currency too: it says what sellingPrice is in.",
+      path: ["currency"],
+    }
+  );
 export type CompareOptionsInput = z.infer<typeof compareOptionsInputSchema>;
 
 const matrixCellSchema = z.strictObject({
@@ -822,6 +985,10 @@ const matrixRowSchema = z.strictObject({
     .describe(
       "One entry per supplier that sells the product here, in `suppliers` order."
     ),
+  importWarning: z
+    .string()
+    .optional()
+    .describe("What the buyer may owe on orders from outside their customs area."),
   error: z
     .string()
     .nullable()
@@ -851,6 +1018,7 @@ export const compareOptionsOutputSchema = publicResult({
       z.strictObject({
         id: z.string().describe("The supplier's id."),
         name: z.string().describe("The supplier's name."),
+        sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
       })
     )
     .describe(
@@ -858,7 +1026,15 @@ export const compareOptionsOutputSchema = publicResult({
     ),
   rows: z
     .array(matrixRowSchema)
-    .describe("One row per selection, grouped by destination."),
+    .describe("One row per selection; empty for a price list."),
+  sheets: z
+    .array(costSheetSchema)
+    .optional()
+    .describe("The price list: one per supplier and destination."),
+  affiliateDisclosure: z
+    .string()
+    .optional()
+    .describe("Say this when you give one of the supplier links."),
   priceContext: z
     .string()
     .describe("What the totals cover, in words."),
@@ -869,12 +1045,16 @@ export const compareOptionsOutputSchema = publicResult({
 export type CompareOptionsOutput = z.infer<typeof compareOptionsOutputSchema>;
 
 export const getProductOptionsOutputSchema = publicResult({
+  message: z
+    .string()
+    .optional()
+    .describe("Why nothing is listed and what to do next; absent otherwise."),
   fields: z
     .array(optionFieldSchema)
     .describe("The choice fields this product has and their available values."),
   options: z
     .array(optionSchema)
-    .max(100)
+    .max(PAGE_LIMIT_MAX)
     .describe("The matching configurations."),
   totalCount: z
     .number()

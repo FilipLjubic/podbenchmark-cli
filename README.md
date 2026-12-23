@@ -82,13 +82,13 @@ Full comparison  https://podbenchmark.com/t-shirts/bella-canvas-3001?destination
 
 Every picker on the site has a flag with the same name: `--size`, `--color`, `--capacity`, `--page-count`, `--device-fit`… (`podbenchmark compare --help` lists them all). `--option <key>` takes an exact key from `options --json`.
 
-Start from a supplier link instead of an id. The CLI finds the product, the color the link selects, and treats that supplier as yours:
+Start from a supplier link instead of an id. The CLI finds the product and what the link selects (color, size, Printify print provider), and treats that supplier as yours:
 
 ```sh
 podbenchmark compare https://printify.com/app/products/12/bella-canvas/unisex-jersey-short-sleeve-tee
 ```
 
-Use the product page's own address, as you'd copy it from the supplier's catalog; tracking parameters such as `utm_…` are fine, and a Fourthwall `selectedColor` picks the color. Links with other options selected, editor links and referral paths aren't matched yet: open the plain product page and copy that, or pass the product id with `--current <supplier>`.
+Links from every supplier we compare work, including the ones in our own answers. If a link opens a page with many products, or the product isn't one we compare, the CLI says so; pass the product id with `--current <supplier>` instead.
 
 Other destinations and currencies:
 
@@ -145,6 +145,7 @@ Prices checked 2026-09-30 to 2026-10-21.
 | `--shop-in <country>` | The country your shop is in. Defaults to the destination when you give a price and a channel. |
 | `--plan <plan>` | `base` (standard prices, the default), `tier1` or `tier2` (paid plans). |
 | `--supplier <supplier>` | Only that supplier, with each of its products and print providers as extra rows. |
+| `--provider <name>` | The Printify print provider you use, such as `"Monster Digital"`. Printify is priced there, or the answer says we have no price for it. |
 | `--similar` | Also list similar products, shown separately because they are not the same blank. |
 
 ### The price to charge
@@ -178,25 +179,31 @@ podbenchmark supplier printify --locations --country US # where it reports print
 podbenchmark supplier printify --providers              # a marketplace's print providers
 podbenchmark supplier printify --signals                # dated quality and operating signals
 podbenchmark supplier printify --prices --vs printful   # how many products each is cheapest for, and by how much
-podbenchmark guide mugs --on etsy                       # which suppliers fit your shop, with dated reasons
+podbenchmark guide mugs --on etsy                       # one supplier to start with, one backup, then the rest
 podbenchmark fallback bella-canvas-3001 --from printful --to US,GB --choice size=m --choice color=black
 podbenchmark audit --item bella-canvas-3001 --item gildan-5000 --from printful --to US,GB
+podbenchmark audit --file items.json --to US,GB,DE --margin 35 --on shopify --shop-in US
 podbenchmark deadlines --to GB --season christmas-2026 --target-date 2026-12-20
+podbenchmark price-list rabbit-skins-3321 --supplier gelato --to CA --sell-for 44.99 --on etsy
 podbenchmark matrix bella-canvas-3001 --select size=m,color=black --select size=l,color=black --to US,GB
 podbenchmark printify-providers --to US --category t-shirts --sort cheapest
 podbenchmark plan-breakeven printify --to US --billing annual --item bella-canvas-3001:100:size=m,color=black
+podbenchmark seller-tools --channel etsy --billing annual --monthly-orders 100 --profit-per-order 8
 ```
 
 `alerts` returns a link to review your choices and sign up. Enter your email on the site.
 
-- `fallback` finds backup suppliers across 1 to 5 destinations from a product id, `--url` or `--query`, with `--from`, `--choice key=val`, `--similar` and optional artwork dimensions.
-- `audit` compares up to 25 products against `--from` (via `--file <path>`, stdin JSON with `--file -` or repeated `--item` flags) and weighs one supplier against regional split routing.
+- `fallback` finds backup suppliers across 1 to 5 destinations from a product id, `--url` or `--query`, with `--from`, `--on`, `--choice key=val` and optional artwork dimensions. Similar products appear when there is no good backup; `--similar` always lists them.
+- `audit` compares a whole shop (up to 600 product and country pairs a call) against `--from` (via `--file <path>`, stdin JSON with `--file -` or repeated `--item` flags) and weighs one supplier against regional split routing. Add `--margin 35 --on shopify --shop-in US` to get the price to charge, what you keep, a backup and a link for each product and country; `sellingPriceByDestination` on an item checks the price you charge now.
 - `deadlines` checks published holiday cutoffs, Lunar New Year closures, normal arrival estimates (`--target-date`) and handoff-lag caveats.
+- `price-list` prices every size and color of a product at once: each different price, what you keep, and what the supplier does not make. Narrow it with repeated `--supplier`, `--size` and `--color`. With one supplier it also lists the product and variant ids.
+- A JSON file for `audit`, `matrix` or `plan-breakeven` takes every field `--schema` lists. A flag wins over the file, and the file wins over your saved settings.
 - `matrix` puts multiple configurations or destinations in one table (`--select key=val,key=val` or `--file`).
 - `printify-providers` ranks Printify print providers by performance score, in-stock and cheapest shares, delivery days, quality notes, held providers, retired aliases and Printify Choice routing (`--provider`, `--category`, `--technology`, `--no-choice`, `--sort score|cheapest|delivery|in_stock`, `--limit`).
 - `plan-breakeven` checks whether a paid plan pays for itself across your monthly mix (`--billing monthly|annual`, repeated `--item <id-or-query>:<monthlyOrders>[:k=v,k2=v2]`, or `--file <path>` / stdin JSON), with the plan fee, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and a recommendation.
+- `seller-tools` finds POD seller tools (storefronts, Etsy SEO/research, mockups, design, bulk automation) and free calculators, with verified pricing, caveats, and optional stack break-even (`--category`, `--channel`, `--query`, `--billing`, `--monthly-orders`, `--profit-per-order`, `--no-calculators`, `--limit`).
 
-`guide` takes `t-shirts`, `hoodies`, `mugs`, `wall-art`, `stickers` or `phone-cases`, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`.
+`guide` takes what you sell (`mugs`, `"posters, tote bags"` or a product id), `--on` with `wix`, `squarespace` and `big-cartel` besides the usual platforms, plus `--branding`, `--free-start` and `--choose-provider`. `supplier --prices` takes `--category`, `--within 1` (or `5%`) for what counts as near-cheapest, `--search` and `--plan`. We collect EU prices in Germany, so other EU countries get Germany's.
 
 Also: `podbenchmark categories [words]`, `podbenchmark product <id>` (specs, print methods, similar products), and `--facets` on `search` to count brands, suppliers, audiences and specs in the results. Filter `search` with `--category`, `--brand`, `--supplier`, `--for` (unisex, mens, womens, kids), `--fit`, `--material`, `--eco`, `--neckline`, `--sleeve`, `--construction`, `--label`, `--capacity`, `--fabric`, `--weight 4-8`, `--priced` and `--sort cheapest|priciest|most-suppliers|name`. Repeat a filter flag to accept several values.
 
@@ -235,8 +242,10 @@ Output is a table when you are at a terminal. It is JSON, exactly as the service
 `--table` forces the tables back. When an agent is detected the CLI also sends its name in an `X-Podbenchmark-Agent` header so usage by agents can be counted; it sends `X-Podbenchmark-Client: cli/<version>` always, and nothing else about you.
 
 ```sh
+podbenchmark compare bella-canvas-3001 --size m --color black --json | jq -r '.decision.answer[]'   # the supplier, the backup and why
 podbenchmark compare bella-canvas-3001 --size m --color black --json | jq '.suppliers[].offer | {supplier, delivered}'
-podbenchmark compare bella-canvas-3001 --schema        # exact input and output fields, as JSON Schema; no request
+podbenchmark compare bella-canvas-3001 --schema        # every field and value, one line each; no request
+podbenchmark compare bella-canvas-3001 --schema --full # the complete JSON Schema
 podbenchmark compare bella-canvas-3001 --size m --dry-run   # the request that would be sent; no request
 ```
 
@@ -327,19 +336,20 @@ curl -X POST https://podbenchmark.com/api/v1/tools/compare_product \
 | `get_product` | A product's specs, print methods, questions and similar products. |
 | `get_product_options` | The sizes, colors and other choices a product comes in, as options with a `key` and `choices`. Pages with `limit` (up to 100) and `offset`. |
 | `compare_product` | Every supplier's product cost, shipping, delivered total and delivery days for one option (`optionKey` or `choices`). Add `sellingPrice` or `targetMargin` with `salesChannel` and `shopLocation` for what you keep, breakeven price and breakeven ROAS. |
-| `compare_options` | Delivered totals, delivery days, cheapest per row and close substitutions across multiple options or destinations for one product. |
-| `check_design_fit` | Upright print-area fit, DPI, scaling warnings, stock and single-placement price across suppliers and providers. |
+| `compare_options` | Every size and color of one product with its price and what you keep, or a few exact versions side by side. |
+| `check_design_fit` | The file size to export at each supplier, whether your file is big enough, print-area fit, stock and single-placement price. |
 | `prepare_price_alert` | Signup link to watch a supplier, category or product for price changes. |
 | `resolve_supplier_link` | The product behind a supplier's product link. |
-| `list_suppliers` | Suppliers we compare. |
-| `get_supplier` | A supplier's plans, fees, branding, support, print locations, print providers and dated `seller_signals`. |
+| `list_suppliers` | Suppliers we compare, with recent seller feedback. |
+| `get_supplier` | Tax on a supplier's invoices, EU printing, moving live listings, AI agent access, plans, fees, branding, recent seller feedback, print locations, print providers and dated `seller_signals`. `--about tax` gives every checked detail on one topic. |
 | `get_supplier_prices` | Where a supplier is cheapest, overall, by category or against one other supplier. |
-| `supplier_guide` | Suppliers that fit a product type and shop, with dated reasons. |
+| `supplier_guide` | One supplier to start with and one backup for what you sell and your shop, then the rest that fit, cheapest first. |
 | `find_fallback_supplier` | Backup suppliers across 1 to 5 destinations with cost and delivery differences, optional artwork fit, similar blanks and switching risks. |
-| `audit_catalog` | Compares up to 25 products against your current supplier, with per-SKU savings and single-supplier vs regional split routing. |
+| `audit_catalog` | Compares a whole shop against your current supplier, with per-SKU savings and single-supplier vs regional split routing. |
 | `check_order_deadlines` | Published holiday cutoffs, Lunar New Year closures, normal arrival estimates and observed handoff-lag caveats. |
 | `compare_printify_providers` | Printify print providers by score, shipping, delivery days, in-stock and cheapest shares, quality notes, held providers, retired aliases and Printify Choice routing. |
 | `calculate_plan_breakeven` | Whether a paid plan pays for itself on a monthly product mix: plan fees, savings per order, net monthly benefit, break-even monthly orders, spend unlock thresholds and recommendation. |
+| `find_seller_tools` | Related POD seller software (storefronts, Etsy SEO/research, mockups, design, bulk automation) and free calculators, with pricing, caveats, and optional stack break-even. |
 
 Every answer is `{"ok": true, …}`, or `{"ok": false, "error": {"code", "message", "retryable"}}` with an HTTP error status: `invalid_input` (400), `invalid_option` (422), `not_found` or `product_not_found` (404), `rate_limited` (429, with `Retry-After`) and `unavailable` (503). An optional field sent as `null`, `""` or `{}` counts as not sent. Each client can make 120 requests a minute.
 

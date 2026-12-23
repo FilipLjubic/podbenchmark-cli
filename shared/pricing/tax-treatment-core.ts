@@ -172,6 +172,16 @@ export const dutyFact = (
   label = "import duty"
 ) => fact(label, basis, note, evidence);
 
+const VAT_NAME_BY_DESTINATION: Partial<Record<Destination, string>> = {
+  CA: "GST/HST",
+  AU: "GST",
+};
+
+function namedForDestination(vat: TaxFact, destination: Destination): TaxFact {
+  const label = VAT_NAME_BY_DESTINATION[destination];
+  return label && vat.label === "VAT" ? { ...vat, label } : vat;
+}
+
 export const UNKNOWN_VAT = vatFact("unknown", null);
 export const UNKNOWN_DUTY = dutyFact("unknown", null);
 export const NO_VAT_IN_US = vatFact("none", "The US has no VAT.");
@@ -406,7 +416,10 @@ export function resolveOfferTaxTreatmentWithPolicy(
   const policy = policyFor(input.supplierId);
   return {
     route,
-    vat: policy.vat(input.destination, route),
+    vat: namedForDestination(
+      policy.vat(input.destination, route),
+      input.destination
+    ),
     salesTax:
       input.destination === "US"
         ? fact(
@@ -418,6 +431,20 @@ export function resolveOfferTaxTreatmentWithPolicy(
     duty: resolveDutyWithPolicy(input, route, policyFor, lowValueReliefFacts),
     buyerImport: policy.buyerImport(input, route),
   };
+}
+
+/**
+ * Whether the buyer can get an import bill on top of what they paid. Duty the
+ * supplier bills the seller settles it, unless its terms leave more to pay.
+ */
+export function leavesImportBill(
+  { route, buyerImport }: Pick<OfferTaxTreatment, "route" | "buyerImport">,
+  duty: number | null
+): boolean {
+  if (route.crossesCustomsBorder !== true) return false;
+  return duty !== null && duty > 0
+    ? buyerImport.exposure === "possible"
+    : buyerImport.exposure !== "none";
 }
 
 /**

@@ -7,7 +7,7 @@ import { parseInput } from "../input";
 import { money, supplierName } from "../render/money";
 import { renderTable } from "../render/table";
 import { present, withSession, type Session } from "../session";
-import { DESTINATION_CURRENCY } from "../settings";
+import { currencyFor } from "../settings";
 import {
   formatDayRange,
   parseDestinations,
@@ -49,9 +49,13 @@ export const fallbackCommand = Command.make(
     ),
     option: optionalText("option", "Exact option key from options."),
     plan: optionalText("plan", "Pricing plan: base, tier1 or tier2."),
+    on: optionalText(
+      "on",
+      "Where you sell: etsy, shopify, woocommerce or tiktok-shop."
+    ),
     similar: Flag.Boolean("similar").pipe(
       Flag.withDescription(
-        "Also include top 3 similar blanks separately from exact matches."
+        "Always list similar products (default: only when no good backup exists)."
       ),
       Flag.withDefault(false)
     ),
@@ -85,6 +89,7 @@ export const fallbackCommand = Command.make(
         Effect.gen(function* () {
           const settings = yield* session.settings({
             current: Option.getOrUndefined(config.from),
+            on: Option.getOrUndefined(config.on),
           });
           const currentSupplier = settings.values.current;
           if (!currentSupplier) {
@@ -137,7 +142,7 @@ export const fallbackCommand = Command.make(
           const currency = session.currencyExplicit
             ? session.currency
             : destinations.length === 1 && destinations[0]
-              ? DESTINATION_CURRENCY[destinations[0]]
+              ? currencyFor(destinations[0])
               : undefined;
           const input = yield* parseInput(
             PUBLIC_TOOLS.find_fallback_supplier.inputSchema,
@@ -153,7 +158,8 @@ export const fallbackCommand = Command.make(
               optionKey,
               pricingTier: Option.getOrUndefined(config.plan),
               design,
-              includeSimilarBlanks: config.similar,
+              salesChannel: settings.values.on,
+              includeSimilarBlanks: config.similar || undefined,
               includeQualityRisks: !config.noRisks,
               limit: session.globals.limit,
             }

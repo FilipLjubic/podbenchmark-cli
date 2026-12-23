@@ -106,7 +106,7 @@ export const checkOrderDeadlinesOutputSchema = publicResult({
   url: z.url().describe("The holiday deadline page for this market."),
   officialCutoffs: z
     .array(officialCutoffSchema)
-    .describe("Published supplier cutoffs, kept separate from arrival estimates."),
+    .describe("Published supplier cutoffs: still open first, soonest first; then unpublished, then the ones most recently passed."),
   closures: z
     .array(closureSchema)
     .describe("Holiday factory closures, including Lunar New Year where relevant."),
@@ -115,7 +115,7 @@ export const checkOrderDeadlinesOutputSchema = publicResult({
     .describe("Normal delivery-window estimates when targetDate is supplied."),
   lagCaveats: z
     .array(lagCaveatSchema)
-    .describe("Seller-reported label-before-handoff warnings when observed."),
+    .describe("The latest seller-reported delay for each supplier asked about, or for each one still taking orders."),
   notPublishedSuppliers: z
     .array(supplierIdSchema)
     .describe("Covered suppliers with no published cutoff date for this season and destination."),

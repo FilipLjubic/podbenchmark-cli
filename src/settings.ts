@@ -1,7 +1,12 @@
 import { Effect, FileSystem, Path } from "effect";
 import { z } from "zod";
 import { CurrencySchema } from "shared/pricing/schema";
-import { TARGET_DESTINATIONS } from "shared/kernel/enums";
+import {
+  isNeighborCountry,
+  PUBLIC_COUNTRIES,
+  readCountry,
+  type PublicCountry,
+} from "shared/public-api/countries";
 import { SALES_CHANNELS } from "shared/sales-channel-fees/channels";
 import { PUBLIC_SUPPLIER_IDS } from "shared/public-api/common";
 import { CliFailure, usageFailure } from "./failure";
@@ -16,13 +21,19 @@ export const DESTINATION_CURRENCY = {
   AU: "AUD",
 } as const satisfies Record<Destination, z.infer<typeof CurrencySchema>>;
 
+/** The currency prices use when none is asked for; EU countries follow Germany's. */
+export const currencyFor = (country: PublicCountry) =>
+  DESTINATION_CURRENCY[isNeighborCountry(country) ? "DE" : country];
+
+export const COUNTRY_CHOICES = "US, GB, CA, AU or an EU country such as DE or FR";
+
 /** What `config set` stores and the environment can override. */
 export const settingsSchema = z.strictObject({
-  to: z.enum(TARGET_DESTINATIONS).optional(),
+  to: z.enum(PUBLIC_COUNTRIES).optional(),
   currency: CurrencySchema.optional(),
   current: z.enum(PUBLIC_SUPPLIER_IDS).optional(),
   on: z.enum(SALES_CHANNELS).optional(),
-  shopIn: z.enum(TARGET_DESTINATIONS).optional(),
+  shopIn: z.enum(PUBLIC_COUNTRIES).optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 export type SettingKey = keyof Settings;
@@ -53,21 +64,19 @@ export const SETTING_ENV = {
 } as const satisfies Record<SettingKey, string>;
 
 const SETTING_VALUES = {
-  to: TARGET_DESTINATIONS,
-  currency: CurrencySchema.options,
-  current: PUBLIC_SUPPLIER_IDS,
-  on: SALES_CHANNELS,
-  shopIn: TARGET_DESTINATIONS,
-} as const satisfies Record<SettingKey, readonly string[]>;
+  to: COUNTRY_CHOICES,
+  currency: CurrencySchema.options.join(", "),
+  current: PUBLIC_SUPPLIER_IDS.join(", "),
+  on: SALES_CHANNELS.join(", "),
+  shopIn: COUNTRY_CHOICES,
+} as const satisfies Record<SettingKey, string>;
 
-const UPPERCASE: ReadonlySet<SettingKey> = new Set([
-  "to",
-  "currency",
-  "shopIn",
-]);
-
-const normalize = (key: SettingKey, value: string) =>
-  UPPERCASE.has(key) ? value.trim().toUpperCase() : value.trim().toLowerCase();
+function normalize(key: SettingKey, value: string): string {
+  if (key === "to" || key === "shopIn") return readCountry(value) ?? value;
+  return key === "currency"
+    ? value.trim().toUpperCase()
+    : value.trim().toLowerCase();
+}
 
 const singleSettingSchemas = {
   to: settingsSchema.shape.to.unwrap(),
@@ -84,7 +93,7 @@ export function parseSetting(key: SettingKey, value: string, source: string) {
   if (parsed.success) return Effect.succeed(parsed.data);
   return Effect.fail(
     usageFailure(
-      `${source} ${JSON.stringify(value)} is not one of ${SETTING_VALUES[key].join(", ")}.`
+      `${source} ${JSON.stringify(value)} is not one of ${SETTING_VALUES[key]}.`
     )
   );
 }

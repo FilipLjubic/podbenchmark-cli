@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PRICING_TIER_KEYS } from "../pricing/types";
+import { SALES_CHANNELS } from "../sales-channel-fees/channels";
 import {
   canonicalProductIdSchema,
   currencySchema,
@@ -7,28 +8,24 @@ import {
   optionalCurrencySchema,
   publicIdSchema,
   publicResult,
+  publicSellerFeedbackSummarySchema,
   supplierIdSchema,
+  uniqueMarkets,
 } from "./common";
+import { checkDesign, designShape } from "./design-fit";
 
 const fallbackChoicesSchema = z
   .record(z.string().trim().min(1).max(60), z.string().trim().min(1).max(120))
   .refine(value => Object.keys(value).length <= 15, "At most 15 choices.")
   .describe('Choices by field, such as { "size": "m", "color": "black" }.');
 
-const fallbackDesignSchema = z.strictObject({
-  width: z.number().positive(),
-  height: z.number().positive(),
-  unit: z.enum(["in", "cm", "mm"]),
-  filePixels: z
-    .strictObject({
-      width: z.number().int().positive(),
-      height: z.number().int().positive(),
-    })
-    .optional()
-    .describe("Original file dimensions in pixels for a resolution check."),
-  method: publicIdSchema.optional(),
-  placement: publicIdSchema.optional(),
-});
+const fallbackDesignSchema = z
+  .strictObject({
+    ...designShape,
+    method: publicIdSchema.optional(),
+    placement: publicIdSchema.optional(),
+  })
+  .superRefine(checkDesign);
 
 const dutyOutcomeSchema = z.enum([
   "charged",
@@ -50,6 +47,10 @@ const currentDestinationSchema = z.strictObject({
 
 const backupDestinationSchema = z.strictObject({
   destination: destinationSchema,
+  provider: z
+    .string()
+    .optional()
+    .describe("The print shop here, when it differs from the backup's own."),
   currency: currencySchema,
   available: z.boolean(),
   delivered: z.number().nonnegative().nullable(),
@@ -61,15 +62,27 @@ const backupDestinationSchema = z.strictObject({
   deliveryDaysDeltaMin: z.number().nullable(),
   deliveryDaysDeltaMax: z.number().nullable(),
   comparable: z.boolean(),
-  url: z.url().nullable(),
+  importNote: z
+    .string()
+    .optional()
+    .describe("Where it ships from and what the buyer may owe on import."),
+  url: z
+    .url()
+    .nullable()
+    .describe("Set on the first available country only; one link per backup."),
   actionUrl: z.url().nullable(),
+  link: z.url().optional(),
   overlapCount: z.number().int().nonnegative().optional(),
   rivalCheaperCount: z.number().int().nonnegative().optional(),
   medianSavingPercent: z.number().nullable().optional(),
 });
 
 const fallbackDesignFitSchema = z.strictObject({
-  status: z.enum(["fits", "too_large", "low_dpi", "unknown"]),
+  status: z
+    .enum(["fits", "smaller_area", "too_large", "low_dpi", "unknown"])
+    .describe(
+      "With a design: whether it fits. Without one: whether a file made for the current supplier's print area fits this one."
+    ),
   shortfallMm: z
     .strictObject({
       width: z.number().nonnegative(),
@@ -86,12 +99,57 @@ const fallbackQualitySignalSchema = z.strictObject({
   evidenceLane: z.string(),
   observedRange: z.string(),
   sampleSize: z.number().int().nonnegative(),
+  group: z.enum(["fulfillment_support", "print_product"]).optional(),
 });
 
 const fallbackSwitchingFactSchema = z.strictObject({
   label: z.string(),
   value: z.string(),
   verifiedAt: z.string().nullable().optional(),
+});
+
+const printerOverlapSchema = z.strictObject({
+  status: z.enum(["same_printer", "may_share_printer", "not_confirmed"]),
+  note: z.string(),
+});
+
+const switchingStepsSchema = z.strictObject({
+  status: z
+    .enum(["confirmed", "not_possible", "not_confirmed"])
+    .describe("Whether a live listing can move without being made again."),
+  summary: z.string(),
+  moves: z.array(
+    z.strictObject({
+      title: z.string(),
+      steps: z.array(z.string()).readonly(),
+      warning: z.string().optional(),
+      channels: z.array(z.enum(SALES_CHANNELS)).readonly().optional(),
+      source: z.url(),
+      checkedAt: z.string(),
+    })
+  ).readonly(),
+});
+
+const samePlatformSchema = z.strictObject({
+  printers: z.array(
+    z.strictObject({
+      provider: z.string(),
+      coverageCount: z.number().int().nonnegative(),
+      averageBilledTotal: z.number().nonnegative().nullable(),
+      byDestination: z.array(
+        z.strictObject({
+          destination: destinationSchema,
+          currency: currencySchema,
+          billedTotal: z.number().nonnegative().nullable(),
+          costDelta: z.number().nullable(),
+          deliveryDaysMin: z.number().nullable(),
+          deliveryDaysMax: z.number().nullable(),
+        })
+      ),
+      designFit: fallbackDesignFitSchema.nullable(),
+    })
+  ),
+  howToSwitch: switchingStepsSchema,
 });
 
 const fallbackCandidateSchema = z.strictObject({
@@ -101,9 +159,23 @@ const fallbackCandidateSchema = z.strictObject({
   coverageCount: z.number().int().nonnegative(),
   averageBilledTotal: z.number().nonnegative().nullable(),
   byDestination: z.array(backupDestinationSchema),
+  printerOverlap: printerOverlapSchema
+    .optional()
+    .describe(
+      "Whether this backup and the current supplier use the same print shop. Independence is never confirmed."
+    ),
+  caution: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("Why this one is not an easy choice, in a few words."),
   designFit: fallbackDesignFitSchema.nullable(),
+  howToSwitch: switchingStepsSchema
+    .optional()
+    .describe("Steps for moving live listings, on the recommended backup only."),
   switchingFacts: z.array(fallbackSwitchingFactSchema),
   qualitySignals: z.array(fallbackQualitySignalSchema),
+  sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
   overlapCount: z.number().int().nonnegative().optional(),
   rivalCheaperCount: z.number().int().nonnegative().optional(),
   medianSavingPercent: z.number().nullable().optional(),
@@ -116,7 +188,15 @@ const similarBlankSchema = z.strictObject({
   similarity: z.string(),
   sharedTraits: z.array(z.string()),
   differences: z.array(z.string()),
-  backups: z.array(fallbackCandidateSchema),
+  optionLabel: z
+    .string()
+    .nullable()
+    .describe("The size and color these prices are for."),
+  backups: z
+    .array(fallbackCandidateSchema)
+    .describe(
+      "Who sells this similar product, the seller's current supplier included. costDelta is against what the seller pays now for their own product."
+    ),
 });
 
 export const findFallbackSupplierInputSchema = z.strictObject({
@@ -127,23 +207,24 @@ export const findFallbackSupplierInputSchema = z.strictObject({
     .min(1)
     .max(4096)
     .optional()
-    .describe("Supplier product link to match without fetching it."),
+    .describe("Supplier product link."),
   query: z
     .string()
     .trim()
     .min(1)
     .max(200)
     .optional()
-    .describe("Product search text when the product id is unknown."),
+    .describe("Product name, when the id is unknown."),
   currentSupplier: supplierIdSchema.describe("Supplier the seller uses today."),
   currentProvider: publicIdSchema
     .optional()
-    .describe("Current print provider name or id for a marketplace."),
+    .describe("Print provider used today, by name."),
   destinations: z
     .array(destinationSchema)
     .min(1)
     .max(5)
-    .describe("Buyer countries to check backup coverage for (1 to 5)."),
+    .overwrite(uniqueMarkets)
+    .describe("Buyer countries."),
   currency: optionalCurrencySchema,
   choices: fallbackChoicesSchema.optional(),
   optionKey: z
@@ -151,24 +232,46 @@ export const findFallbackSupplierInputSchema = z.strictObject({
     .min(1)
     .max(2048)
     .optional()
-    .describe("Exact configuration key from get_product_options."),
+    .describe("From get_product_options."),
   pricingTier: z.enum(PRICING_TIER_KEYS).default("base"),
+  salesChannel: z
+    .enum(SALES_CHANNELS)
+    .optional()
+    .describe(
+      "Where the seller sells."
+    ),
   design: fallbackDesignSchema
     .optional()
-    .describe("Optional artwork dimensions to verify print-area fit."),
+    .describe("The file's pixels or the printed size, to check it fits."),
   includeSimilarBlanks: z
     .boolean()
-    .default(false)
-    .describe("Also return top 3 similar products separately from exact matches."),
+    .optional()
+    .describe(
+      "Default: only when no good backup exists."
+    ),
   includeQualityRisks: z
     .boolean()
     .default(true)
-    .describe("Attach dated quality risk summaries when available."),
+    .describe("Add dated seller reports."),
   limit: z.number().int().min(1).max(15).default(5),
 });
 
 export const findFallbackSupplierOutputSchema = publicResult({
+  answer: z
+    .string()
+    .describe("The backup to name, why, and what the switch costs."),
   mode: z.enum(["product", "supplier"]),
+  recommendedSupplierId: supplierIdSchema.nullable(),
+  runnerUpSupplierId: supplierIdSchema.nullable(),
+  backupsByCountry: z
+    .array(
+      z.strictObject({
+        destinations: z.array(destinationSchema),
+        supplierId: supplierIdSchema,
+      })
+    )
+    .optional()
+    .describe("Set when different countries need different backups."),
   product: z
     .strictObject({
       canonicalProductId: z.string(),
@@ -182,8 +285,22 @@ export const findFallbackSupplierOutputSchema = publicResult({
     supplierId: supplierIdSchema,
     name: z.string(),
     provider: z.string().nullable().optional(),
+    providerAssumed: z
+      .boolean()
+      .describe("True when the seller named no printer and we used one."),
+    providerNote: z
+      .string()
+      .nullable()
+      .describe(
+        "What we assumed about the seller's printer, or why it has no price."
+      ),
     destinations: z.array(currentDestinationSchema),
   }),
+  samePlatform: samePlatformSchema
+    .nullable()
+    .describe(
+      "Other print shops on the platform the seller already uses, and how to change to one."
+    ),
   backups: z.array(fallbackCandidateSchema),
   similarBlanks: z.array(similarBlankSchema),
   url: z.url(),
@@ -192,9 +309,9 @@ export const findFallbackSupplierOutputSchema = publicResult({
 });
 
 export const findFallbackSupplierTool = {
-  title: "Find fallback POD suppliers",
+  title: "Find a backup supplier",
   description:
-    "Find backup POD suppliers for a product or supplier link across 1-5 destinations, with delivered cost and delivery deltas, optional artwork fit, similar blanks, and switching risks.",
+    "Pick a backup POD supplier: cost and delivery change, reviews, shared printers, and how to move.",
   inputSchema: findFallbackSupplierInputSchema,
   outputSchema: findFallbackSupplierOutputSchema,
   cacheSeconds: 300,
@@ -211,3 +328,9 @@ export type FallbackDesignFit = z.output<typeof fallbackDesignFitSchema>;
 export type FallbackQualitySignal = z.output<typeof fallbackQualitySignalSchema>;
 export type FallbackSwitchingFact = z.output<typeof fallbackSwitchingFactSchema>;
 export type FallbackSimilarBlank = z.output<typeof similarBlankSchema>;
+export type FallbackPrinterOverlap = z.output<typeof printerOverlapSchema>;
+export type FallbackSamePlatform = z.output<typeof samePlatformSchema>;
+export type FindFallbackSupplierSuccess = Extract<
+  FindFallbackSupplierOutput,
+  { ok: true }
+>;

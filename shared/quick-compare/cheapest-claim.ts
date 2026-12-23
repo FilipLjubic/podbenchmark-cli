@@ -87,9 +87,10 @@ export type CheapestClaim = {
 };
 
 /**
- * A price for a known bundle never competes with a price for a different or
- * unstated count; a back print or embroidery keeps its price on screen but
- * never competes with front prints. Two or more comparable offers in one
+ * A price for a known bundle never competes with a price for a different
+ * count, and an offer whose count is unknown leaves the claim without blocking
+ * the rest; a back print or embroidery keeps its price on screen but never
+ * competes with front prints. Two or more comparable offers in one
  * currency, with no conditional price among them, may name a winner.
  *
  * The winner is the lowest product + shipping + billed duty. An offer whose
@@ -139,16 +140,14 @@ export function resolveCheapestClaim(
 function sharedPurchaseCounts(
   offers: readonly CheapestClaimOffer[]
 ): boolean[] {
-  const counts = new Set<number | null>();
+  const counts = new Set<number>();
   for (const offer of offers) {
-    if (offer.total !== null) counts.add(itemCount(offer.purchase));
+    const count = itemCount(offer.purchase);
+    if (offer.total !== null && count !== null) counts.add(count);
   }
-  const singlesShareCount = !counts.has(1) || !counts.has(null);
   return offers.map(offer => {
     if (offer.total === null) return true;
     const count = itemCount(offer.purchase);
-    return count === null || count === 1
-      ? singlesShareCount
-      : counts.size === 1;
+    return count === 1 || (count !== null && counts.size === 1);
   });
 }

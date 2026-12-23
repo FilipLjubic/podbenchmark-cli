@@ -1,28 +1,24 @@
 import { Effect, FileSystem } from "effect";
-import { TARGET_DESTINATIONS, type Destination } from "shared/kernel/enums";
+import { readCountry, type PublicCountry } from "shared/public-api/countries";
+import { sentFields } from "shared/public-api/sent-fields";
 import { z } from "zod";
 import { usageFailure, type CliFailure } from "./failure";
-
-const destinationSet: ReadonlySet<string> = new Set(TARGET_DESTINATIONS);
-
-function isDestination(value: string): value is Destination {
-  return destinationSet.has(value);
-}
+import { COUNTRY_CHOICES } from "./settings";
 
 export function parseDestinations(
   raw: string | undefined,
-  fallback: Destination
-): Effect.Effect<Destination[], CliFailure> {
+  fallback: PublicCountry
+): Effect.Effect<PublicCountry[], CliFailure> {
   if (raw === undefined || raw.trim() === "") return Effect.succeed([fallback]);
   const seen = new Set<string>();
-  const result: Destination[] = [];
+  const result: PublicCountry[] = [];
   for (const part of raw.split(",")) {
-    const code = part.trim().toUpperCase();
-    if (!code) continue;
-    if (!isDestination(code)) {
+    if (!part.trim()) continue;
+    const code = readCountry(part);
+    if (!code) {
       return Effect.fail(
         usageFailure(
-          `--to ${JSON.stringify(part.trim())} is not one of ${TARGET_DESTINATIONS.join(", ")}.`
+          `--to ${JSON.stringify(part.trim())} is not one of ${COUNTRY_CHOICES}.`
         )
       );
     }
@@ -34,7 +30,7 @@ export function parseDestinations(
   if (result.length === 0) {
     return Effect.fail(
       usageFailure(
-        `--to must include at least one of ${TARGET_DESTINATIONS.join(", ")}.`
+        `--to must include at least one of ${COUNTRY_CHOICES}.`
       )
     );
   }
@@ -114,6 +110,42 @@ export function readJsonInput(
 }
 
 export const looseRecordSchema = z.record(z.string(), z.unknown());
+type RequestFields = z.infer<typeof looseRecordSchema>;
+
+/**
+ * A request in a JSON file: a whole API body, or only its list. Fields are
+ * passed on as they are, so whatever the API accepts works in a file.
+ */
+export const readRequestFile = (
+  file: string | undefined,
+  allowImplicitStdin: boolean,
+  listField: string
+) =>
+  Effect.gen(function* () {
+    const json = yield* readJsonInput(file, allowImplicitStdin);
+    if (json === undefined) return { fields: {}, list: [] };
+    const body = z
+      .looseObject({ [listField]: z.array(z.unknown()).default([]) })
+      .safeParse(Array.isArray(json) ? { [listField]: json } : json);
+    if (!body.success) {
+      return yield* usageFailure(
+        `The JSON must be a list, or an object with a list called ${listField}.`
+      );
+    }
+    const { [listField]: list, ...fields } = body.data;
+    return {
+      fields: sentFields(looseRecordSchema.parse(fields)),
+      list: z.array(z.unknown()).parse(list),
+    };
+  });
+
+/** One request from saved settings, a file and flags; the later one wins. */
+export const mergeRequest = (...sources: readonly RequestFields[]) =>
+  Object.fromEntries(
+    sources
+      .flatMap(source => Object.entries(source))
+      .filter(([, value]) => value !== undefined)
+  );
 
 export function formatDayRange(
   min: number | null,

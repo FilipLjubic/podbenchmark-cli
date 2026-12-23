@@ -1,10 +1,12 @@
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { PUBLIC_TOOLS } from "shared/public-api/tools";
 import {
-  PUBLIC_TOOLS,
-  SUPPLIER_GUIDE_PRODUCT_TYPES,
-} from "shared/public-api/tools";
-import { usageFailure } from "../failure";
+  countryName,
+  pricedMarket,
+  type PublicCountry,
+} from "shared/public-api/countries";
+import { usageFailure, type JsonValue } from "../failure";
 import { parseInput } from "../input";
 import {
   DESTINATION_NAMES,
@@ -18,11 +20,14 @@ import { renderTable } from "../render/table";
 import { present, withSession, type Session } from "../session";
 import { z } from "zod";
 import { formatSupplierList } from "shared/kernel/suppliers";
+import type { SellerAnswerTopic } from "shared/suppliers/seller-answer-topics";
 
 const suppliersOk = PUBLIC_TOOLS.list_suppliers.outputSchema.options[0];
 const supplierOk = PUBLIC_TOOLS.get_supplier.outputSchema.options[0];
 const pricesOk = PUBLIC_TOOLS.get_supplier_prices.outputSchema.options[0];
 const guideOk = PUBLIC_TOOLS.supplier_guide.outputSchema.options[0];
+
+const answerSchema = z.record(z.string(), z.json());
 
 const some = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.optional);
@@ -113,6 +118,10 @@ export const supplierCommand = Command.make(
       ),
       Flag.withDefault(false)
     ),
+    about: some(
+      "about",
+      "Every checked detail on one topic: tax, eu_production, moving_listings or agent_access."
+    ),
     locations: Flag.Boolean("locations").pipe(
       Flag.withDescription("Where it reports printing."),
       Flag.withDefault(false)
@@ -152,7 +161,7 @@ export const supplierCommand = Command.make(
   },
   config =>
     withSession(session =>
-      config.prices
+      wantsPrices(config)
         ? pricesProgram(session, config)
         : factsProgram(session, config)
     )
@@ -162,14 +171,27 @@ export const supplierCommand = Command.make(
   ),
   Command.withExamples([
     { command: "podbenchmark supplier printful" },
+    { command: "podbenchmark supplier printify --about tax" },
     { command: "podbenchmark supplier printify --locations --country US" },
     { command: "podbenchmark supplier printify --prices --vs printful" },
   ])
 );
 
+const wantsPrices = (config: SupplierConfig) =>
+  config.prices ||
+  [
+    config.vs,
+    config.category,
+    config.within,
+    config.search,
+    config.plan,
+  ].some(Option.isSome);
+
 interface SupplierConfig {
   supplier: string;
+  prices: boolean;
   facts: boolean;
+  about: Option.Option<string>;
   locations: boolean;
   providers: boolean;
   signals: boolean;
@@ -186,9 +208,13 @@ function factsProgram(session: Session, config: SupplierConfig) {
   return Effect.gen(function* () {
     const include = [
       ...(config.facts ||
-      (!config.locations && !config.providers && !config.signals)
+      (Option.isNone(config.about) &&
+        !config.locations &&
+        !config.providers &&
+        !config.signals)
         ? ["facts"]
         : []),
+      ...Option.toArray(config.about),
       ...(config.locations ? ["locations"] : []),
       ...(config.providers ? ["providers"] : []),
       ...(config.signals ? ["seller_signals"] : []),
@@ -210,6 +236,13 @@ function factsProgram(session: Session, config: SupplierConfig) {
 
 type SupplierOutput = z.output<typeof supplierOk>;
 
+const ANSWER_LABELS = {
+  tax: "Tax",
+  eu_production: "Prints in the EU",
+  moving_listings: "Moving a live listing",
+  agent_access: "AI assistants",
+} as const satisfies Record<SellerAnswerTopic, string>;
+
 function renderSupplier(session: Session, data: SupplierOutput) {
   const { style } = session;
   const lines = [
@@ -219,6 +252,8 @@ function renderSupplier(session: Session, data: SupplierOutput) {
         .join(" · ")
     ),
   ];
+  if (data.signupUrl) lines.push(data.signupUrl);
+  if (data.affiliateDisclosure) lines.push(style.dim(data.affiliateDisclosure));
   if (data.introduction) lines.push("", data.introduction);
   if (data.activeListingCount !== null) {
     lines.push("", `Active listings  ${data.activeListingCount}`);
@@ -232,6 +267,25 @@ function renderSupplier(session: Session, data: SupplierOutput) {
       );
     }
   }
+  if (data.sellerAnswers) {
+    const { answers, taxNote, warning } = data.sellerAnswers;
+    if (warning)
+      lines.push("", style.yellow(warning.text), style.dim(`  ${warning.source}`));
+    lines.push("");
+    for (const answer of answers) {
+      lines.push(
+        `${style.cyan(ANSWER_LABELS[answer.topic])}  ${answer.text}`,
+        style.dim(
+          `  ${answer.checked ? `checked ${readableDay(answer.checked)}` : UNKNOWN}${answer.source ? ` · ${answer.source}` : ""}`
+        )
+      );
+      for (const detail of answer.details)
+        lines.push(
+          `  • ${detail.label}: ${detail.value}${detail.note ? style.dim(` · ${detail.note}`) : ""}`
+        );
+    }
+    if (taxNote) lines.push(style.dim(taxNote));
+  }
   if (data.facts) {
     lines.push(
       "",
@@ -240,11 +294,11 @@ function renderSupplier(session: Session, data: SupplierOutput) {
       )
     );
     for (const fact of data.facts.items) {
-      const checked = readableDay(fact.verifiedAt);
+      const checked = readableDay(fact.checked);
       lines.push(
-        `• ${fact.title}${(fact.summary ?? fact.detail) ? ` - ${fact.summary ?? fact.detail}` : ""}`,
+        `• ${fact.title}${fact.text ? ` - ${fact.text}` : ""}`,
         style.dim(
-          `  ${fact.status}${checked ? ` · verified ${checked}` : ""}${fact.sources[0] ? ` · ${fact.sources[0].url}` : ""}`
+          `  ${fact.status}${checked ? ` · verified ${checked}` : ""}${fact.source ? ` · ${fact.source}` : ""}`
         )
       );
     }
@@ -325,6 +379,20 @@ function renderSupplier(session: Session, data: SupplierOutput) {
   return lines.join("\n");
 }
 
+function withPricedCountry(reply: JsonValue, asked: PublicCountry): JsonValue {
+  const pricedFor = pricedMarket(asked);
+  const answer = answerSchema.safeParse(reply);
+  if (pricedFor === asked || !answer.success) return reply;
+  return {
+    ...answer.data,
+    countryNote: {
+      destination: asked,
+      pricedFor,
+      note: `These are ${countryName(pricedFor)}'s prices; we have none for ${countryName(asked)}.`,
+    },
+  };
+}
+
 function pricesProgram(session: Session, config: SupplierConfig) {
   return Effect.gen(function* () {
     const within = Option.isSome(config.within)
@@ -339,13 +407,16 @@ function pricesProgram(session: Session, config: SupplierConfig) {
         search: Option.getOrUndefined(config.search),
         within,
         pricingTier: Option.getOrUndefined(config.plan),
-        destination: session.destination,
+        destination: pricedMarket(session.destination),
         currency: session.currency,
         limit: session.globals.limit,
         offset: session.globals.offset,
       }
     );
-    const reply = yield* session.api.call("get_supplier_prices", input);
+    const reply = withPricedCountry(
+      yield* session.api.call("get_supplier_prices", input),
+      session.destination
+    );
     yield* present(session, reply, pricesOk, data => {
       const { style } = session;
       const name = supplierName(config.supplier);
@@ -427,12 +498,12 @@ export const guideCommand = Command.make(
   {
     type: Argument.String("product-type").pipe(
       Argument.withDescription(
-        `One of ${SUPPLIER_GUIDE_PRODUCT_TYPES.join(", ")}.`
+        'What you sell, such as mugs or "posters, tote bags".'
       )
     ),
     on: some(
       "on",
-      "Where you sell: etsy, shopify, woocommerce or tiktok-shop."
+      "Where you sell: etsy, shopify, woocommerce, tiktok-shop, wix, squarespace or big-cartel."
     ),
     shopIn: some("shop-in", "The country your shop is in."),
     branding: Flag.Boolean("branding").pipe(
@@ -454,15 +525,16 @@ export const guideCommand = Command.make(
     withSession(session =>
       Effect.gen(function* () {
         const settings = yield* session.settings({
-          on: Option.getOrUndefined(config.on),
           shopIn: Option.getOrUndefined(config.shopIn),
         });
         const input = yield* parseInput(
           PUBLIC_TOOLS.supplier_guide.inputSchema,
           {
-            productType: config.type.toLowerCase(),
+            productType: config.type,
             destination: session.destination,
-            salesChannel: settings.values.on,
+            salesChannel:
+              Option.getOrUndefined(config.on)?.trim().toLowerCase() ??
+              settings.values.on,
             shopLocation: settings.values.shopIn,
             needsCustomBranding: config.branding,
             wantsFreeStart: config.freeStart,
@@ -479,21 +551,15 @@ export const guideCommand = Command.make(
     )
 ).pipe(
   Command.withDescription(
-    "Which suppliers fit your shop for a product type, with dated reasons for each."
+    "One supplier to start with and one backup for what you sell, then the rest that fit your shop."
   ),
   Command.withExamples([
     { command: "podbenchmark guide mugs --on etsy" },
-    { command: "podbenchmark guide t-shirts --on shopify --branding --to GB" },
+    { command: 'podbenchmark guide "hoodies, tote bags" --on big-cartel --to GB' },
   ])
 );
 
 type GuideOutput = z.output<typeof guideOk>;
-
-const MARKS: Readonly<Record<string, string>> = {
-  met: "✓",
-  qualified: "~",
-  blocked: "✗",
-};
 
 function renderGuide(session: Session, data: GuideOutput) {
   const { style } = session;
@@ -501,44 +567,70 @@ function renderGuide(session: Session, data: GuideOutput) {
     style.bold(
       `Suppliers for ${data.productType} · delivered to ${DESTINATION_NAMES[data.destination]}`
     ),
+    data.answer,
   ];
-  if (data.exampleProduct) {
-    const range = data.deliveredRange;
-    lines.push(
-      `Example: ${data.exampleProduct.name}${data.exampleProduct.option ? ` (${data.exampleProduct.option})` : ""}${
-        range
-          ? ` · ${money(range.minimum, range.currency)}–${money(range.maximum, range.currency)} delivered across suppliers`
-          : ""
-      }`
-    );
-  }
-  const section = (
-    title: string,
-    list: typeof data.fits,
-    paint: (text: string) => string
-  ) => {
-    if (list.items.length === 0) return;
-    lines.push("", paint(`${title} (${list.totalCount})`));
-    for (const supplier of list.items) {
-      lines.push(`  ${style.bold(supplier.name)}`);
-      for (const reason of supplier.reasons) {
-        const checked = readableDay(reason.checkedAt);
-        lines.push(
-          `    ${MARKS[reason.status] ?? "?"} ${reason.label}`,
-          style.dim(
-            `      ${reason.detail}${checked ? ` (checked ${checked}` : " ("}${reason.source ? `${checked ? ", " : ""}${reason.source.label}` : ""})`
-          )
-        );
-      }
+  const picks = [
+    { title: "Start", pick: data.start },
+    { title: "Backup", pick: data.backup },
+  ];
+  for (const { title, pick } of picks) {
+    if (!pick) continue;
+    lines.push("", style.green(`${title}: ${pick.name}`));
+    if (pick.signupUrl) lines.push(`  ${pick.signupUrl}`);
+    for (const condition of pick.conditions) {
+      const checked = readableDay(condition.checkedAt);
+      lines.push(
+        `  ${condition.status === "met" ? "✓" : "~"} ${condition.label}`,
+        ...(condition.note ? [`    ${condition.note}`] : []),
+        ...(checked || condition.source
+          ? [
+              style.dim(
+                `    ${[checked ? `checked ${checked}` : null, condition.source].filter(Boolean).join(", ")}`
+              ),
+            ]
+          : [])
+      );
     }
+  }
+  const section = (title: string, list: typeof data.fits) => {
+    if (list.items.length === 0) return;
+    lines.push(
+      "",
+      renderTable(
+        [
+          { header: `${title} (${list.totalCount})` },
+          { header: "TOTAL", align: "right" },
+          { header: "DAYS", align: "right" },
+          { header: "REVIEWS" },
+          { header: "NOTE" },
+        ],
+        list.items.map(row => ({
+          cells: [
+            row.name,
+            money(row.total, data.currency),
+            row.daysMin === null && row.daysMax === null
+              ? UNKNOWN
+              : [...new Set([row.daysMin ?? "?", row.daysMax ?? "?"])].join(
+                  "-"
+                ),
+            row.reviews?.replaceAll("_", " ") ?? UNKNOWN,
+            row.note ?? "",
+          ],
+        })),
+        style.dim
+      )
+    );
   };
-  section("Fits", data.fits, style.green);
-  section("Needs a check", data.needsCheck, style.yellow);
-  section("Does not fit", data.doesNotFit, style.red);
+  if (data.affiliateDisclosure)
+    lines.push("", style.dim(data.affiliateDisclosure));
+  section("Fits", data.fits);
+  section("Needs a check", data.needsCheck);
+  if (data.doesNotFitCount > 0)
+    lines.push("", style.dim(`${data.doesNotFitCount} more do not fit.`));
   lines.push(
     "",
     style.dim(
-      `next: ${NPX} compare ${data.exampleProduct?.canonicalProductId ?? "<product>"} --to ${data.destination}`
+      `next: ${NPX} compare ${data.products[0]?.canonicalProductId ?? "<product>"} --to ${data.destination}`
     )
   );
   return lines.join("\n");

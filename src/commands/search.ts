@@ -48,6 +48,14 @@ const searchFlags = {
     "category",
     "Only this category (see `podbenchmark categories`)."
   ),
+  similarTo: some(
+    "similar-to",
+    "A product id you sell: finds ones like it, closest first."
+  ),
+  alongside: some(
+    "alongside",
+    "A product id you sell: finds other product types to offer next to it."
+  ),
   brand: repeated("brand", "Only this brand; repeat for several."),
   supplier: repeated(
     "supplier",
@@ -109,6 +117,8 @@ export const searchCommand = Command.make("search", searchFlags, config =>
         {
           query: config.words.join(" "),
           category: Option.getOrUndefined(config.category),
+          similarTo: Option.getOrUndefined(config.similarTo),
+          sellAlongside: Option.getOrUndefined(config.alongside),
           brands: config.brand,
           suppliers: config.supplier.map(value => value.toLowerCase()),
           audiences: config.audience,
@@ -145,6 +155,9 @@ export const searchCommand = Command.make("search", searchFlags, config =>
     {
       command:
         "podbenchmark search t-shirt --fit classic --weight 4-6 --facets",
+    },
+    {
+      command: "podbenchmark search --similar-to bella-canvas-3001",
     },
   ])
 );

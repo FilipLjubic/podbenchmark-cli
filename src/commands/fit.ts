@@ -20,7 +20,7 @@ export const fitCommand=Command.make("fit",{
   method:text("method","Print method, such as dtg. Use with --placement."),
   placement:text("placement","Where to print, such as front. Use with --method."),
   width:length("width"),height:length("height"),
-  unit:text("unit","cm, mm or in. Defaults to cm."),
+  unit:text("unit","cm, mm, in or px. Defaults to cm."),
   pixelWidth:Flag.Int("pixel-width").pipe(Flag.withDescription("Original file width in pixels."),Flag.optional),
   pixelHeight:Flag.Int("pixel-height").pipe(Flag.withDescription("Original file height in pixels."),Flag.optional),
   additional:text("also","Other placements to check for conflicts, separated by commas."),
@@ -36,16 +36,17 @@ export const fitCommand=Command.make("fit",{
     print:method===undefined && placement===undefined ? undefined:{method,placement},
     sizes:size===undefined?undefined:[size],
     color:value(config.color),additionalPlacements:value(config.additional)?.split(","),
-    design:width===undefined && height===undefined && !filePixels && unit===undefined?undefined:{width,height,unit:unit??"cm",filePixels},
+    design:width===undefined && height===undefined && !filePixels && unit===undefined?undefined:{width,height,unit:unit??(width===undefined && height===undefined?undefined:"cm"),filePixels},
   });
   const reply=yield* session.api.call("check_design_fit",input);
   yield* present(session,reply,tool.outputSchema.options[0],data=>{
     const lines=[
-      [data.canonicalProductId,data.color,data.print.method.toUpperCase(),data.print.placement,data.destination,data.currency].join(" · "),
-      renderTable(["PRINTER","SIZE","AREA (mm)","ROOM","FILE","STOCK","TOTAL","NOTES"].map(header=>({header})),
+      [data.canonicalProductId,data.color,data.print?.method.toUpperCase(),data.print?.placement,data.destination,data.currency].filter(Boolean).join(" · "),
+      data.answer,
+      renderTable(["PRINTER","SIZE","AREA (mm)","EXPORT (px)","ROOM","FILE","STOCK","TOTAL","NOTES"].map(header=>({header})),
         data.rows.map(r=>({cells:[
           r.provider ? r.provider+" ("+r.supplierId+")":r.supplierId, r.size,
-          r.areaMm?r.areaMm.width+" × "+r.areaMm.height:"unknown",r.room??"-",r.file??"-",r.stock,
+          r.areaMm?r.areaMm.width+" × "+r.areaMm.height:"unknown",r.exportFile?r.exportFile.widthPx+" × "+r.exportFile.heightPx:"not confirmed",r.room??"-",r.file??"-",r.stock,
           money(r.quote?.deliveredTotal,data.currency),
           [r.scalingWarning && "may resize", r.minimumDpi && r.minimumDpi+" DPI min",r.conflicts.length>0&&"conflicts with "+r.conflicts.join(", ")].filter(Boolean).join(" · ")
         ]})),session.style.dim),
@@ -55,4 +56,4 @@ export const fitCommand=Command.make("fit",{
     if(data.nextOffset!==null)lines.push("More with --offset "+data.nextOffset);
     return lines.join("\n");
   });
-}))).pipe(Command.withDescription("Check upright design dimensions across print providers, or browse print areas without dimensions."));
+}))).pipe(Command.withDescription("Get the file size to export at each supplier, and check whether your file or printed size fits."));

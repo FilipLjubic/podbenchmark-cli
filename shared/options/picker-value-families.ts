@@ -1,10 +1,11 @@
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
 import { WALL_ART_PICKER_CATEGORIES } from "./variant-picker-policy";
 
-export const PICKER_VALUE_FAMILY_VERSION = "2026-11-08.5";
+export const PICKER_VALUE_FAMILY_VERSION = "2026-12-20.1";
 
 const lookupFinishFamily = createClosedStringLookup<string>({
   matte: "matte",
+  velvet: "matte",
   glossy: "glossy",
   satin: "satin",
   "semi-glossy": "satin",
@@ -25,6 +26,9 @@ const lookupPaperFamily = createClosedStringLookup<string>({
   "classic-semi-glossy": "poster-paper",
   "premium-semi-glossy": "poster-paper",
   matte: "poster-paper",
+  glossy: "poster-paper",
+  satin: "poster-paper",
+  "fine-art": "fine-art-paper",
   "enhanced-matte": "poster-paper",
   "premium-luster": "poster-paper",
   "enhanced-uncoated": "poster-paper",
@@ -48,6 +52,8 @@ const lookupPaperFamily = createClosedStringLookup<string>({
   "smooth-art": "poster-paper",
   "lustre-photo": "poster-paper",
   "hahnemuhle-photo-rag": "fine-art-paper",
+  "hahnemuhle-photorag": "fine-art-paper",
+  "smooth-cotton-rag": "fine-art-paper",
   "hahnemuhle-german-etching": "fine-art-paper",
   "cold-press-watercolour": "fine-art-paper",
   "archival-matte-fine-art-paper": "fine-art-paper",

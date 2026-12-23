@@ -5,6 +5,7 @@ import {
   destinationSchema,
   optionalCurrencySchema,
   publicResult,
+  publicSellerFeedbackSummarySchema,
   supplierIdSchema,
 } from "./common";
 
@@ -42,6 +43,12 @@ const planEvaluationSchema = z.strictObject({
   weightedSavingsPerOrder: z.number().nullable(),
   grossMonthlySavings: z.number().nullable(),
   netMonthlyBenefit: z.number().nullable(),
+  monthlyTotal: z
+    .number()
+    .nullable()
+    .describe(
+      "The month's orders on this plan, delivered, plus its fee; null when any item or the fee is unknown."
+    ),
   annualNetBenefit: z.number().nullable(),
   breakevenOrdersPerMonth: z.number().int().positive().nullable(),
   recommendation: z.enum(["worth_it", "not_yet", "unknown"]),
@@ -62,6 +69,7 @@ const itemBreakdownSchema = z.strictObject({
   optionLabel: z.string().nullable(),
   monthlyOrders: z.number().int().positive(),
   baseBilledTotal: z.number().nonnegative().nullable(),
+  baseProductPrice: z.number().nonnegative().nullable().optional(),
   tier1BilledTotal: z.number().nonnegative().nullable(),
   tier2BilledTotal: z.number().nonnegative().nullable(),
   tier1SavingsPerOrder: z.number().nullable(),
@@ -86,6 +94,20 @@ export const calculatePlanBreakevenOutputSchema = publicResult({
   destination: destinationSchema,
   currency: currencySchema,
   billingCycle: z.enum(["monthly", "annual"]),
+  answer: z
+    .string()
+    .describe("The advice in words: which plan, what it saves and the risk."),
+  link: z
+    .url()
+    .nullable()
+    .describe(
+      "Where to open or upgrade the supplier account. Give it to the seller with the answer."
+    ),
+  affiliateDisclosure: z
+    .string()
+    .nullable()
+    .describe("Say this beside the link; null when the link earns nothing."),
+  sellerFeedback: publicSellerFeedbackSummarySchema.nullable(),
   plans: z.array(planEvaluationSchema),
   itemBreakdown: z.array(itemBreakdownSchema),
   url: z.url(),
@@ -96,7 +118,7 @@ export const calculatePlanBreakevenOutputSchema = publicResult({
 export const calculatePlanBreakevenTool = {
   title: "Calculate plan break-even",
   description:
-    "Calculate whether a supplier's paid plan pays for itself across your monthly product mix, using live delivered totals, verified plan fees, annual billing, and break-even order counts.",
+    "Calculate whether a supplier's paid plan pays for itself across your monthly product mix, with the plan to pick, monthly bill and saving, break-even orders, and the supplier's link.",
   inputSchema: calculatePlanBreakevenInputSchema,
   outputSchema: calculatePlanBreakevenOutputSchema,
   cacheSeconds: 600,

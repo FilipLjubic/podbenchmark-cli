@@ -2,19 +2,27 @@ import { z } from "zod";
 import { PRICING_TIER_KEYS } from "../pricing/types";
 import { CurrencySchema } from "../pricing/schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
-import { SALES_CHANNELS } from "../sales-channel-fees/channels";
+import { GUIDE_SALES_CHANNELS } from "../supplier-guide/types";
+import { sellerTaxSchema } from "./seller-tax";
+import { SELLER_ANSWER_TOPICS } from "../suppliers/seller-answer-topics";
 import {
   publishedQualityEntitySchema,
   qualityEvidenceLaneSchema,
   retiredProviderAliasSchema,
 } from "../quality-signals/contract";
 import {
+  collectedMarketResult,
+  collectedMarketSchema,
+  countrySchema,
   destinationSchema,
   optionalCurrencySchema,
+  limitDescription,
   pageInputShape,
   pageOutputShape,
   publicIdSchema,
   publicResult,
+  publicSellerFeedbackSchema,
+  publicSellerFeedbackSummarySchema,
   supplierIdSchema,
 } from "./common";
 
@@ -37,13 +45,6 @@ const supplierSchema = z.strictObject({
     .nullable()
     .describe("The supplier's profile page on POD Benchmark; null when it has none."),
 });
-const sourceSchema = z.strictObject({
-  label: z
-    .string()
-    .describe("What the source is, such as the supplier's pricing page."),
-  url: z.url().describe("The source page itself."),
-});
-
 export const listSuppliersInputSchema = z.strictObject({
   query: z
     .string()
@@ -51,23 +52,44 @@ export const listSuppliersInputSchema = z.strictObject({
     .max(200)
     .default("")
     .describe("Words in the supplier name, such as `print`. Leave empty for all."),
+  sort: z
+    .enum(["name", "reviews"])
+    .default("name")
+    .describe("`reviews` puts the suppliers sellers review best first."),
   ...pageInputShape,
 });
 export const listSuppliersOutputSchema = publicResult({
-  suppliers: z.array(supplierSchema).describe("The matching suppliers."),
+  suppliers: z
+    .array(
+      supplierSchema.extend({
+        sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+      })
+    )
+    .describe("The matching suppliers."),
   ...pageOutputShape,
 });
 
 export const getSupplierInputSchema = z.strictObject({
   supplierId: supplierIdSchema.describe(
-    "The supplier to read, such as printify or gelato. list_suppliers lists them."
+    "Such as printify or gelato; list_suppliers lists them."
   ),
   include: z
-    .array(z.enum(["facts", "locations", "providers", "seller_signals"]))
-    .max(4)
+    .array(
+      z.enum([
+        "facts",
+        "tax",
+        "eu_production",
+        "moving_listings",
+        "agent_access",
+        "locations",
+        "providers",
+        "seller_signals",
+      ])
+    )
+    .max(8)
     .default(["facts"])
     .describe(
-      "facts: plans, fees, branding, support. locations: printing countries. providers: marketplace providers. seller_signals: dated non-verbatim quality and provider signals."
+      "facts: plans, fees, support and a short answer on each topic. Name a topic, such as tax, for its full detail. seller_signals: dated quality notes."
     ),
   country: z
     .string()
@@ -77,12 +99,32 @@ export const getSupplierInputSchema = z.strictObject({
   provider: publicIdSchema
     .optional()
     .describe(
-      "Only this print provider, by id such as `printify:14`, from the providers list."
+      "Only this print provider, by name or id, such as SwiftPOD or `printify:39`."
     ),
   ...pageInputShape,
 });
+const signupShape = {
+  signupUrl: z
+    .url()
+    .nullable()
+    .describe(
+      "Where to open an account with this supplier; give the seller this link. Null when unknown."
+    ),
+  affiliate: z
+    .boolean()
+    .describe(
+      "Whether signupUrl earns us a commission; it never changes a pick."
+    ),
+};
+const affiliateDisclosureSchema = z
+  .string()
+  .nullable()
+  .describe("Show this next to an affiliate link; null when there is none.");
+
 export const getSupplierOutputSchema = publicResult({
   supplier: supplierSchema.describe("The supplier asked about."),
+  ...signupShape,
+  affiliateDisclosure: affiliateDisclosureSchema,
   activeListingCount: z
     .number()
     .int()
@@ -109,36 +151,84 @@ export const getSupplierOutputSchema = publicResult({
     .describe(
       "The supplier at a glance: rows such as plans, support, branding and routing."
     ),
+  sellerAnswers: z
+    .strictObject({
+      warning: z
+        .strictObject({
+          text: z.string().describe("The warning, ready to repeat."),
+          source: z.url().describe("The supplier page behind it."),
+          checked: z.string().describe("The date we read it."),
+        })
+        .nullable()
+        .describe(
+          "What a seller would most regret not knowing; tell them before they switch."
+        ),
+      answers: z
+        .array(
+          z.strictObject({
+            topic: z
+              .enum(SELLER_ANSWER_TOPICS)
+              .describe("tax, eu_production, moving_listings or agent_access."),
+            verdict: z
+              .string()
+              .describe("The answer as one value; not_confirmed when unknown."),
+            text: z.string().describe("The answer in words, ready to repeat."),
+            source: z
+              .url()
+              .nullable()
+              .describe("The supplier page behind it; null when none."),
+            checked: z
+              .string()
+              .nullable()
+              .describe("The date we read it, as `YYYY-MM-DD`."),
+            details: z
+              .array(
+                z.strictObject({
+                  label: z.string().describe("What the detail is about."),
+                  value: z
+                    .string()
+                    .describe("`Not confirmed` when we looked and found nothing."),
+                  note: z.string().nullable().describe("The condition or quote."),
+                  source: z.url().nullable().describe("The supplier page."),
+                  checked: z.string().describe("The date we read it."),
+                })
+              )
+              .describe("Filled only when include names this topic."),
+          })
+        )
+        .describe("One answer per topic asked for."),
+      taxNote: z
+        .string()
+        .nullable()
+        .describe("Say this with any tax answer; null when tax is not included."),
+    })
+    .nullable()
+    .describe(
+      "Tax on the supplier's invoices, printing in the EU, moving live listings and AI agent access; null when not asked for."
+    ),
   facts: z
     .strictObject({
       items: z
         .array(
           z.strictObject({
             title: z.string().describe("What the fact is about."),
-            summary: z
+            text: z
               .string()
               .nullable()
-              .describe("The fact in one line; null when it has none."),
-            detail: z
-              .string()
-              .nullable()
-              .describe(
-                "The full claim in the supplier's own terms; null when there is none."
-              ),
+              .describe("The fact in brief; null when it is not confirmed."),
             status: z
               .string()
               .describe(
                 "The fact's state, such as available, limited, unavailable, varies, not_confirmed or current."
               ),
-            verifiedAt: z
+            source: z
+              .url()
+              .nullable()
+              .describe("The supplier page behind it; null when none is public."),
+            checked: z
               .string()
               .nullable()
-              .describe(
-                "When the fact was verified, as an ISO date-time; null when unknown."
-              ),
-            sources: z
-              .array(sourceSchema)
-              .describe("Where the fact comes from."),
+              .describe("The date we read it, as `YYYY-MM-DD`."),
           })
         )
         .describe("One fact each."),
@@ -204,6 +294,12 @@ export const getSupplierOutputSchema = publicResult({
     .nullable()
     .describe(
       "Where the supplier reports printing, when include asked for locations; null otherwise."
+    ),
+  sellerFeedback: publicSellerFeedbackSchema
+    .nullable()
+    .optional()
+    .describe(
+      "POD Benchmark recent seller feedback verdict, recurring complaint, and channel-gap notes; null when unavailable."
     ),
   sellerSignals: z
     .strictObject({
@@ -271,9 +367,30 @@ export const getSupplierPricesInputSchema = z.strictObject({
     .describe(
       "base is each supplier's standard price; tier1 and tier2 are its paid plans."
     ),
-  destination: destinationSchema.default("US"),
+  destination: collectedMarketSchema.default("US"),
   currency: optionalCurrencySchema,
   ...pageInputShape,
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(10)
+    .describe(limitDescription),
+  cheaperElsewhereOffset: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .default(0)
+    .describe("Offset for cheaperElsewhere."),
+  categoryOffset: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .default(0)
+    .describe("Offset for categories."),
   categoryLimit: z
     .number()
     .int()
@@ -365,7 +482,7 @@ const tallySchema = z.strictObject({
       "The typical amount it loses by, in the response currency; null when it never loses."
     ),
 });
-export const getSupplierPricesOutputSchema = publicResult({
+export const getSupplierPricesOutputSchema = collectedMarketResult({
   status: z
     .enum(["ready", "unavailable"])
     .describe("ready when prices could be compared, unavailable when not."),
@@ -414,124 +531,235 @@ export const getSupplierPricesOutputSchema = publicResult({
     ),
 });
 
-export const SUPPLIER_GUIDE_PRODUCT_TYPES = [
-  "t-shirts",
-  "hoodies",
-  "mugs",
-  "wall-art",
-  "stickers",
-  "phone-cases",
-] as const;
+const GUIDE_LIST_LIMIT = 5;
+const ASK_FOR_PRODUCTS =
+  'Send what the seller makes, such as "mugs" or "posters, hoodies".';
 export const supplierGuideInputSchema = z.strictObject({
   productType: z
-    .enum(SUPPLIER_GUIDE_PRODUCT_TYPES)
-    .default("t-shirts")
-    .describe("What the seller wants to sell."),
+    .string(ASK_FOR_PRODUCTS)
+    .trim()
+    .min(1, ASK_FOR_PRODUCTS)
+    .max(300)
+    .describe(
+      "What they sell, in their words: `posters`, `baby clothes`, a canonicalProductId, or several separated by commas."
+    ),
   destination: destinationSchema.default("US"),
   salesChannel: z
-    .enum(SALES_CHANNELS)
+    .enum(GUIDE_SALES_CHANNELS)
     .optional()
-    .describe("Where the seller sells. Leave out if they haven't decided."),
-  shopLocation: z
-    .enum(TARGET_DESTINATIONS)
+    .describe("Leave out if undecided."),
+  shopLocation: countrySchema
     .optional()
-    .describe(
-      "The country the seller's shop is based in, for platform fees. Leave out if they haven't said."
-    ),
+    .describe("The shop's country. Leave out if unsaid."),
   needsCustomBranding: z
     .boolean()
     .default(false)
-    .describe(
-      "The seller wants their own branding on packaging, labels or inserts."
-    ),
+    .describe("Own branding on packaging, labels or inserts."),
   wantsFreeStart: z
     .boolean()
     .default(false)
-    .describe("The seller wants to start without a monthly fee."),
+    .describe("Start without a monthly fee."),
   wantsToChooseProvider: z
     .boolean()
     .default(false)
-    .describe(
-      "The seller wants to pick the print provider that makes each order."
-    ),
+    .describe("Pick the print provider for each order."),
   ...pageInputShape,
+  limit: pageInputShape.limit.default(GUIDE_LIST_LIMIT),
+  needsCheckOffset: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .default(0)
+    .describe("Offset for needsCheck."),
+  doesNotFitOffset: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .default(0)
+    .describe("No effect."),
 });
-const guideReasonSchema = z.strictObject({
-  status: z
-    .string()
-    .describe(
-      "met when the condition holds, qualified when it holds with conditions, unknown when unconfirmed, blocked when it fails."
-    ),
-  label: z.string().describe("The condition, such as monthly fee."),
-  detail: z.string().describe("What the supplier states about it."),
-  checkedAt: z
-    .string()
+const guideCostShape = {
+  total: z
+    .number()
     .nullable()
     .describe(
-      "When it was checked, as an ISO date-time; null when unknown."
+      "Product, shipping and any known supplier-billed duty for one order, averaged over the products with a confirmed cost; null when unknown, never 0."
     ),
-  source: sourceSchema
+  daysMin: z
+    .number()
     .nullable()
-    .describe("Where the answer comes from; null when there is no source."),
-});
-const guideSupplierSchema = z.strictObject({
+    .describe("Fastest delivery in business days; null when unknown."),
+  daysMax: z
+    .number()
+    .nullable()
+    .describe("Slowest delivery in business days; null when unknown."),
+};
+const guideIdentityShape = {
   supplierId: z.string().describe("The supplier's id."),
   name: z.string().describe("The supplier's name."),
+};
+const guidePickSchema = z.strictObject({
+  ...guideIdentityShape,
   url: z
     .url()
     .nullable()
-    .describe("The supplier's profile page on POD Benchmark; null when it has none."),
-  reasons: z
-    .array(guideReasonSchema)
-    .describe("Why it fits, needs a check or does not fit."),
+    .describe(
+      "The supplier's profile page on POD Benchmark; null when it has none."
+    ),
+  ...signupShape,
+  why: z
+    .array(
+      z.enum([
+        "covers_everything",
+        "ships_within_region",
+        "lowest_total",
+        "well_reviewed",
+        "fastest",
+      ])
+    )
+    .describe("What it has going for it among the suppliers that fit."),
+  provider: z
+    .string()
+    .nullable()
+    .describe(
+      "The print provider behind this price on a marketplace; null for a direct supplier or when it differs by product."
+    ),
+  cannotSupply: z
+    .array(z.string())
+    .optional()
+    .describe("Products it has no confirmed cost for or can't take over."),
+  byProduct: z
+    .array(
+      z.strictObject({
+        product: z.string().describe("The product's canonicalProductId."),
+        total: z.number().describe("One order of it, in this currency."),
+        provider: z
+          .string()
+          .optional()
+          .describe("Its print provider on a marketplace."),
+      })
+    )
+    .optional()
+    .describe("The cost of each product when the seller named several."),
+  crossesBorder: z
+    .boolean()
+    .nullable()
+    .describe(
+      "Whether an order crosses a customs border on its way; null when unknown."
+    ),
+  ...guideCostShape,
+  duty: z
+    .number()
+    .nullable()
+    .describe("Supplier-billed duty inside the total; 0 when none."),
+  costsMoreBy: z
+    .number()
+    .describe(
+      "How much more one order costs than with the start supplier, for the products both make; negative when less."
+    ),
+  checkedAt: z
+    .string()
+    .nullable()
+    .describe("When this cost was checked; null when unknown."),
+  sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+  conditions: z
+    .array(
+      z.strictObject({
+        status: z
+          .string()
+          .describe(
+            "met when it holds as is, qualified when it needs an extra step or plan."
+          ),
+        label: z.string().describe("The condition, such as a connection."),
+        note: z
+          .string()
+          .optional()
+          .describe("What it depends on, such as a paid plan."),
+        checkedAt: z
+          .string()
+          .nullable()
+          .describe("When it was checked; null when unknown."),
+        source: z
+          .url()
+          .nullish()
+          .describe("The page that confirms it, when it comes with a catch."),
+      })
+    )
+    .describe("How it meets the shop's needs besides the product."),
+});
+const guideRowSchema = z.strictObject({
+  ...guideIdentityShape,
+  ...guideCostShape,
+  reviews: publicSellerFeedbackSummarySchema.shape.verdict
+    .nullable()
+    .describe(
+      "Verdict from recent seller reviews; null when there are too few to judge."
+    ),
+  note: z
+    .string()
+    .optional()
+    .describe("What to confirm before relying on this supplier or its cost."),
 });
 const guideListSchema = z.strictObject({
-  items: z.array(guideSupplierSchema).describe("One supplier each."),
+  items: z.array(guideRowSchema).describe("One supplier each, cheapest first."),
   ...pageOutputShape,
 });
 export const supplierGuideOutputSchema = publicResult({
+  answer: z
+    .string()
+    .describe(
+      "The recommendation in two or three sentences, ready to repeat to the seller."
+    ),
+  tax: sellerTaxSchema.optional(),
   state: z
     .string()
     .describe(
       "ready when suppliers were assessed; coverage-unknown when no product data covers this choice."
     ),
-  productType: z.string().describe("The product type the guide answers for."),
+  productType: z.string().describe("What the seller sells, as asked."),
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country these prices are for."),
-  exampleProduct: z
-    .strictObject({
-      canonicalProductId: z
-        .string()
-        .describe("The example product's id, to pass to compare_product."),
-      name: z.string().describe("The example product's name."),
-      option: z
-        .string()
-        .nullable()
-        .describe("The configuration the prices refer to; null when none."),
-      url: z
-        .url()
-        .describe("The example product's comparison page on POD Benchmark."),
-    })
+  products: z
+    .array(
+      z.strictObject({
+        canonicalProductId: z
+          .string()
+          .describe("The product's id, to pass to compare_product."),
+        name: z.string().describe("The product's name."),
+        option: z
+          .string()
+          .nullable()
+          .describe("The configuration its prices refer to; null when none."),
+        url: z.url().describe("Its comparison page on POD Benchmark."),
+      })
+    )
+    .describe("The products priced for what the seller named."),
+  currency: CurrencySchema.describe("The currency of every amount here."),
+  start: guidePickSchema
     .nullable()
-    .describe("The product the delivered prices refer to; null when none."),
-  fits: guideListSchema.describe("Suppliers that fit the shop."),
+    .describe(
+      "The one supplier to start with: it covers the most, ships within the buyers' region, then costs least; within 10%, reviews then speed decide. Null when none qualifies."
+    ),
+  backup: guidePickSchema
+    .nullable()
+    .describe(
+      "Another supplier with its own print shop that can take over; null when there is none."
+    ),
+  affiliateDisclosure: affiliateDisclosureSchema,
+  fits: guideListSchema.describe(
+    "Every supplier that fits the shop, including the two picks. Confirmed costs for the exact product come first, unknown costs last."
+  ),
   needsCheck: guideListSchema.describe(
     "Suppliers that might fit but need something confirmed first."
   ),
-  doesNotFit: guideListSchema.describe("Suppliers that do not fit."),
-  deliveredRange: z
-    .strictObject({
-      minimum: z
-        .number()
-        .describe("The lowest delivered price, in this currency."),
-      maximum: z
-        .number()
-        .describe("The highest delivered price, in this currency."),
-      currency: CurrencySchema.describe("The currency of this range."),
-    })
-    .nullable()
+  doesNotFitCount: z
+    .number()
+    .int()
+    .nonnegative()
     .describe(
-      "The delivered price range across the suppliers that fit; null when unavailable."
+      "How many suppliers do not sell this product there or cannot serve this shop."
     ),
 });

@@ -1,50 +1,46 @@
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { z } from "zod";
+import { readCountry } from "shared/public-api/countries";
 import { PUBLIC_TOOLS } from "shared/public-api/tools";
 import { usageFailure, type CliFailure } from "../failure";
 import { parseInput } from "../input";
 import { money } from "../render/money";
 import { renderTable } from "../render/table";
 import { present, withSession, type Session } from "../session";
-import { DESTINATION_CURRENCY } from "../settings";
+import { currencyFor } from "../settings";
 import {
-  looseRecordSchema,
+  mergeRequest,
   parseDestinations,
   parseKeyValuePairs,
-  readJsonInput,
+  readRequestFile,
 } from "../wave1-input";
 
 const matrixOk = PUBLIC_TOOLS.compare_options.outputSchema.options[0];
 type MatrixOutput = z.output<typeof matrixOk>;
 
-type RawSelection = {
-  destination?: string;
-  currency?: string;
-  optionKey?: string;
-  choices?: Record<string, string>;
-  label?: string;
-};
-
-const selectionFileItemSchema = z.object({
+const selectionSchema = z.looseObject({
   destination: z.string().optional(),
   currency: z.string().optional(),
-  optionKey: z.string().optional(),
-  choices: z.record(z.string(), z.string()).optional(),
-  label: z.string().optional(),
 });
-
-const matrixFileSchema = z.object({
-  canonicalProductId: z.string().optional(),
-  selections: z.array(selectionFileItemSchema),
-  pricingTier: z.string().optional(),
-});
+type RawSelection = z.infer<typeof selectionSchema>;
 
 const optionalText = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.optional);
 
 const repeatedText = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.atLeast(0));
+
+const parseSelection = (value: unknown) => {
+  const parsed = selectionSchema.safeParse(value);
+  return parsed.success
+    ? Effect.succeed(parsed.data)
+    : Effect.fail(
+        usageFailure(
+          `A selection must be an object such as {"destination":"US","choices":{"size":"m"}}, not ${JSON.stringify(value)}.`
+        )
+      );
+};
 
 function parseSelectionFlag(
   entry: string
@@ -54,18 +50,7 @@ function parseSelectionFlag(
     return Effect.try({
       try: (): unknown => JSON.parse(trimmed),
       catch: () => usageFailure(`--select JSON is invalid: ${entry}`),
-    }).pipe(
-      Effect.flatMap(value => {
-        const parsed = selectionFileItemSchema.safeParse(value);
-        return parsed.success
-          ? Effect.succeed(parsed.data)
-          : Effect.fail(
-              usageFailure(
-                `--select JSON is invalid: ${parsed.error.issues[0]?.message ?? "bad selection"}`
-              )
-            );
-      })
-    );
+    }).pipe(Effect.flatMap(parseSelection));
   }
   const parts = trimmed.split(",").filter(part => part.trim() !== "");
   return parseKeyValuePairs(parts, "--select").pipe(
@@ -113,35 +98,15 @@ export const matrixCommand = Command.make(
     withSession(
       session =>
         Effect.gen(function* () {
-          const filePath = Option.getOrUndefined(config.file);
-          const jsonPayload = yield* readJsonInput(filePath, false);
-          let fileSelections: RawSelection[] = [];
-          let filePlan: string | undefined;
-          if (jsonPayload !== undefined) {
-            if (Array.isArray(jsonPayload)) {
-              for (const item of jsonPayload) {
-                const parsed = selectionFileItemSchema.safeParse(
-                  looseRecordSchema.safeParse(item).success ? item : {}
-                );
-                if (!parsed.success) {
-                  return yield* usageFailure(
-                    `Invalid selection JSON: ${parsed.error.issues[0]?.message ?? "bad item"}`
-                  );
-                }
-                fileSelections.push(parsed.data);
-              }
-            } else {
-              const parsed = matrixFileSchema.safeParse(jsonPayload);
-              if (!parsed.success) {
-                return yield* usageFailure(
-                  `Invalid matrix JSON: ${parsed.error.issues[0]?.message ?? "expected selections array"}`
-                );
-              }
-              fileSelections = parsed.data.selections;
-              filePlan = parsed.data.pricingTier;
-            }
-          }
-
+          const file = yield* readRequestFile(
+            Option.getOrUndefined(config.file),
+            false,
+            "selections"
+          );
+          const fileSelections = yield* Effect.forEach(
+            file.list,
+            parseSelection
+          );
           const flagSelections = yield* Effect.forEach(
             config.select,
             parseSelectionFlag
@@ -158,46 +123,29 @@ export const matrixCommand = Command.make(
             session.globals.to,
             session.destination
           );
-          const selections = rawSelections.flatMap(sel => {
-            if (sel.destination !== undefined) {
-              const dest = sel.destination.toUpperCase();
-              const defaultCur = Object.entries(DESTINATION_CURRENCY).find(
-                ([code]) => code === dest
-              )?.[1];
-              return [
-                {
-                  destination: dest,
-                  currency:
-                    sel.currency ??
-                    (session.currencyExplicit
-                      ? session.currency
-                      : (defaultCur ?? session.currency)),
-                  ...(sel.optionKey ? { optionKey: sel.optionKey } : {}),
-                  ...(sel.choices ? { choices: sel.choices } : {}),
-                  ...(sel.label ? { label: sel.label } : {}),
-                },
-              ];
-            }
-            return destinations.map(destination => ({
-              destination,
-              currency:
-                sel.currency ??
-                (session.currencyExplicit
-                  ? session.currency
-                  : DESTINATION_CURRENCY[destination]),
-              ...(sel.optionKey ? { optionKey: sel.optionKey } : {}),
-              ...(sel.choices ? { choices: sel.choices } : {}),
-              ...(sel.label ? { label: sel.label } : {}),
-            }));
+          const selections = rawSelections.flatMap(selection => {
+            const asked = selection.destination;
+            return (asked === undefined ? destinations : [asked]).map(named => {
+              const country = readCountry(named);
+              return {
+                ...selection,
+                destination: country ?? named,
+                currency:
+                  selection.currency ??
+                  (session.currencyExplicit || !country
+                    ? session.currency
+                    : currencyFor(country)),
+              };
+            });
           });
 
           const input = yield* parseInput(
             PUBLIC_TOOLS.compare_options.inputSchema,
-            {
+            mergeRequest(file.fields, {
               canonicalProductId: config.product,
               selections,
-              pricingTier: Option.getOrUndefined(config.plan) ?? filePlan,
-            }
+              pricingTier: Option.getOrUndefined(config.plan),
+            })
           );
           const reply = yield* session.api.call("compare_options", input);
           yield* present(session, reply, matrixOk, data =>
@@ -225,7 +173,7 @@ export const matrixCommand = Command.make(
 function renderMatrix(session: Session, data: MatrixOutput): string {
   const { style } = session;
   const lines = [
-    style.bold(`${data.product.name} (${data.pricingTier} tier)`),
+    style.bold(`${data.product.name} (${data.pricingTier} plan)`),
     "",
     renderTable(
       [

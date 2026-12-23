@@ -24,19 +24,6 @@ export const RelativeRatesPolicyModelSchema = z.object({
   rates: PositiveRatesSchema,
   roundingIncrement: z.number().positive(),
 });
-export const PrintfulTieredPolicyModelSchema = z.object({
-  kind: z.literal("printful_tiered"),
-  rates: z.object({
-    low: PositiveRatesSchema,
-    normal: PositiveRatesSchema,
-    high: PositiveRatesSchema,
-  }),
-  roundingIncrement: z.number().positive(),
-});
-export const SupplierCurrencyPolicyModelSchema = z.discriminatedUnion("kind", [
-  RelativeRatesPolicyModelSchema,
-  PrintfulTieredPolicyModelSchema,
-]);
 
 export const SupplierCurrencyPolicySchema = z.object({
   snapshotId: z.string().min(1),
@@ -46,7 +33,7 @@ export const SupplierCurrencyPolicySchema = z.object({
   baseCurrency: CurrencySchema,
   supportedCurrencies: z.array(CurrencySchema).min(1),
   roundingPolicyId: z.string().min(1),
-  model: SupplierCurrencyPolicyModelSchema,
+  model: RelativeRatesPolicyModelSchema,
   capturedAt: z.iso.datetime(),
 });
 

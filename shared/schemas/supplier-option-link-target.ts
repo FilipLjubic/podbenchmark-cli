@@ -47,6 +47,16 @@ const SUPPLIER_HOSTS = {
   readonly string[]
 >;
 
+/** The official hosts a supplier's option links open on; none for unreviewed suppliers. */
+export function supplierOptionLinkHostnames(
+  supplierId: string
+): readonly string[] {
+  const id = SUPPLIER_OPTION_LINK_SUPPLIER_IDS.find(
+    supplier => supplier === supplierId
+  );
+  return id ? SUPPLIER_HOSTS[id] : [];
+}
+
 const GELATO_EDITOR_PATH = "/catalogue/print-file-editor;";
 
 function isOneOf<Value extends string>(

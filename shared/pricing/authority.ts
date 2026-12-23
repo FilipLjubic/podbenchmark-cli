@@ -1,8 +1,9 @@
 import { isProvisionalPriceSource } from "./provisional.ts";
 import {
-  PRINTFUL_POLICY_ID,
-  PRINTFUL_POLICY_VERSION,
-  PRINTFUL_ROUNDING_POLICY_ID,
+  PRINTFUL_RATE_POLICY_ID,
+  PRINTFUL_RATE_POLICY_VERSION,
+  PRINTFUL_RATE_PRICE_SOURCE,
+  PRINTFUL_RATE_ROUNDING_POLICY_ID,
 } from "./policies.ts";
 import { readUnknownRecord } from "../schemas/record.ts";
 import { SUPPORTED_CURRENCIES, type Currency } from "../market/fx/types";
@@ -97,11 +98,11 @@ export function resolveStoredPriceOrigin(
   if (input.supplierId === "printful" && input.currency !== "USD") {
     return {
       authority: "supplier_model",
-      priceSource: "printful-three-tier-model",
+      priceSource: PRINTFUL_RATE_PRICE_SOURCE,
       sourceCurrency: "USD",
-      pricePolicyId: PRINTFUL_POLICY_ID,
-      pricePolicyVersion: PRINTFUL_POLICY_VERSION,
-      roundingPolicyId: PRINTFUL_ROUNDING_POLICY_ID,
+      pricePolicyId: PRINTFUL_RATE_POLICY_ID,
+      pricePolicyVersion: PRINTFUL_RATE_POLICY_VERSION,
+      roundingPolicyId: PRINTFUL_RATE_ROUNDING_POLICY_ID,
       fxSnapshotId: null,
     };
   }

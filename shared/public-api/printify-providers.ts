@@ -79,7 +79,12 @@ export const comparePrintifyProvidersInputSchema = z.strictObject({
   category: z.string().trim().min(1).max(80).optional(),
   technology: z.string().trim().min(1).max(40).optional(),
   includeChoice: z.boolean().default(true),
-  sortBy: z.enum(PRINTIFY_PROVIDER_SORT_KEYS).default("score"),
+  sortBy: z
+    .enum(PRINTIFY_PROVIDER_SORT_KEYS)
+    .default("score")
+    .describe(
+      "score puts shops that deliver to the destination quickly with a real range first, best score first among them."
+    ),
   limit: z.number().int().min(1).max(20).default(10),
 });
 

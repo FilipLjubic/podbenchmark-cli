@@ -6,7 +6,7 @@ import { bodyForExit, EXIT, machineOutput } from "./failure";
 const AGENT_NOTES = [
   "Use --json (it is on automatically here) and read the fields; null means unknown, never 0.",
   "Flow: search → options → compare. Take option values from `options`; never guess a size or color.",
-  "`--schema` prints the exact input and output fields of any command.",
+  "`--schema` lists the fields of any command; `--schema --full` is the complete JSON Schema.",
   "`skills add` installs these instructions for your agent.",
 ];
 

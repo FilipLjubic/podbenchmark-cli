@@ -133,6 +133,23 @@ describe("fallback", () => {
     });
   });
 
+  test("leaves similar products to the service and says where the seller sells", async () => {
+    const plain = await run(
+      ["fallback", "bella-canvas-3001", "--from", "printful", "--dry-run"],
+      undefined,
+      { PODBENCHMARK_ON: "shopify" }
+    );
+    const { body } = JSON.parse(plain.stdout);
+    expect(body).not.toHaveProperty("includeSimilarBlanks");
+    expect(body.salesChannel).toBe("shopify");
+    const flagged = await run(
+      ["fallback", "bella-canvas-3001", "--from", "printful", "--on", "etsy", "--dry-run"],
+      undefined,
+      { PODBENCHMARK_ON: "shopify" }
+    );
+    expect(JSON.parse(flagged.stdout).body.salesChannel).toBe("etsy");
+  });
+
   test("supports --url and --query and validates --from and destinations", async () => {
     const byUrl = await run([
       "fallback",
@@ -190,7 +207,7 @@ describe("fallback", () => {
           "--from",
           "printful",
           "--to",
-          "US,FR",
+          "US,JP",
           "--dry-run",
         ])
       ).exitCode
@@ -325,6 +342,39 @@ describe("deadlines", () => {
   });
 });
 
+describe("EU countries", () => {
+  const sent = async (args: readonly string[]) => {
+    const { stdout, stderr } = await run([...args, "--dry-run"]);
+    expect(stderr).toBe("");
+    return JSON.parse(stdout).body;
+  };
+
+  test("sends the country asked for, priced in euros", async () => {
+    const [compare, fallback, matrix] = await Promise.all([
+      sent(["compare", "bella-canvas-3001", "--to", "croatia", "--sell-for", "25", "--on", "etsy", "--shop-in", "pl"]),
+      sent(["fallback", "bella-canvas-3001", "--from", "printful", "--to", "FR"]),
+      sent(["matrix", "bella-canvas-3001", "--select", "size=m", "--to", "IT,US"]),
+    ]);
+    expect(compare).toMatchObject({
+      destination: "HR",
+      currency: "EUR",
+      shopLocation: "PL",
+    });
+    expect(fallback).toMatchObject({ destinations: ["FR"], currency: "EUR" });
+    expect(matrix.selections).toMatchObject([
+      { destination: "IT", currency: "EUR" },
+      { destination: "US", currency: "USD" },
+    ]);
+  });
+
+  test("says which countries work when one doesn't", async () => {
+    const { stdout } = await run(["compare", "bella-canvas-3001", "--to", "JP"]);
+    expect(JSON.parse(stdout).error.message).toBe(
+      '--to "JP" is not one of US, GB, CA, AU or an EU country such as DE or FR.'
+    );
+  });
+});
+
 describe("matrix", () => {
   test("expands --select across --to destinations and preserves explicit overrides", async () => {
     const expanded = await run([
@@ -396,6 +446,134 @@ describe("matrix", () => {
   });
 });
 
+describe("a request in a file", () => {
+  const sent = async (
+    args: readonly string[],
+    body: object,
+    env?: Record<string, string>
+  ) => {
+    const { stdout, exitCode } = await run(
+      [...args, "--file", "-", "--dry-run"],
+      JSON.stringify(body),
+      env
+    );
+    return { exitCode, ...JSON.parse(stdout) };
+  };
+  const requests = [
+    {
+      args: ["audit"],
+      body: {
+        items: [{ id: "tee", canonicalProductId: "gildan-5000" }],
+        destinations: ["GB"],
+        currency: "EUR",
+        currentSupplier: "printful",
+        pricingTier: "tier1",
+        targetMargin: 35,
+        salesChannel: "shopify",
+        shopLocation: "US",
+      },
+    },
+    {
+      args: ["plan-breakeven", "printify"],
+      body: {
+        destination: "GB",
+        currency: "EUR",
+        billingCycle: "annual",
+        customMonthlyFee: 19,
+        items: [{ canonicalProductId: "gildan-5000", monthlyOrders: 40 }],
+      },
+    },
+    {
+      args: ["matrix", "gildan-5000"],
+      body: {
+        selections: [
+          { destination: "GB", currency: "EUR", choices: { size: "m" }, label: "M" },
+        ],
+        suppliers: ["printful"],
+        pricingTier: "tier1",
+      },
+    },
+  ];
+
+  test.each(requests)("$args sends every field, whatever is saved", async ({ args, body }) => {
+    const request = await sent(args, body, {
+      PODBENCHMARK_TO: "CA",
+      PODBENCHMARK_CURRENCY: "CAD",
+      PODBENCHMARK_ON: "etsy",
+      PODBENCHMARK_SHOP_IN: "CA",
+      PODBENCHMARK_CURRENT: "gelato",
+    });
+    expect(request.body).toMatchObject(body);
+  });
+
+  test.each(requests)("$args names a field the service doesn't have", async ({ args, body }) => {
+    const request = await sent(args, { ...body, margn: 35 });
+    expect(request.exitCode).toBe(1);
+    expect(request.error.message).toContain('"margn"');
+  });
+
+  test("a flag wins over the file, and blank fields count as left out", async () => {
+    const { args, body } = requests[0]!;
+    const request = await sent(
+      [...args, "--margin", "20", "--to", "US", "--on", "etsy"],
+      { ...body, currency: "", currentSupplier: null }
+    );
+    expect(request.body).toMatchObject({
+      targetMargin: 20,
+      destinations: ["US"],
+      salesChannel: "etsy",
+    });
+    expect(request.body).not.toHaveProperty("currency");
+    expect(request.body).not.toHaveProperty("currentSupplier");
+  });
+});
+
+describe("price-list", () => {
+  test("asks for every size and color in one request", async () => {
+    const all = await run([
+      "price-list",
+      "rabbit-skins-3321",
+      "--supplier",
+      "Gelato",
+      "--to",
+      "CA",
+      "--sell-for",
+      "44.99",
+      "--on",
+      "etsy",
+      "--dry-run",
+    ]);
+    expect(all.exitCode).toBe(0);
+    expect(JSON.parse(all.stdout)).toEqual({
+      method: "POST",
+      url: "https://podbenchmark.com/api/v1/tools/compare_options",
+      body: {
+        canonicalProductId: "rabbit-skins-3321",
+        destinations: ["CA"],
+        suppliers: ["gelato"],
+        sellingPrice: 44.99,
+        salesChannel: "etsy",
+        shopLocation: "CA",
+        pricingTier: "base",
+      },
+    });
+  });
+
+  test("needs a currency when one selling price covers several countries", async () => {
+    const mixed = await run([
+      "price-list",
+      "bella-canvas-3001",
+      "--to",
+      "US,GB",
+      "--sell-for",
+      "25",
+      "--dry-run",
+    ]);
+    expect(mixed.exitCode).toBe(1);
+    expect(mixed.stdout).toContain("--currency");
+  });
+});
+
 describe("supplier --signals", () => {
   test("requests seller_signals alone and combined with facts", async () => {
     const signalsOnly = await run([
@@ -442,18 +620,43 @@ describe("command --schema", () => {
     expect(parsed["printify-providers"]?.tool).toBe("compare_printify_providers");
     expect(parsed["plan-breakeven"]?.tool).toBe("calculate_plan_breakeven");
 
-    for (const [cmd, tool] of [
-      ["fallback", "find_fallback_supplier"],
-      ["audit", "audit_catalog"],
-      ["deadlines", "check_order_deadlines"],
-      ["matrix", "compare_options"],
-      ["printify-providers", "compare_printify_providers"],
-      ["plan-breakeven", "calculate_plan_breakeven"],
-    ] as const) {
-      const single = await run([cmd, "--schema"]);
-      expect(single.exitCode).toBe(0);
-      expect(JSON.parse(single.stdout)).toMatchObject({ command: cmd, tool });
-    }
+    await Promise.all(
+      (
+        [
+          ["fallback", "find_fallback_supplier"],
+          ["audit", "audit_catalog"],
+          ["deadlines", "check_order_deadlines"],
+          ["matrix", "compare_options"],
+          ["printify-providers", "compare_printify_providers"],
+          ["plan-breakeven", "calculate_plan_breakeven"],
+        ] as const
+      ).map(async ([cmd, tool]) => {
+        const single = await run([cmd, "--schema"]);
+        expect(single.exitCode).toBe(0);
+        expect(JSON.parse(single.stdout)).toMatchObject({ command: cmd, tool });
+      })
+    );
+  });
+
+  test("fits an agent's window and says how each field is set", async () => {
+    const [all, single, full] = await Promise.all([
+      run(["--schema"]),
+      run(["compare", "--schema"]),
+      run(["compare", "--schema", "--full"]),
+    ]);
+    expect(all.stdout.length).toBeLessThan(8_000);
+    expect(single.stdout.length).toBeLessThan(8_000);
+    const { input, output } = JSON.parse(single.stdout) as {
+      input: Record<string, string>;
+      output: Record<string, string>;
+    };
+    expect(input["currency"]).toStartWith(
+      "--currency; required; USD|EUR|GBP|AUD|CAD."
+    );
+    expect(output["decision"]).toStartWith("{ answer, start, backup }.");
+    expect(JSON.parse(full.stdout)).toMatchObject({
+      input: { type: "object", required: expect.any(Array) },
+    });
   });
 });
 
@@ -503,8 +706,10 @@ describe("printify-providers", () => {
       ok: true,
       destination: "US",
       checkedAt: "2026-12-19T12:00:00Z",
+      addedAfterThisVersion: true,
       providers: [
         {
+          addedAfterThisVersion: { nested: true },
           providerId: "printify-choice",
           slug: "printify-choice",
           name: "Printify Choice",
@@ -759,6 +964,7 @@ describe("plan-breakeven", () => {
           planId: "printify-premium",
           planName: "Printify Premium",
           tier: "tier1",
+          monthlyTotal: 1600,
           monthlyFee: 24.99,
           feeCurrency: "USD",
           feeSource: "https://printify.com/pricing/",
@@ -779,6 +985,7 @@ describe("plan-breakeven", () => {
           planId: "printify-enterprise",
           planName: "Printify Enterprise",
           tier: "tier2",
+          monthlyTotal: 1600,
           monthlyFee: 99.0,
           feeCurrency: "USD",
           feeSource: "https://printify.com/pricing/",
@@ -820,6 +1027,10 @@ describe("plan-breakeven", () => {
       ],
       url: "https://podbenchmark.com/suppliers/printify",
       checkedAt: "2026-12-19T12:00:00Z",
+      answer: "Take Printify Premium.",
+      link: null,
+      affiliateDisclosure: null,
+      sellerFeedback: null,
       caveats: ["Excludes sales tax and promotional discounts."],
     };
 
@@ -889,5 +1100,258 @@ describe("plan-breakeven", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+describe("seller-tools", () => {
+  test("builds find_seller_tools request payload on --dry-run", async () => {
+    const { stdout, exitCode } = await run([
+      "seller-tools",
+      "--category",
+      "etsy-research",
+      "--channel",
+      "etsy",
+      "--query",
+      "seo",
+      "--billing",
+      "annual",
+      "--monthly-orders",
+      "100",
+      "--profit-per-order",
+      "8",
+      "--no-calculators",
+      "--limit",
+      "5",
+      "--dry-run",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      body: {
+        category: "etsy-research",
+        channel: "etsy",
+        query: "seo",
+        billing: "annual",
+        monthlyOrders: 100,
+        profitPerOrder: 8,
+        includeFreeCalculators: false,
+        limit: 5,
+      },
+    });
+  });
+
+  test("renders table and JSON against a real local HTTP server", async () => {
+    const received: Array<{ path: string; body: unknown }> = [];
+    const payload = {
+      ok: true,
+      checkedAt: "2026-12-20",
+      filters: {
+        category: "etsy-research",
+        channel: "etsy",
+        query: null,
+        billing: "annual",
+        includeFreeCalculators: false,
+        limit: 12,
+      },
+      tools: [
+        {
+          id: "everbee",
+          name: "EverBee",
+          category: "etsy-research",
+          channels: ["etsy"],
+          summary: "Etsy product research and analytics.",
+          bestFor: "Validating niches",
+          freeTier: true,
+          startingMonthlyUsd: 39,
+          startingAnnualMonthlyUsd: 24.99,
+          pricingNotes: "Growth $39/mo ($24.99/mo annual).",
+          caveats: ["Modeled revenue estimates."],
+          url: "https://www.everbee.io/pricing",
+          isAffiliate: false,
+        },
+      ],
+      stackEstimate: {
+        billing: "annual",
+        includedToolIds: ["everbee"],
+        monthlyFixedUsd: 24.99,
+        annualFixedUsd: 299.88,
+        breakevenOrdersPerMonth: 4,
+        netAnnualAfterStackUsd: 9300.12,
+        note: "Sums starting annual USD prices for: everbee.",
+      },
+      affiliateDisclosure: null,
+      detailsUrl: "https://podbenchmark.com/tools/etsy-fee-calculator",
+    };
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        const body: unknown = await req.json();
+        received.push({ path: url.pathname, body });
+        return new Response(JSON.stringify(payload), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    try {
+      const origin = server.url.origin;
+      const table = await run(
+        [
+          "seller-tools",
+          "--category",
+          "etsy-research",
+          "--channel",
+          "etsy",
+          "--billing",
+          "annual",
+          "--monthly-orders",
+          "100",
+          "--profit-per-order",
+          "8",
+          "--no-calculators",
+          "--table",
+        ],
+        undefined,
+        { PODBENCHMARK_API_URL: origin }
+      );
+      expect(table.exitCode).toBe(0);
+      expect(table.stdout).toContain("EverBee");
+      expect(table.stdout).toContain("$24.99");
+      expect(table.stdout).toContain("4 orders/mo");
+      expect(table.stdout).toContain("$9,300.12");
+
+      const json = await run(
+        ["seller-tools", "--category", "etsy-research", "--json"],
+        undefined,
+        { PODBENCHMARK_API_URL: origin }
+      );
+      expect(json.exitCode).toBe(0);
+      expect(JSON.parse(json.stdout)).toEqual(payload);
+
+      expect(received[0]?.path).toBe("/api/v1/tools/find_seller_tools");
+      expect(received[0]?.body).toMatchObject({
+        category: "etsy-research",
+        channel: "etsy",
+        billing: "annual",
+        monthlyOrders: 100,
+        profitPerOrder: 8,
+        includeFreeCalculators: false,
+      });
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
+describe("search", () => {
+  test("starts from a product the seller has", async () => {
+    const similar = await run([
+      "search",
+      "--similar-to",
+      "bella-canvas-3001",
+      "--dry-run",
+    ]);
+    expect(similar.exitCode).toBe(0);
+    expect(JSON.parse(similar.stdout).body).toMatchObject({
+      similarTo: "bella-canvas-3001",
+    });
+    const alongside = await run([
+      "search",
+      "--alongside",
+      "bella-canvas-3001",
+      "--dry-run",
+    ]);
+    expect(alongside.exitCode).toBe(0);
+    expect(JSON.parse(alongside.stdout).body).toMatchObject({
+      sellAlongside: "bella-canvas-3001",
+    });
+  });
+});
+
+describe("compare", () => {
+  test("asks for the print provider the seller named", async () => {
+    const { stdout, exitCode } = await run([
+      "compare",
+      "comfort-colors-1717",
+      "--size",
+      "l",
+      "--supplier",
+      "printify",
+      "--provider",
+      "Monster Digital",
+      "--dry-run",
+      "--json",
+    ]);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      body: { supplier: "printify", provider: "Monster Digital" },
+    });
+  });
+
+  test("sends where the seller sells and lives without a selling price", async () => {
+    const body = async (args: readonly string[], env?: Record<string, string>) =>
+      JSON.parse(
+        (await run(["compare", "gildan-5000", ...args, "--dry-run"], undefined, env))
+          .stdout
+      ).body;
+    expect(await body(["--on", "shopify", "--shop-in", "DE"])).toMatchObject({
+      salesChannel: "shopify",
+      shopLocation: "DE",
+    });
+    expect(
+      await body([], { PODBENCHMARK_ON: "etsy", PODBENCHMARK_SHOP_IN: "FR" })
+    ).toMatchObject({ salesChannel: "etsy", shopLocation: "FR" });
+    expect(await body(["--on", "shopify"])).not.toHaveProperty("shopLocation");
+  });
+});
+
+describe("supplier --prices", () => {
+  const prices = {
+    ok: true,
+    status: "unavailable",
+  };
+
+  test("answers an EU country with Germany's prices and says so", async () => {
+    const asked: unknown[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        asked.push(await request.json());
+        return Response.json(prices);
+      },
+    });
+    try {
+      const env = { PODBENCHMARK_API_URL: server.url.origin };
+      const { stdout, exitCode } = await run(
+        ["supplier", "printful", "--prices", "--to", "FR", "--json"],
+        undefined,
+        env
+      );
+      expect(exitCode).toBe(0);
+      expect(asked).toEqual([
+        expect.objectContaining({ destination: "DE", currency: "EUR" }),
+      ]);
+      expect(JSON.parse(stdout).countryNote.note).toBe(
+        "These are Germany's prices; we have none for France."
+      );
+      const german = await run(
+        ["supplier", "printful", "--prices", "--to", "DE", "--json"],
+        undefined,
+        env
+      );
+      expect(JSON.parse(german.stdout)).toEqual(prices);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a price-only flag asks for prices", async () => {
+    const { stdout } = await run([
+      "supplier", "printful", "--vs", "printify", "--dry-run",
+    ]);
+    expect(JSON.parse(stdout)).toMatchObject({
+      url: "https://podbenchmark.com/api/v1/tools/get_supplier_prices",
+      body: { versus: "printify" },
+    });
   });
 });

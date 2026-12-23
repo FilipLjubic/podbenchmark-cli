@@ -6,15 +6,17 @@ import {
   getDefaultCurrencyForDestination,
 } from "../market/user-preferences";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
-import { BEGINNER_PRODUCT_FAMILY_IDS } from "../supplier-guide/types";
+import { GUIDE_SALES_CHANNELS } from "../supplier-guide/types";
 import { supplierPriceAnalysisOptionsSchema } from "../supplier-price-analysis/options-schema";
 import type { Destination } from "../kernel/enums";
 import type { Currency } from "../market/fx/types";
 
 const siteIdSchema = z.string().trim().min(1).max(200);
+/** The largest page a list or public tool returns. */
+export const PAGE_LIMIT_MAX = 500;
 const pageShape = {
   offset: z.number().int().min(0).max(100000).default(0),
-  limit: z.number().int().min(1).max(50).default(10),
+  limit: z.number().int().min(1).max(PAGE_LIMIT_MAX).default(10),
 };
 const marketShape = {
   destination: z.enum(TARGET_DESTINATIONS).default("US"),
@@ -130,10 +132,11 @@ export const pricesInputSchema = z.strictObject({
 });
 export const guideInputSchema = z.strictObject({
   ...pageShape,
-  productFamilyId: z.enum(BEGINNER_PRODUCT_FAMILY_IDS).default("mugs"),
+  productFamilyId: siteIdSchema.default("mugs"),
+  productId: siteIdSchema.nullable().default(null),
   destination: z.enum(TARGET_DESTINATIONS).default("US"),
   salesChannel: z
-    .enum(["not-decided", ...SALES_CHANNELS])
+    .enum(["not-decided", ...GUIDE_SALES_CHANNELS])
     .default("not-decided"),
   sellerMarket: z.enum(TARGET_DESTINATIONS).nullable().default(null),
   brandingNeed: z

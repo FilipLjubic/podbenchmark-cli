@@ -18,6 +18,10 @@ const QUANTITY_FALLBACK_COMPLETION_VALUE =
  * variant, so it names that variant's size and color, and for printed-run
  * products the count the price buys. Missing evidence stays visible as unknown.
  */
+export type QuickCompareSubstrateWeightLabel =
+  | "Canvas weight"
+  | "Substrate weight";
+
 export type QuickComparePricedBasis = {
   /** Size and color labels of the variant whose price the row shows. */
   configuration: { field: "size" | "color"; label: string }[];
@@ -28,10 +32,14 @@ export type QuickComparePricedBasis = {
     | { state: "count"; count: number; unit: string }
     | { state: "unavailable"; unit: string };
   /**
-   * The paper the priced variant is printed on and its weight, each only when
-   * the supplier states it, so a heavier stock is easy to spot.
+   * The paper or substrate the priced variant is printed on and its weight,
+   * each only when the supplier states it, so a heavier stock is easy to spot.
    */
-  paper?: { label?: string; weightGsm?: number };
+  paper?: {
+    label?: string;
+    weightGsm?: number;
+    weightLabel?: QuickCompareSubstrateWeightLabel;
+  };
 };
 
 const NO_BLANK_COLOR_VALUE = `color:${NO_BLANK_COLOR_OPTION_KIND}`;
@@ -122,8 +130,22 @@ function readSingleValue(
   return values.size === 1 ? ([...values][0] ?? null) : null;
 }
 
+function readWeightLabel(
+  specs: ProductSpecs | null
+): QuickCompareSubstrateWeightLabel | undefined {
+  if (!specs) return undefined;
+  const material =
+    "material" in specs && typeof specs.material === "string"
+      ? specs.material.toLowerCase()
+      : null;
+  if (material === "paper" || material === "poster") return undefined;
+  if (material === "canvas") return "Canvas weight";
+  return "Substrate weight";
+}
+
 function readPaper(
-  facts: readonly PricedBasisFact[]
+  facts: readonly PricedBasisFact[],
+  specs: ProductSpecs | null
 ): QuickComparePricedBasis["paper"] {
   const paperType = readSingleValue(facts, "paperType");
   const label = paperType
@@ -132,7 +154,12 @@ function readPaper(
   const weight = Number(readSingleValue(facts, "substrateWeightGsm")?.replace(/^gsm:/, ""));
   const weightGsm = Number.isFinite(weight) && weight > 0 ? weight : null;
   if (!label && weightGsm === null) return undefined;
-  return { ...(label && { label }), ...(weightGsm !== null && { weightGsm }) };
+  const weightLabel = !label && weightGsm !== null ? readWeightLabel(specs) : undefined;
+  return {
+    ...(label && { label }),
+    ...(weightGsm !== null && { weightGsm }),
+    ...(weightLabel && { weightLabel }),
+  };
 }
 
 function readSingleValueFact(
@@ -265,7 +292,7 @@ export function buildQuickComparePricedBasis(
         ? { state: "unavailable", unit: unit ?? "item" }
         : undefined;
   const pageCount = readPageCount(source);
-  const paper = readPaper(source.facts);
+  const paper = readPaper(source.facts, source.specs);
   if (
     configuration.length === 0 &&
     quantity === undefined &&

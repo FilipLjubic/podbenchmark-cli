@@ -1,3 +1,4 @@
+import type { HolidayCharge } from "../pricing/holiday-charge";
 import type { QuickComparePricingTierKey } from "../quick-compare/contract";
 import type { PurchaseBasis } from "../quick-compare/cheapest-claim";
 import type { Destination } from "../kernel/enums";
@@ -74,6 +75,8 @@ export type SupplierPriceAnalysisOffer = {
   usesBaseTierFallback: boolean;
   productPrice: number;
   shippingPrice: number;
+  /** The holiday charge inside `shippingPrice`, while one applies. */
+  holidayCharge?: HolidayCharge;
   /**
    * Duty the supplier bills the seller on top: 0 when none, null when
    * unknown. Rankings add it to `deliveredTotal` (`billedTotalMinor`).

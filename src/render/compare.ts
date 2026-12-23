@@ -4,6 +4,7 @@ import type {
   ComparisonOffer,
   CompareProductSuccess,
 } from "shared/public-api/comparison";
+import { countryInSentence } from "shared/public-api/countries";
 import type { Session } from "../session";
 import {
   DESTINATION_NAMES,
@@ -311,7 +312,7 @@ function profitFooter(
           .map(fee => `${fee.label} ${money(fee.amount, data.currency)}`)
           .join(" + ");
         lines.push(
-          `You keep = ${money(profit.sellingPrice, data.currency)} − (product + shipping) − deducted duty − ${money(calculated.fees, data.currency)} ${label} fees${parts ? ` (${parts})` : ""}. Before tax.`
+          `You keep = ${money(profit.sellingPrice, data.currency)} − (product + shipping) − deducted duty − ${money(calculated.fees, data.currency)} ${label} fees${parts ? ` (${parts})` : ""}${calculated.saleVat ? ` − ${money(calculated.saleVat.amount, data.currency)} ${calculated.saleVat.label}` : ""}. Before tax.`
         );
       }
     } else {
@@ -321,9 +322,10 @@ function profitFooter(
     }
     if (profit.fallbackFromLabel) {
       lines.push(
-        `No ${profit.fallbackFromLabel} fees are on file for a shop in ${DESTINATION_NAMES[profit.shopLocation]}, so ${label} fees are used.`
+        `No ${profit.fallbackFromLabel} fees are on file for a shop in ${countryInSentence(profit.shopLocation)}, so ${label} fees are used.`
       );
     }
+    if (profit.feesNote) lines.push(profit.feesNote);
     if (profit.feesCheckedAt)
       lines.push(
         `${label} fees checked ${readableDate(profit.feesCheckedAt)}.`
@@ -356,7 +358,7 @@ function pricingDisclosures(
       : range
         ? `Estimated duty ${money(range.max, range.currency)}${estimate?.converted ? "" : " (not converted)"} (separate)`
         : "Duty unverified (separate)";
-  const lines = [`${label}: ${duty}.`];
+  const lines = offer.duty === 0 ? [] : [`${label}: ${duty}.`];
   if (offer.pricingBasis) lines.push(`${label}: ${offer.pricingBasis}`);
   if (offer.profit?.status === "calculated") {
     lines.push(`${label}: ${offer.profit.qualification}`);
@@ -364,6 +366,20 @@ function pricingDisclosures(
     lines.push(`${label}: target margin is out of reach.`);
   }
   return lines;
+}
+
+function wrapped(sentences: readonly string[], columns: number): string[] {
+  const width = Math.min(Math.max(columns, 40), 100);
+  return sentences.flatMap(sentence => {
+    const lines: string[] = [];
+    for (const word of sentence.split(" ")) {
+      const last = lines.at(-1);
+      if (last !== undefined && last.length + word.length < width)
+        lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+    }
+    return lines;
+  });
 }
 
 export function renderCompare(
@@ -398,6 +414,8 @@ export function renderCompare(
   if (data.yourSupplier)
     context.push(`your supplier: ${data.yourSupplier.name}`);
   if (context.length > 0) lines.push(style.dim(context.join(" · ")));
+  if (data.decision)
+    lines.push("", ...wrapped(data.decision.answer, session.terminal.columns));
   lines.push("");
 
   if (rows.length === 0) {

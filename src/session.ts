@@ -1,12 +1,13 @@
 import { Console, Effect, Option } from "effect";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Currency } from "shared/market/fx/types";
-import type { Destination } from "shared/kernel/enums";
+import type { PublicCountry } from "shared/public-api/countries";
 import { apiOrigin, makeApi, type ApiClient } from "./api";
 import { bodyForExit, CliFailure, type JsonValue } from "./failure";
+import { parseKnown } from "./known-fields";
 import { root } from "./root";
 import {
-  DESTINATION_CURRENCY,
+  currencyFor,
   configPath,
   readConfigFile,
   resolveSettings,
@@ -36,7 +37,7 @@ export interface Session {
   machine: boolean;
   api: ApiClient;
   /** Where the buyer lives and which currency prices use, after flags, env and config. */
-  destination: Destination;
+  destination: PublicCountry;
   currency: Currency;
   destinationExplicit: boolean;
   currencyExplicit: boolean;
@@ -145,7 +146,7 @@ export const withSession = <R>(
           machine,
         }),
         destination,
-        currency: base.values.currency ?? DESTINATION_CURRENCY[destination],
+        currency: base.values.currency ?? currencyFor(destination),
         destinationExplicit: base.sources.to !== undefined,
         currencyExplicit: base.sources.currency !== undefined,
         settings: resolve,
@@ -163,6 +164,10 @@ export const withSession = <R>(
 export const printJson = (value: JsonValue) =>
   Console.log(JSON.stringify(value, null, 2));
 
+const countryNoteSchema = z.object({
+  countryNote: z.object({ note: z.string() }),
+});
+
 /**
  * Prints a successful reply: the service's JSON as-is in machine mode,
  * otherwise `render` of the parsed result. A reply this version cannot read
@@ -176,19 +181,22 @@ export const present = <S extends z.ZodType>(
 ) =>
   Effect.gen(function* () {
     if (session.machine) return yield* printJson(reply);
-    const parsed = schema.safeParse(reply);
+    const parsed = parseKnown(schema, reply);
     if (!parsed.success) {
       yield* Console.error(
         "This version of the CLI does not recognise the answer, so it is shown as JSON. Update with: npm i -g podbenchmark@latest"
       );
       return yield* printJson(reply);
     }
-    yield* Console.log(render(parsed.data));
+    const about = countryNoteSchema.safeParse(reply).data?.countryNote.note;
+    yield* Console.log(
+      [about, render(parsed.data)].filter(Boolean).join("\n\n")
+    );
   });
 
 /** Reads a reply with the success schema when a command needs its fields. */
 export const readReply = <S extends z.ZodType>(schema: S, reply: JsonValue) => {
-  const parsed = schema.safeParse(reply);
+  const parsed = parseKnown(schema, reply);
   return parsed.success
     ? Effect.succeed(parsed.data)
     : Effect.fail(

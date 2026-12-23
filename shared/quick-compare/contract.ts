@@ -1,6 +1,7 @@
 import type { PricingTierKey } from "../pricing/types";
 import type { ProductionEstimate } from "../offers/production-estimate";
 import type { SupplierDutyEstimateProjection } from "../pricing/duty";
+import type { HolidayCharge } from "../pricing/holiday-charge";
 import type {
   SelectedSourceNearestValue,
   SelectedSourceVariantFieldFit,
@@ -69,6 +70,8 @@ export type QuickCompareRow = {
     fabricWeightBasis?: boolean;
   };
   comparison: QuickCompareComparison;
+  /** How this price's print placement differs from the standard one; absent when it does not. */
+  decorationDifference?: SelectedSourceVariantFieldFit;
   currency: Currency | null;
   shippingType: ShippingType | null;
   /** Where the offer ships from: a country code or "EU"; null when not stored. */
@@ -83,6 +86,8 @@ export type QuickCompareRow = {
    * Absent or null means the supplier states no such rate.
    */
   additionalItemShippingPrice?: number | null;
+  /** The temporary supplier charge already inside `shippingPrice`; absent when none applies. */
+  holidayCharge?: HolidayCharge;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
@@ -283,6 +288,8 @@ export type QuickCompareVariantPickerSelection = {
    * Absent or null means the supplier states no such rate.
    */
   additionalItemShippingPrice?: number | null;
+  /** The temporary supplier charge already inside `shippingPrice`; absent when none applies. */
+  holidayCharge?: HolidayCharge;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
@@ -389,6 +396,8 @@ export type SelectedVariantRow = {
    * Absent or null means the supplier states no such rate.
    */
   additionalItemShippingPrice?: number | null;
+  /** The temporary supplier charge already inside `shippingPrice`; absent when none applies. */
+  holidayCharge?: HolidayCharge;
   /** Supplemental supplier-billed duty, excluded from the product + shipping comparison. */
   dutyPrice?: number | null;
   dutyOutcome?: "charged" | "not_applicable" | "estimated" | "unknown" | null;
