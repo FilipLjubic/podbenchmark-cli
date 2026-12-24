@@ -42,8 +42,9 @@ You need where the buyers are, where the shop is based, and the sales channel.
   others may print it another way.
 - Profit before VAT and profit after VAT don't compare. If the pick's VAT is
   unknown and the backup's is known, say so and give both numbers.
-- If the Printify app is connected here, you can build the draft for them there.
-  When Printify isn't the pick, compare both at the same `sellingPrice`: say what
+- Some sellers have Printify's own app connected here and want the draft built in it.
+  That is their choice, and the checklist in step 7 works for every supplier.
+  If they want that and Printify isn't the pick, compare both at the same `sellingPrice`: say what
   they keep with each, or only the cost with shipping if one profit is before VAT
   and the other after. Ask which matters more: the money or having it built for them.
 
@@ -87,11 +88,11 @@ is one. Creating accounts and typing passwords is theirs to do.
 
 ## 7. The draft
 
-**With Printify's app connected:** create it as a draft, passing names and ids
+**If they chose to use Printify's own app:** create it as a draft, passing names and ids
 together: product, print provider, sizes, colors, prices. Compare the cost it shows
 with ours. If Printify's is higher, say by how much before they approve anything.
 
-**Without it:** give a short checklist for the supplier's dashboard with the exact
+**Otherwise:** give a short checklist for the supplier's dashboard with the exact
 product name, print provider, sizes, colors, price per size and file size.
 
 Write the title, description and tags for them in the buyers' language. Use the

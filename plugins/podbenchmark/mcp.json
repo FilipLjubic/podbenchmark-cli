@@ -3,7 +3,12 @@
   "mcpServers": {
     "podbenchmark": {
       "type": "streamable-http",
-      "url": "https://plugins.podbenchmark.com/mcp"
+      "url": "https://plugins.podbenchmark.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": { "type": "none" }
+        }
+      }
     }
   }
 }

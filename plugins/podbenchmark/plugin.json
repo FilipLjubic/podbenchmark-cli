@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "podbenchmark",
-  "version": "1.1.0",
-  "description": "Compare print-on-demand (POD) product cost, shipping and delivered totals by exact size, color and print for buyers in the US, UK, Germany, Canada or Australia. When a supplier doesn't carry the exact product, close alternatives appear separately. Covers suppliers including Printify, Printful, Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Find which supplier costs less for T-shirts, hoodies and mugs by comparing product prices, shipping costs, total delivered cost and delivery estimates for your customers' country.",
+  "version": "1.2.0",
+  "description": "Compare print-on-demand (POD) product cost, shipping and delivered totals by exact size, color and print for buyers in the US, UK, EU, Canada or Australia. When a supplier doesn't carry the exact product, close alternatives appear separately. Covers suppliers including Printify, Printful, Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace. Find which supplier costs less for T-shirts, hoodies and mugs by comparing product prices, shipping costs, total delivered cost and delivery estimates for your customers' country.",
   "author": {
     "name": "Filip Ljubic",
     "url": "https://podbenchmark.com"
@@ -17,63 +17,17 @@
     "Printful",
     "Gelato",
     "Prodigi",
-    "AOP+",
-    "Apliiq",
-    "Art of Where",
-    "Artelo",
-    "ArtsAdd",
-    "Artsy Couture",
-    "BurgerPrints",
-    "Contrado",
-    "CustomCat",
-    "Dreamship",
-    "Duplium",
-    "Eco Merch",
-    "FinerWorks",
-    "Fourthwall",
-    "Fuel",
-    "GearLaunch",
-    "Gearment",
-    "Gooten",
-    "Inkthreadable",
-    "InterestPrint",
-    "JetPrint",
-    "Lumaprints",
     "Merchize",
-    "NinjaPOD",
-    "OGO",
-    "Ownprint",
-    "PODpartner",
-    "Papello",
-    "Peaprint",
-    "Podbase",
-    "Print Melon",
-    "PrintDoors",
     "PrintKK",
-    "PrintSage",
-    "PrintShrimp",
-    "Printed Mint",
-    "PrintedSimply",
-    "Printeers",
-    "Printegy",
-    "Printoteca",
-    "Printseekers",
-    "Promio",
-    "ShineOn",
-    "Shirtee.Cloud",
-    "Shirtigo",
-    "SimplePrint",
-    "Snuggle Partners",
-    "Subliminator",
-    "T-Shirt Gang",
-    "TPOP",
-    "Tapstitch",
-    "Teelaunch",
-    "Teemill",
-    "Two Fifteen",
     "Yoycol",
+    "CustomCat",
+    "Fourthwall",
     "merchOne",
-    "merchOne reference prices",
+    "what to sell",
+    "product launch",
+    "artwork file size",
+    "holiday order deadlines",
+    "profit",
     "shipping costs",
     "delivered cost",
     "T-shirts",
@@ -87,11 +41,14 @@
       "interface": {
         "displayName": "POD Benchmark",
         "shortDescription": "Compare POD suppliers & costs",
-        "longDescription": "Compare print-on-demand (POD) suppliers and find which supplier costs less for the products you sell. Compare Printify vs Printful alongside Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace using product prices, shipping costs, total delivered cost and estimated delivery times. Search for T-shirts, hoodies, mugs or an exact product such as Bella+Canvas 3001 or Gildan 5000, then choose a supported size and color. See supplier comparisons in an interactive table for customers in the United States, United Kingdom, Germany, Australia or Canada. Useful for Etsy, Shopify and other print-on-demand sellers choosing where to fulfill orders. If you tell ChatGPT which supplier you use now, what you sell for and where you sell, see what you keep per sale after platform fees and how each supplier compares with yours. Compare standard pricing or explicitly selected paid supplier plans; inspect other offers and separately listed similar products. Missing costs remain unknown. merchOne size-band reference prices are excluded from lowest-price picks, savings and profit. Prices and delivery estimates reflect available supplier evidence and exclude taxes and import duties. Some supplier links are affiliate links; commissions do not change prices or rankings. The plugin compares suppliers and products; it does not place orders or manage store or supplier accounts.",
+        "longDescription": "Compare print-on-demand (POD) suppliers and find which supplier costs less for the products you sell. Compare Printify vs Printful alongside Gelato, Prodigi, AOP+, Apliiq, Art of Where, Artelo, ArtsAdd, Artsy Couture, BurgerPrints, Contrado, CustomCat, Dreamship, Duplium, Eco Merch, FinerWorks, Fourthwall, Fuel, GearLaunch, Gearment, Gooten, Inkthreadable, InterestPrint, JetPrint, Lumaprints, Merchize, NinjaPOD, OGO, Ownprint, PODpartner, Papello, Peaprint, Podbase, Print Melon, PrintDoors, PrintKK, PrintSage, PrintShrimp, Printed Mint, PrintedSimply, Printeers, Printegy, Printoteca, Printseekers, Promio, ShineOn, Shirtee.Cloud, Shirtigo, SimplePrint, Snuggle Partners, Subliminator, T-Shirt Gang, TPOP, Tapstitch, Teelaunch, Teemill, Two Fifteen, Yoycol, merchOne and theprintspace using product prices, shipping costs, total delivered cost and estimated delivery times. Search for T-shirts, hoodies, mugs or an exact product such as Bella+Canvas 3001 or Gildan 5000, then choose a supported size and color. See supplier comparisons in an interactive table for customers in the United States, United Kingdom, Canada, Australia or any EU country. Ask what sells in a country, or ask for help launching a product: the plugin picks one supplier and a backup, works out a price for every size, checks your design file size and prepares the listing text and a checklist. You open the accounts and publish. Useful for Etsy, Shopify and other print-on-demand sellers choosing where to fulfill orders. If you tell ChatGPT which supplier you use now, what you sell for and where you sell, see what you keep per sale after platform fees and how each supplier compares with yours. Compare standard pricing or explicitly selected paid supplier plans; inspect other offers and separately listed similar products. Missing costs remain unknown. merchOne size-band reference prices are excluded from lowest-price picks, savings and profit. Prices and delivery estimates come from available supplier data. Sales tax and VAT are not part of the price; import duty is included when the supplier bills it and the amount is known. Some supplier links are affiliate links; commissions do not change prices or rankings. The plugin compares suppliers and products; it does not place orders or manage store or supplier accounts.",
         "developerName": "Filip Ljubic",
         "category": "Business & Operations",
         "capabilities": [
           "Find print-on-demand products",
+          "Launch a product with one supplier, a price for every size and a listing checklist",
+          "See which products sell in a country at a price that pays",
+          "Check whether a design file is big enough and what size to export",
           "Compare Printify and Printful product costs",
           "Compare shipping costs and delivered totals",
           "Compare supplier delivery estimates",
@@ -110,7 +67,7 @@
         "defaultPrompt": [
           "Printify vs Printful: compare Bella+Canvas 3001 delivered costs to Germany in EUR.",
           "Which POD supplier costs less for a black Gildan 5000 in adult M, shipped to the UK in GBP?",
-          "Compare product prices and shipping costs for an 11 oz ceramic mug delivered to the US."
+          "Help me launch this design as a black t-shirt on Etsy for US buyers."
         ],
         "brandColor": "#203E80",
         "brandColorDark": "#B8D4FF",
@@ -156,6 +113,12 @@
               "expected_behavior": "Pass yourSupplier, sellingPrice, salesChannel, and shopLocation only because the seller said them. Show You keep per supplier with the seller's supplier first and each other row's difference per sale. Missing costs or fees stay unknown, never zero. Printify details show the matching cost equation, plan, evidence date, product link, and configured referral action with disclosure. Clicking the referral is user-initiated; commissions do not affect ranking."
             },
             {
+              "description": "Launch a product from a finished design",
+              "prompt": "Help me launch my dog joke design as a black Gildan 5000 t-shirt on Etsy. My shop and buyers are in the US, I want to charge $21.99, and my file is 3000 x 3600 px.",
+              "tools_triggered": "compare_product, compare_options, check_design_fit",
+              "expected_behavior": "Settle on one supplier and one backup, show the price, cost with shipping and what the seller keeps for each size from that supplier, and say whether the file is big enough or that its size is not confirmed. Give the supplier link with the affiliate disclosure, then ask before moving on. Never open an account, order or publish."
+            },
+            {
               "description": "Find a backup supplier across multiple markets",
               "prompt": "Printful is out of stock on Bella+Canvas 3001 in black adult M. Find backup suppliers covering the US and UK with cost and delivery deltas and similar blanks kept separate.",
               "tools_triggered": "find_fallback_supplier",
@@ -168,10 +131,10 @@
               "expected_behavior": "Call audit_catalog with both items, their monthlyUnitsByDestination values, currentSupplier printful, and destinations US and GB. Keep currencies separate unless a single currency is requested, show singleSupplierBest vs regionalSplitBest, list top switches, and disclose skipped or unknown pairs."
             },
             {
-              "description": "Check holiday order deadlines and closures",
-              "prompt": "Check Christmas 2026 order deadlines for apparel shipped to the UK if an order needs to arrive by 2026-12-20.",
+              "description": "Check Valentine's Day order deadlines",
+              "prompt": "Check Valentine's Day 2027 order deadlines for apparel shipped to the UK.",
               "tools_triggered": "check_order_deadlines",
-              "expected_behavior": "Call check_order_deadlines with destination GB, season christmas-2026, productGroup apparel, and targetDate 2026-12-20. Keep published officialCutoffs separate from normal arrivalEstimates, include holiday closures and observed handoff-lag caveats, and list suppliers with no published cutoff."
+              "expected_behavior": "Call check_order_deadlines with destination GB and season valentines-2027. Show the cutoffs suppliers have published, name the suppliers that have not published one instead of guessing a date, keep normal delivery estimates separate from cutoffs, and mention holiday closures."
             }
           ],
           "negative": [
@@ -194,7 +157,7 @@
         }
       },
       "publication": {
-        "release_notes": "Added Wave 1 decision primitives: fallback supplier lookup, catalog audit, holiday order deadlines, dated supplier quality signals, breakeven price/ROAS notes, and the seller-decisions skill."
+        "release_notes": "Adds the launch-product skill, which takes a seller from an idea or a design to a listing ready to publish. Updates the listing text for new tools and EU countries."
       }
     }
   }
