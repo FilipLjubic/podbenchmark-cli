@@ -60,6 +60,14 @@ const pickSchema = z.strictObject({
   priced: z.string().describe("The exact item and option that cost is for."),
   keep: z.number().describe("What the seller keeps at that price after fees."),
   keepIsBeforeVat: z.boolean(),
+  printMethod: z
+    .string()
+    .nullable()
+    .describe("Set when the idea is named after how it is made."),
+  newDesignFee: z
+    .string()
+    .nullable()
+    .describe("Charged once per new design, not in the cost."),
   start: supplier,
   backup: supplier.nullable(),
   themes: z.array(theme),
@@ -98,6 +106,10 @@ export const whatToSellOutputSchema = publicResult({
       field: z.enum(["personalized", "salesChannel"]),
     })
     .nullable(),
+  nextStep: z
+    .string()
+    .nullable()
+    .describe("For the assistant: what to do once they pick an idea."),
   affiliateDisclosure: z.string().nullable(),
 });
 

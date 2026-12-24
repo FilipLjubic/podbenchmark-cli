@@ -9,7 +9,11 @@ Pick the narrowest tool that answers the seller's actual decision. Do not chain
 extra calls when one tool already returns the needed facts.
 
 All workflows work over the `podbenchmark` MCP server or the CLI (`npx podbenchmark`).
-Supported buyer destinations are `US`, `GB`, `DE` (EU proxy), `CA`, and `AU`.
+Supported buyer destinations are `US`, `GB`, `CA`, `AU` and every EU country (`DE`,
+`FR`, `NL` and so on).
+
+When the seller wants a product made and listed, not only an answer, use the
+`launch-product` skill.
 
 ## 1. Backup and fallback suppliers
 
@@ -156,7 +160,7 @@ whether one product is worth it. `destination` is where the buyers are.
   least", and never call it the whole market.
 - Suggest original designs on the returned `themes`. Never copy a listing or use
   a brand, film, band, team or celebrity.
-- When they pick a product, continue with `check_design_fit` for the file size
-  and `compare_product` for their exact size and color.
+- When they pick a product, continue with the `launch-product` skill: one supplier,
+  then prices, file and draft for that supplier.
 
 CLI: `npx podbenchmark what-to-sell --to DE --json`.

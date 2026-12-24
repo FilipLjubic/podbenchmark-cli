@@ -286,7 +286,7 @@ No skill folder? Paste this into your agent instead:
 
 ### Install the plugin (Claude Code, Codex)
 
-The plugin bundles the MCP server below with the agent skills: the CLI guide and seller workflows such as `supplier-by-region` (which supplier should fulfil each product in each country).
+The plugin bundles the MCP server below with the agent skills: the CLI guide and seller workflows such as `launch-product` (from an idea or a design to a listing ready to publish) and `supplier-by-region` (which supplier should fulfil each product in each country).
 
 ```sh
 # Claude Code

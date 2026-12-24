@@ -86,6 +86,7 @@ const productEvidenceSchema = z.strictObject({
       productId: z.string(),
       total: z.number().positive(),
       lowest: z.number().positive(),
+      printMethod: z.literal("Embroidery").optional(),
     })
     .nullable(),
   sold: z.array(soldSchema),

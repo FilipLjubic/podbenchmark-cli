@@ -16,8 +16,8 @@ Use the `podbenchmark` MCP tools. Without them, the same steps work with the CLI
 ## 1. Collect what the seller already told you
 
 - **Products**: what they sell, with size and colour or frame where it matters.
-- **Regions**: where their customers are. POD Benchmark covers `US`, `GB`, `DE`
-  (stands in for the EU), `CA` and `AU`. Say so if they sell elsewhere.
+- **Regions**: where their customers are. POD Benchmark covers `US`, `GB`, `CA`,
+  `AU` and every EU country. Say so if they sell elsewhere.
 - **Selling price, sales channel and shop country** if they gave them. Never guess
   these: without them, rank by delivered cost and say that profit wasn't computed.
 - **Their current supplier**, if any.
