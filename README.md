@@ -28,12 +28,13 @@ Three steps. Each step prints what to run next.
 ```sh
 $ podbenchmark search "bella canvas 3001"
 
-Products for “bella canvas 3001” · 138 found · delivered to the US in USD
+Products for “bella canvas 3001” · 9 found · delivered to the US in USD
 
-ID                    PRODUCT                                             FROM  SUPPLIERS
-bella-canvas-3001     Bella+Canvas 3001 Unisex Jersey Short Sleeve Tee  $15.38     6 of 6
-bella-canvas-3001u    Bella+Canvas 3001U USA-Made Unisex Jersey Tee     $23.54     1 of 1
-bella-canvas-3001rcy  Bella+Canvas 3001RCY Unisex Recycled Organic Tee  $22.95     1 of 1
+ID                     PRODUCT                                                FROM  SUPPLIERS
+bella-canvas-3001      Bella+Canvas 3001 Unisex Jersey Short Sleeve Tee     $12.25   14 of 18
+bella-canvas-3001t     Bella+Canvas 3001T Toddler Short Sleeve Tee          $11.95    9 of 10
+bella-canvas-3001y     Bella+Canvas 3001Y Youth Jersey Short Sleeve Tee     $12.45    9 of 11
+…
 FROM is the lowest delivered price (product + shipping) for the usual size and color. Compare a specific one with `compare`.
 
 next: npx podbenchmark options bella-canvas-3001
@@ -44,7 +45,7 @@ next: npx podbenchmark options bella-canvas-3001
 ```sh
 $ podbenchmark options bella-canvas-3001 m black
 
-bella-canvas-3001 · choices for the US in USD · 5 matching combinations
+bella-canvas-3001 · choices for United States in USD · 5 matching combinations
 
 size    m
 color   black, black-heather, oxblood-black, solid-black-blend, vintage-black
@@ -52,11 +53,11 @@ color   black, black-heather, oxblood-black, solid-black-blend, vintage-black
 Opens on  Adult M · Black
 
 SIZE  COLOR              SUPPLIERS
-m     black                      6
-m     black-heather              4
-m     oxblood-black              3
-m     solid-black-blend          1
-m     vintage-black              5
+m     black                     16
+m     black-heather              7
+m     oxblood-black              6
+m     solid-black-blend          3
+m     vintage-black             11
 
 next: npx podbenchmark compare bella-canvas-3001 --size m --color black --to US
 ```
@@ -66,16 +67,25 @@ $ podbenchmark compare bella-canvas-3001 --size m --color black --to US
 
 Bella+Canvas 3001 · Adult M · Black · delivered to the US in USD
 
-SUPPLIER                      PRODUCT                   SHIPPING  PRODUCT + SHIPPING  ARRIVES   VS CHEAPEST
-Gelato                        Premium Unisex Crewneck…     $4.99     $15.68  4–6 days     cheapest
-Fourthwall                    Bella+Canvas Unisex Sup…     $4.29     $16.04  6–8 days       +$0.36
-Printify via Printify Choice  Unisex Jersey Short Sle…     $4.95     $16.24  3–7 days       +$0.56
-CustomCat                     Bella + Canvas Unisex J…     $4.99     $16.46  3–9 days       +$0.78
-Printful                      Unisex Staple T-Shirt |…     $4.69     $16.61  6–9 days       +$0.93
-Prodigi                       Bella+Canvas 3001           $10.75     $22.75  3–8 days       +$7.07
+Start with Merchize: it has the lowest total among suppliers with enough recent reviews. It costs
+$14.89 with shipping and arrives in 4 to 8 days; reviews are mostly positive. Open it:
+https://podbenchmark.com/go/merchize/bella-canvas-3001?via=api&size=m&color=black Print Melon is
+$2.44 cheaper but has too few recent reviews to judge, so sample it first:
+https://podbenchmark.com/go/printmelon/bella-canvas-3001?via=api&size=m&color=black
+…
+
+SUPPLIER                      PRODUCT  SHIPPING  PRODUCT + SHIPPING  ARRIVES    VS CHEAPEST
+Print Melon                     $7.50     $4.95              $12.45  7–10 days     cheapest
+BurgerPrints via Breva          $8.50     $5.80              $14.30  -               +$1.85
+merchOne                       $10.37     $4.45              $14.82  7 days          +$2.37
+Merchize                        $8.99     $5.90              $14.89  4–8 days        +$2.44
+Gearment                        $9.50     $5.99              $15.49  3–8 days        +$3.04
+Fourthwall                     $11.75     $4.29              $16.04  8–11 days       +$3.59
+…
 
 Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills.
-Prices checked 2026-09-30 to 2026-10-21.
+Prices checked Dec 20 – Dec 21, 2026.
+We may earn a commission if you sign up or purchase through an affiliate link. This does not affect prices or rankings.
 
 Full comparison  https://podbenchmark.com/t-shirts/bella-canvas-3001?destination=US&currency=USD&configuration=size%3Dapparel%253Aadult%253Am%26color%3Dblack
 ```
@@ -97,7 +107,7 @@ podbenchmark compare bella-canvas-3001 --size m --color black --to GB           
 podbenchmark compare bella-canvas-3001 --size m --color black --to DE --currency USD
 ```
 
-Destinations: `US`, `GB`, `DE`, `CA`, `AU`. Currencies: `USD`, `EUR`, `GBP`, `CAD`, `AUD`. The currency defaults to the destination's own.
+Destinations: `US`, `GB`, `CA`, `AU` and every EU country, such as `DE` or `FR`. EU countries are priced from Germany. Currencies: `USD`, `EUR`, `GBP`, `CAD`, `AUD`. The currency defaults to the destination's own.
 
 ## Will a design fit?
 
@@ -122,19 +132,29 @@ $ podbenchmark compare bella-canvas-3001 --size m --color black \
 Bella+Canvas 3001 · Adult M · Black · delivered to the US in USD
 selling at $24.00 on Etsy · your supplier: Printful
 
-SUPPLIER                      PRODUCT + SHIPPING  YOU KEEP  VS PRINTFUL
-Printful (yours)                 $16.61     $4.86        yours
-──────────────────────────────────────────────────────────────────────────
-Gelato                           $15.68     $5.79       +$0.93  keeps most
-Fourthwall                       $16.04     $5.43       +$0.57
-Printify via Printify Choice     $16.24     $5.23       +$0.37
-CustomCat                        $16.46     $5.01       +$0.15
-Prodigi                          $22.75    -$1.28       -$6.14
+Merchize is the best alternative to Printful, $2.38 less. It costs $14.89 with shipping and arrives
+in 4 to 8 days; reviews are mostly positive. Open it:
+https://podbenchmark.com/go/merchize/bella-canvas-3001?via=api&size=m&color=black Print Melon is
+$2.44 cheaper but has too few recent reviews to judge, so sample it first:
+https://podbenchmark.com/go/printmelon/bella-canvas-3001?via=api&size=m&color=black
+…
 
-You keep = $24.00 − (product + shipping) − deducted duty − $2.53 Etsy fees (Transaction fee $1.56 + Etsy Payments percentage $0.72 + Etsy Payments fixed charge $0.25). Before tax.
-Etsy fees checked 2026-08-19.
+SUPPLIER                      PRODUCT + SHIPPING  YOU KEEP  VS PRINTFUL
+Printful (yours)                          $17.27     $4.00            -
+───────────────────────────────────────────────────────────────────────
+Print Melon                               $12.45     $8.82       +$4.82
+BurgerPrints via Breva                    $14.30     $6.97       +$2.97
+merchOne                                  $14.82     $6.45       +$2.45
+Merchize                                  $14.89     $6.38       +$2.38
+Gearment                                  $15.49     $5.78       +$1.78
+Fourthwall                                $16.04     $5.23       +$1.23
+…
+
+You keep = $24.00 − (product + shipping) − deducted duty − $2.73 Etsy fees (Transaction fee $1.56 + Etsy Payments percentage $0.72 + Etsy Payments fixed charge $0.25 + Listing renewal $0.20). Before tax.
+Etsy fees checked Dec 19, 2026.
 Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills.
-Prices checked 2026-09-30 to 2026-10-21.
+Prices checked Dec 20 – Dec 21, 2026.
+We may earn a commission if you sign up or purchase through an affiliate link. This does not affect prices or rankings.
 ```
 
 | Flag | Meaning |
@@ -155,16 +175,32 @@ Prices checked 2026-09-30 to 2026-10-21.
 ```sh
 $ podbenchmark price bella-canvas-3001 --size m --color black --margin 30 --on etsy --current printful
 
-SUPPLIER                      PRODUCT + SHIPPING   FEES  CHARGE  YOU KEEP  VS PRINTFUL
-Printful (yours)                 $16.61  $2.91  $28.00     $8.48        yours
-───────────────────────────────────────────────────────────────────────────────────
-Gelato                           $15.68  $2.77  $26.50     $8.05       -$1.50  lowest price
-Fourthwall                       $16.04  $2.82  $27.00     $8.14       -$1.00
-Printify via Printify Choice     $16.24  $2.87  $27.50     $8.39       -$0.50
-CustomCat                        $16.46  $2.91  $28.00     $8.63        $0.00
-Prodigi                          $22.75  $3.91  $38.50    $11.84      +$10.50
+Bella+Canvas 3001 · Adult M · Black · delivered to the US in USD
+target margin 30% on Etsy · your supplier: Printful
+
+Merchize is the best alternative to Printful, $2.38 less. It costs $14.89 with shipping and arrives
+in 4 to 8 days; reviews are mostly positive. Open it:
+https://podbenchmark.com/go/merchize/bella-canvas-3001?via=api&size=m&color=black Print Melon is
+$2.44 cheaper but has too few recent reviews to judge, so sample it first:
+https://podbenchmark.com/go/printmelon/bella-canvas-3001?via=api&size=m&color=black
+…
+
+SUPPLIER                      PRODUCT + SHIPPING   FEES  CHARGE  YOU KEEP   VS PRINTFUL
+Printful (yours)                          $17.27  $3.26  $29.50     $8.97             -
+───────────────────────────────────────────────────────────────────────────────────────
+Print Melon                               $12.45  $2.50  $21.50     $6.55   $8.00 lower
+BurgerPrints via Breva                    $14.30  $2.78  $24.50     $7.42   $5.00 lower
+merchOne                                  $14.82  $2.88  $25.50     $7.80   $4.00 lower
+Merchize                                  $14.89  $2.88  $25.50     $7.73   $4.00 lower
+Gearment                                  $15.49  $2.97  $26.50     $8.04   $3.00 lower
+Fourthwall                                $16.04  $3.07  $27.50     $8.39   $2.00 lower
+…
 
 Charge = the price that leaves you 30% of the sale after product + shipping, deducted duty and Etsy fees. Before tax.
+Etsy fees checked Dec 19, 2026.
+Product + shipping excludes duty and sales tax; duty is shown separately. Cheapest and price gaps add any duty the supplier bills.
+Prices checked Dec 20 – Dec 21, 2026.
+We may earn a commission if you sign up or purchase through an affiliate link. This does not affect prices or rankings.
 ```
 
 ## Suppliers and guides
@@ -282,7 +318,7 @@ In Manus, open Skills, choose Add, then Import from GitHub, and paste `https://g
 
 No skill folder? Paste this into your agent instead:
 
-> Use `npx podbenchmark` to compare print-on-demand supplier prices. Flow: `search <words> --json` to find a product id, `options <id> --json` to see the exact size and color values (never guess them), then `compare <id> --size <value> --color <value> --to <US|GB|DE|CA|AU> --json`. Add `--current <supplier> --sell-for <price> --on <etsy|shopify|woocommerce|tiktok-shop>` only when the seller said so. `null` means unknown, never 0. Link `product.url` from the result when you answer. `--schema` shows every field.
+> Use `npx podbenchmark` to compare print-on-demand supplier prices. Flow: `search <words> --json` to find a product id, `options <id> --json` to see the exact size and color values (never guess them), then `compare <id> --size <value> --color <value> --to <US|GB|CA|AU or an EU country> --json`. Add `--current <supplier> --sell-for <price> --on <etsy|shopify|woocommerce|tiktok-shop>` only when the seller said so. `null` means unknown, never 0. Link `product.url` from the result when you answer. `--schema` shows every field.
 
 ### Install the plugin (Claude Code, Codex)
 
@@ -333,10 +369,10 @@ curl -X POST https://podbenchmark.com/api/v1/tools/compare_product \
 
 | Tool | Answers |
 | --- | --- |
-| `search_products` | Products by words, category, brand, supplier, audience and specs, with a starting delivered price. Pages with `limit` (up to 50) and `offset`; `nextOffset` is `null` on the last page. |
-| `list_categories` | Categories with product counts and starting prices. Pages like `search_products`. |
+| `search_products` | Products by words, category, brand, supplier, audience and specs, with a starting delivered price. Pages with `limit` (up to 500) and `offset`; `nextOffset` is `null` on the last page. |
+| `list_categories` | Categories with product counts and starting prices. Pages like `search_products`, with `limit` up to 100. |
 | `get_product` | A product's specs, print methods, questions and similar products. |
-| `get_product_options` | The sizes, colors and other choices a product comes in, as options with a `key` and `choices`. Pages with `limit` (up to 100) and `offset`. |
+| `get_product_options` | The sizes, colors and other choices a product comes in, as options with a `key` and `choices`. Pages with `limit` (up to 500) and `offset`. |
 | `compare_product` | Every supplier's product cost, shipping, delivered total and delivery days for one option (`optionKey` or `choices`). Add `sellingPrice` or `targetMargin` with `salesChannel` and `shopLocation` for what you keep, breakeven price and breakeven ROAS. |
 | `compare_options` | Every size and color of one product with its price and what you keep, or a few exact versions side by side. |
 | `check_design_fit` | The file size to export at each supplier, whether your file is big enough, print-area fit, stock and single-placement price. |
@@ -361,7 +397,7 @@ Every answer is `{"ok": true, …}`, or `{"ok": false, "error": {"code", "messag
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. Unknown prices still exit 0; they show as `-` (or `null` in JSON). |
-| `1` | Bad command, flags or option values (for example `--to FR`, or a size the product does not come in; the error lists the valid ones). |
+| `1` | Bad command, flags or option values (for example `--to JP`, or a size the product does not come in; the error lists the valid ones). |
 | `2` | Nothing to compare: unknown product, a supplier link that could not be matched, or no supplier offers. |
 | `3` | The service could not be reached, did not answer within 30 seconds, is unavailable, or rate-limited you (the message says how long to wait). |
 
@@ -374,7 +410,7 @@ With `--json` (or when piped), failures print the error as JSON on stdout (`{"ok
 - Printify is a marketplace: each row shows the print provider it would route the order to ("via Printify Choice"). Use `--supplier printify` to see every provider.
 - A product a supplier does not list for your destination or size is not in the table.
 - Profit figures use platform fee research with its check date (`Etsy fees checked …`), as an estimate before tax.
-- Tables link only to POD Benchmark's own pages. In JSON, an offer's `actionUrl` can carry an affiliate reference (see `affiliateDisclosure`); it never changes a price or a ranking.
+- Some supplier links earn us a commission, in the advice above a table and in JSON (`link` and `actionUrl`). Tables print the disclosure under the prices, and JSON has it as `affiliateDisclosure`. It never changes a price or a ranking.
 - Rate limit: 120 requests per minute per IP address. When you hit it the CLI tells you how many seconds to wait.
 
 ## Links

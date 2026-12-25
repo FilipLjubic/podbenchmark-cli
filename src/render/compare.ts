@@ -33,6 +33,9 @@ const supplierCell = (offer: ComparisonOffer, indent = false) =>
 const flatten = (groups: readonly ComparisonGroup[], expand: boolean) =>
   groups.flatMap(group => [
     { offer: group.offer, indent: false },
+    ...(group.localPrinter
+      ? [{ offer: group.localPrinter, indent: true }]
+      : []),
     ...(expand
       ? group.otherOffers.map(offer => ({ offer, indent: true }))
       : []),
@@ -449,7 +452,8 @@ export function renderCompare(
       `${data.yourSupplier.name} does not sell this product in this size and color.`
     );
   }
-  if (footer.length > 0) lines.push("", ...footer.map(style.dim));
+  footer.push(data.affiliateDisclosure);
+  lines.push("", ...footer.map(style.dim));
 
   if (view.similar && data.alternatives.length > 0) {
     lines.push(

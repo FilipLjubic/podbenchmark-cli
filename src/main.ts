@@ -90,6 +90,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "printify-providers",
   "plan-breakeven",
   "seller-tools",
+  "what-to-sell",
   "suppliers",
   "supplier",
   "guide",

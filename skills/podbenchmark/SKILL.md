@@ -14,8 +14,8 @@ Run commands as `npx podbenchmark <command>`. Output is JSON when run by an agen
 ## Flow: search, then options, then compare
 
 1. `npx podbenchmark search "bella canvas 3001" --json` finds products. Use a `canonicalProductId` from the result.
-2. `npx podbenchmark options bella-canvas-3001 --json` lists the product's fields (size, color...) and their values. Narrow with words or flags: `options bella-canvas-3001 m black`.
-3. `npx podbenchmark compare bella-canvas-3001 --size m --color black --to US --json` compares every supplier for that size and color.
+2. `npx podbenchmark options bella-canvas-3001 --json` lists the product's fields (usually size and color) and their values. Not every size and color combine; narrow with one choice (`options bella-canvas-3001 --color vintage-black`) or words (`options bella-canvas-3001 m black`) to see what pairs with it.
+3. `npx podbenchmark compare bella-canvas-3001 --size m --color black --to US --json` compares every supplier for that size and color. Only pass fields the product lists (never `print` or embroidery; each offer's `facts` name the print method).
 
 `compare` starts with `decision`: `answer` names the supplier to use, the backup, why, and what to watch for; `start` and `backup` carry the links. Give the seller that answer with its links. The prices behind it follow.
 
@@ -43,7 +43,7 @@ Never guess a size or color. Take values from `options`. If a value is rejected,
 - Related seller tools: `seller-tools --category <cat> --channel <ch> --query <words> --billing monthly|annual --monthly-orders <n> --profit-per-order <usd> --no-calculators` (`find_seller_tools`) finds POD seller software (storefronts, Etsy SEO/research, mockups, design, bulk listing automation) and free calculators, with verified pricing, caveats, and optional stack break-even.
 - Switching and resilience: `fallback <id> --from <supplier> --to US,GB --choice size=m --similar` (`find_fallback_supplier`) and `audit --item <id-or-url-or-query> --from <supplier> --to US,GB` or `--file <path>` (`audit_catalog`).
 - Deadlines and alerts: `deadlines --to GB --season christmas-2026 --target-date 2026-12-20` (`check_order_deadlines`) for published holiday cutoffs, closures and lag caveats; `alerts <supplier> --product <id> --to GB` (`prepare_price_alert`) returns a signup link so the seller enters their own email.
-- Global flags: `--to US|GB|DE|CA|AU`, `--currency USD|EUR|GBP|CAD|AUD`, `--limit`, `--offset`, `--schema` (every field and value of a command, one line each; `--schema --full` for the JSON Schema), `--dry-run` (show the request without calling the API).
+- Global flags: `--to US|GB|CA|AU` or an EU country such as `FR`, `--currency USD|EUR|GBP|CAD|AUD`, `--limit`, `--offset`, `--schema` (every field and value of a command, one line each; `--schema --full` for the JSON Schema), `--dry-run` (show the request without calling the API).
 
 ## Reading results
 

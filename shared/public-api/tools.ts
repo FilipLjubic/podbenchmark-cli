@@ -78,7 +78,7 @@ export const PUBLIC_TOOLS = {
   compare_product: {
     title: "Compare print-on-demand suppliers",
     description:
-      "Pick a supplier and a backup for one product: delivered cost, days, reviews, profit and a link for each, with VAT and import warnings. Pass choices like size M, color Black.",
+      "Pick a supplier and a backup for one product: delivered cost, days, reviews, profit and a link for each, with VAT and import warnings. Pass choices like size M, color Black; use compare_options to check several sizes or colors at once.",
     inputSchema: compareProductInputSchema,
     outputSchema: compareProductOutputSchema,
     cacheSeconds: 300,

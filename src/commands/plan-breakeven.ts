@@ -212,6 +212,7 @@ function renderPlanBreakeven(
       `Plan break-even: ${data.supplierName} for ${DESTINATION_NAMES[data.destination]} (${data.currency}, ${data.billingCycle} billing)`
     ),
   ];
+  if (data.answer) lines.push(data.answer);
 
   if (data.plans.length === 0) {
     lines.push("", "No paid plans returned for this supplier.");

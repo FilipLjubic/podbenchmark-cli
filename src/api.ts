@@ -18,6 +18,7 @@ import {
   type JsonValue,
 } from "./failure";
 import type { DetectedAgent } from "./agent";
+import { parseKnown } from "./known-fields";
 
 export const VERSION: string = pkg.version;
 const TIMEOUT_SECONDS = 30;
@@ -124,7 +125,7 @@ function interpret(reply: Reply, origin: string): CliFailure | JsonValue {
       "Try again in a moment."
     );
   }
-  const envelope = publicToolResultSchema.safeParse(json);
+  const envelope = parseKnown(publicToolResultSchema, json);
   if (!envelope.success) {
     return serviceFailure(
       `${origin} answered with something unexpected (HTTP ${reply.status}).`,

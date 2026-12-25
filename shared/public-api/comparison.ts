@@ -27,7 +27,7 @@ const choicesSchema = z
   .record(z.string().trim().min(1).max(60), z.string().trim().min(1).max(120))
   .refine(value => Object.keys(value).length <= 15, "At most 15 choices.")
   .describe(
-    'Choices by field, such as { "size": "m", "color": "black" }. Values match a value key, its last part or its label, case-insensitively; get_product_options lists them.'
+    'Choices by the product\'s own fields, usually size and color (not print method), such as { "size": "m", "color": "black" }. Values match a value key, its last part or its label, case-insensitively; get_product_options lists them.'
   );
 
 export const getProductOptionsInputSchema = z.strictObject({
@@ -585,6 +585,7 @@ const offerSchema = z.strictObject({
 });
 const groupSchema = z.strictObject({
   offer: offerSchema,
+  localPrinter: offerSchema.optional(),
   otherOffers: z
     .array(offerSchema)
     .max(50)
@@ -760,7 +761,7 @@ export const compareProductOutputSchema = publicResult({
     .string()
     .optional()
     .describe(
-      "A choice we left out, and why. Tell the seller."
+      "A choice we adjusted or left out, and why. Tell the seller."
     ),
   printerNote: z
     .string()
