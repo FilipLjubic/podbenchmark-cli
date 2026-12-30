@@ -82,6 +82,23 @@ const lookupReviewedIphoneCompatibilitySet = createClosedStringLookup(
 	REVIEWED_IPHONE_COMPATIBILITY_SET_MODELS,
 );
 
+const DEVICE_LINES: readonly (readonly [
+	prefix: string,
+	brand: string,
+	line: string,
+	system: DeviceIdentity["system"],
+])[] = [
+	["samsung-galaxy-buds-", "Samsung", "Galaxy Buds", "earphones"],
+	["samsung-galaxy-", "Samsung", "Galaxy", "phone"],
+	["google-pixel", "Google", "Pixel", "phone"],
+	["amazon-kindle-", "Amazon", "Kindle", "e-reader"],
+	["apple-airpods", "Apple", "AirPods", "earphones"],
+	["apple-macbook-", "Apple", "MacBook", "laptop"],
+	["apple-ipad-", "Apple", "iPad", "tablet"],
+	["oneplus-", "OnePlus", "OnePlus", "phone"],
+	["xiaomi-", "Xiaomi", "Xiaomi", "phone"],
+];
+
 export function deviceIdentityFromToken(token: string): DeviceIdentity | null {
 	const reviewedSet = lookupReviewedDeviceCompatibilitySet(token);
 	if (reviewedSet) {
@@ -110,89 +127,14 @@ export function deviceIdentityFromToken(token: string): DeviceIdentity | null {
 			system: "phone",
 		};
 	}
-	if (token.startsWith("samsung-galaxy-buds-")) {
-		return {
-			brand: "Samsung",
-			model: `Galaxy Buds ${titleizeDeviceToken(token.slice("samsung-galaxy-buds-".length))}`,
-			system: "earphones",
-		};
-	}
-	if (token.startsWith("samsung-galaxy-")) {
-		return {
-			brand: "Samsung",
-			model: `Galaxy ${titleizeDeviceToken(token.slice("samsung-galaxy-".length))}`,
-			system: "phone",
-		};
-	}
-	return (
-		googleOrAmazonDeviceIdentity(token) ??
-		appleAccessoryDeviceIdentity(token) ??
-		otherPhoneBrandDeviceIdentity(token)
-	);
-}
-
-function googleOrAmazonDeviceIdentity(token: string): DeviceIdentity | null {
-	if (token.startsWith("google-pixel")) {
-		const suffix = token.slice("google-pixel".length).replace(/^-/, "");
-		return {
-			brand: "Google",
-			model: suffix ? `Pixel ${titleizeDeviceToken(suffix)}` : "Pixel",
-			system: "phone",
-		};
-	}
-	if (token.startsWith("amazon-kindle-")) {
-		return {
-			brand: "Amazon",
-			model: `Kindle ${titleizeDeviceToken(token.slice("amazon-kindle-".length))}`,
-			system: "e-reader",
-		};
-	}
-	return null;
-}
-
-function appleAccessoryDeviceIdentity(token: string): DeviceIdentity | null {
 	if (token.startsWith("apple-watch-")) {
 		return { brand: "Apple", model: `Apple Watch ${token.slice("apple-watch-".length)}`, system: "watch" };
 	}
-	if (token.startsWith("apple-airpods")) {
-		const suffix = token.slice("apple-airpods".length).replace(/^-/, "");
-		return {
-			brand: "Apple",
-			model: suffix ? `AirPods ${titleizeDeviceToken(suffix)}` : "AirPods",
-			system: "earphones",
-		};
-	}
-	if (token.startsWith("apple-macbook-")) {
-		return {
-			brand: "Apple",
-			model: `MacBook ${titleizeDeviceToken(token.slice("apple-macbook-".length))}`,
-			system: "laptop",
-		};
-	}
-	if (token.startsWith("apple-ipad-")) {
-		return {
-			brand: "Apple",
-			model: `iPad ${titleizeDeviceToken(token.slice("apple-ipad-".length))}`,
-			system: "tablet",
-		};
-	}
-	return null;
-}
-
-function otherPhoneBrandDeviceIdentity(token: string): DeviceIdentity | null {
-	if (token.startsWith("oneplus-")) {
-		return {
-			brand: "OnePlus",
-			model: `OnePlus ${titleizeDeviceToken(token.slice("oneplus-".length))}`,
-			system: "phone",
-		};
-	}
-	if (token.startsWith("xiaomi-")) {
-		return {
-			brand: "Xiaomi",
-			model: `Xiaomi ${titleizeDeviceToken(token.slice("xiaomi-".length))}`,
-			system: "phone",
-		};
+	for (const [prefix, brand, line, system] of DEVICE_LINES) {
+		if (!token.startsWith(prefix)) continue;
+		const name = token.slice(prefix.length).replace(/^-/, "");
+		const model = name || prefix.endsWith("-") ? `${line} ${titleizeDeviceToken(name)}` : line;
+		return { brand, model, system };
 	}
 	return null;
 }

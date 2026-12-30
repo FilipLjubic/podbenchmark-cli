@@ -13,7 +13,7 @@ const value=Option.getOrUndefined;
 
 export const fitCommand=Command.make("fit",{
   product:Argument.String("product").pipe(Argument.withDescription("A product id from search.")),
-  size:text("size","Garment size. Leave blank for all sizes."),
+  size:Flag.String("size").pipe(Flag.withDescription("Only this size; repeat for more (default: every size)."),Flag.atLeast(0)),
   color:text("color","Exact color name."),
   supplier:text("supplier","Supplier id."),
   provider:text("provider","Exact print provider name."),
@@ -28,14 +28,15 @@ export const fitCommand=Command.make("fit",{
   const width=value(config.width),height=value(config.height),unit=value(config.unit);
   const x=value(config.pixelWidth),y=value(config.pixelHeight);
   const filePixels=x===undefined&&y===undefined ? undefined:{width:x,height:y};
-  const method=value(config.method),placement=value(config.placement),size=value(config.size);
+  const method=value(config.method),placement=value(config.placement);
+  const additional = value(config.additional)?.split(",").map(part => part.trim()).filter(Boolean);
   const input=yield* parseInput(tool.inputSchema,{
     canonicalProductId:config.product,
     destination:session.destination,currency:session.currency,limit:session.globals.limit,offset:session.globals.offset,
     supplierId:value(config.supplier),provider:value(config.provider),
     print:method===undefined && placement===undefined ? undefined:{method,placement},
-    sizes:size===undefined?undefined:[size],
-    color:value(config.color),additionalPlacements:value(config.additional)?.split(","),
+    sizes:config.size.length===0?undefined:config.size,
+    color:value(config.color),additionalPlacements:additional?.length ? additional : undefined,
     design:width===undefined && height===undefined && !filePixels && unit===undefined?undefined:{width,height,unit:unit??(width===undefined && height===undefined?undefined:"cm"),filePixels},
   });
   const reply=yield* session.api.call("check_design_fit",input);

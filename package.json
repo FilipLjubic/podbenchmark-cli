@@ -1,6 +1,6 @@
 {
   "name": "podbenchmark",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Compare print-on-demand suppliers for the exact size, color and print you sell: product cost, shipping, delivered total and delivery time for the US, UK, Germany, Canada and Australia. Close alternatives are shown separately.",
   "type": "module",
   "bin": {
@@ -93,7 +93,7 @@
   },
   "license": "MIT",
   "scripts": {
-    "build": "bun build src/main.ts --target node --minify --outfile dist/podbenchmark.mjs --banner '#!/usr/bin/env node' && chmod +x dist/podbenchmark.mjs",
+    "build": "bun build.mjs",
     "typecheck": "tsgo -p tsconfig.json",
     "prepublishOnly": "bun run typecheck && bun run build"
   },

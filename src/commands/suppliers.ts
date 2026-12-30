@@ -39,6 +39,7 @@ export const suppliersCommand = Command.make(
       Argument.withDescription("Words to find a supplier."),
       Argument.variadic()
     ),
+    sort: some("sort", "Order: name (default), or reviews for the best seller reviews first."),
   },
   config =>
     withSession(session =>
@@ -47,6 +48,7 @@ export const suppliersCommand = Command.make(
           PUBLIC_TOOLS.list_suppliers.inputSchema,
           {
             query: config.words.join(" "),
+            sort: Option.getOrUndefined(config.sort),
             limit: session.globals.limit,
             offset: session.globals.offset,
           }

@@ -52,24 +52,35 @@ const optionScopedPolicies = new WeakMap<
  * not carry. Without this, whichever supplier's profile serves as the
  * option's reference made every hidden detail it states (CustomCat's edge
  * treatment, its "no blank colour" colour) a requirement for every other
- * supplier, which then read as unresolved.
+ * supplier, which then read as unresolved. An `onlyWhenPicked` field becomes
+ * cosmetic instead, so silence is ignored and a stated difference still shows.
  */
 export function scopeSelectedSourcePolicyToOption(
   policy: SelectedSourceVariantMatchingPolicy,
   optionFields: readonly string[]
 ): SelectedSourceVariantMatchingPolicy {
-  if (!policy.ignoreUnpickedConditionalFields) return policy;
+  if (
+    !policy.ignoreUnpickedConditionalFields &&
+    !policy.fields.some(field => field.onlyWhenPicked)
+  ) {
+    return policy;
+  }
   const picked = new Set(optionFields);
   const pickedKey = [...picked].sort().join(",");
   let byPickedKey = optionScopedPolicies.get(policy);
   const cached = byPickedKey?.get(pickedKey);
   if (cached) return cached;
 
-  const fields = policy.fields.filter(
-    field => field.role !== "conditional" || picked.has(field.field)
-  );
+  const fields = policy.fields.flatMap(field => {
+    if (field.role !== "conditional" || picked.has(field.field)) return [field];
+    if (policy.ignoreUnpickedConditionalFields) return [];
+    return [
+      field.onlyWhenPicked ? { ...field, role: "cosmetic" as const } : field,
+    ];
+  });
   const scoped: SelectedSourceVariantMatchingPolicy =
-    fields.length === policy.fields.length
+    fields.length === policy.fields.length &&
+    fields.every((field, index) => field === policy.fields[index])
       ? policy
       : { ...policy, version: `${policy.version}+picked(${pickedKey})`, fields };
   if (!byPickedKey) {

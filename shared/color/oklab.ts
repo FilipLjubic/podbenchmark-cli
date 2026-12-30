@@ -1,10 +1,72 @@
-import { normalizeColorHex } from "./normalize-color";
-
 export type OklabColor = Readonly<{
   lightness: number;
   a: number;
   b: number;
 }>;
+
+const SRGB_CHANNEL_LUT = new Float64Array(256);
+for (let i = 0; i < 256; i += 1) {
+  const gammaEncoded = i / 255;
+  SRGB_CHANNEL_LUT[i] =
+    gammaEncoded <= 0.04045
+      ? gammaEncoded / 12.92
+      : ((gammaEncoded + 0.055) / 1.055) ** 2.4;
+}
+
+const HEX_NIBBLE_LUT = new Int8Array(128).fill(-1);
+for (let i = 0; i < 10; i += 1) HEX_NIBBLE_LUT[48 + i] = i;
+for (let i = 0; i < 6; i += 1) {
+  HEX_NIBBLE_LUT[65 + i] = 10 + i;
+  HEX_NIBBLE_LUT[97 + i] = 10 + i;
+}
+
+const X_R = 506752 / 1228815;
+const X_G = 87881 / 245763;
+const X_B = 12673 / 70218;
+const Y_R = 87098 / 409605;
+const Y_G = 175762 / 245763;
+const Y_B = 12673 / 175545;
+const Z_R = 7918 / 409605;
+const Z_G = 87881 / 737289;
+const Z_B = 1001167 / 1053270;
+
+function parseHexRgbPacked(hex: string): number {
+  if (typeof hex !== "string") return -1;
+  let source = hex;
+  const rawLen = source.length;
+  if (rawLen === 0) return -1;
+  const first = source.charCodeAt(0);
+  const last = source.charCodeAt(rawLen - 1);
+  if (first <= 32 || first >= 127 || last <= 32 || last >= 127) {
+    source = source.trim();
+  }
+  const len = source.length;
+  let offset: number;
+  if (len === 7) {
+    if (source.charCodeAt(0) !== 35) return -1;
+    offset = 1;
+  } else if (len === 6) {
+    offset = 0;
+  } else {
+    return -1;
+  }
+
+  const c0 = source.charCodeAt(offset);
+  const c1 = source.charCodeAt(offset + 1);
+  const c2 = source.charCodeAt(offset + 2);
+  const c3 = source.charCodeAt(offset + 3);
+  const c4 = source.charCodeAt(offset + 4);
+  const c5 = source.charCodeAt(offset + 5);
+  if ((c0 | c1 | c2 | c3 | c4 | c5) >= 128) return -1;
+  const n0 = HEX_NIBBLE_LUT[c0] ?? -1;
+  const n1 = HEX_NIBBLE_LUT[c1] ?? -1;
+  const n2 = HEX_NIBBLE_LUT[c2] ?? -1;
+  const n3 = HEX_NIBBLE_LUT[c3] ?? -1;
+  const n4 = HEX_NIBBLE_LUT[c4] ?? -1;
+  const n5 = HEX_NIBBLE_LUT[c5] ?? -1;
+  if ((n0 | n1 | n2 | n3 | n4 | n5) < 0) return -1;
+  return (n0 << 20) | (n1 << 16) | (n2 << 12) | (n3 << 8) | (n4 << 4) | n5;
+}
 
 /**
  * Converts a six-digit sRGB swatch to OKLab using the CSS Color 4 reference
@@ -14,25 +76,16 @@ export type OklabColor = Readonly<{
  * @see https://www.w3.org/TR/css-color-4/#color-conversion-code
  */
 export function srgbHexToOklab(hex: string): OklabColor | null {
-  const normalizedHex = normalizeColorHex(hex);
-  if (!normalizedHex) return null;
+  const packed = parseHexRgbPacked(hex);
+  if (packed < 0) return null;
 
-  const red = decodeSrgbChannel(normalizedHex.slice(1, 3));
-  const green = decodeSrgbChannel(normalizedHex.slice(3, 5));
-  const blue = decodeSrgbChannel(normalizedHex.slice(5, 7));
+  const red = SRGB_CHANNEL_LUT[(packed >>> 16) & 255] ?? 0;
+  const green = SRGB_CHANNEL_LUT[(packed >>> 8) & 255] ?? 0;
+  const blue = SRGB_CHANNEL_LUT[packed & 255] ?? 0;
 
-  const x =
-    (506752 / 1228815) * red +
-    (87881 / 245763) * green +
-    (12673 / 70218) * blue;
-  const y =
-    (87098 / 409605) * red +
-    (175762 / 245763) * green +
-    (12673 / 175545) * blue;
-  const z =
-    (7918 / 409605) * red +
-    (87881 / 737289) * green +
-    (1001167 / 1053270) * blue;
+  const x = X_R * red + X_G * green + X_B * blue;
+  const y = Y_R * red + Y_G * green + Y_B * blue;
+  const z = Z_R * red + Z_G * green + Z_B * blue;
 
   const l = Math.cbrt(
     0.819022437996703 * x +
@@ -82,11 +135,4 @@ export function srgbHexOklabDelta(
   const left = srgbHexToOklab(leftHex);
   const right = srgbHexToOklab(rightHex);
   return left && right ? oklabDelta(left, right) : null;
-}
-
-function decodeSrgbChannel(hexPair: string): number {
-  const gammaEncoded = Number.parseInt(hexPair, 16) / 255;
-  return gammaEncoded <= 0.04045
-    ? gammaEncoded / 12.92
-    : ((gammaEncoded + 0.055) / 1.055) ** 2.4;
 }

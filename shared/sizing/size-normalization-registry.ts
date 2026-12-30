@@ -212,12 +212,6 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
     supportedLabels: ["S", "M", "L", "XL"],
   },
 
-	"inkthreadable:44191886": {
-		supplierId: "inkthreadable",
-		model: "GD05B",
-		sourceUrl: "https://www.inkthreadable.co.uk/gildan-heavy-youth-t-shirt",
-		supportedLabels: ["XS / 3-4", "S / 5-6", "M / 7-8", "L / 9-11", "XL / 12-13"],
-	},
 	"inkthreadable:46738422": {
 		supplierId: "inkthreadable",
 		model: "JC07J",
@@ -311,12 +305,32 @@ export const PRODUCT_SCOPED_SIZE_NORMALIZATION_RULES = {
 /**
  * Reviewed native PrintKK selector identities (shared/data/printkk-size-selectors.json,
  * validated by printkk-size-selectors.test.ts). No measured dimensions, units or
- * shared garment fit are inferred.
+ * shared garment fit are inferred. The file writes each label's token once;
+ * `resolveProductScopedSizeNormalizationRule` adds a product's own tokens.
  */
 export const PRINTKK_REVIEWED_SIZE_SELECTORS: Readonly<Record<string, ProductScopedSizeNormalizationRule>> =
 	printkkSizeSelectorFile.selectors;
 
-const lookupPrintkkSizeSelector =createClosedStringLookup<ProductScopedSizeNormalizationRule>(PRINTKK_REVIEWED_SIZE_SELECTORS);
+const lookupPrintkkSizeSelector = createClosedStringLookup(PRINTKK_REVIEWED_SIZE_SELECTORS);
+const lookupPrintkkLabelToken = createClosedStringLookup<string>(
+	printkkSizeSelectorFile.labelTokens,
+);
+const printkkRulesById = new Map<string, ProductScopedSizeNormalizationRule>();
+
+function resolvePrintkkSizeRule(id: string): ProductScopedSizeNormalizationRule | undefined {
+	const known = printkkRulesById.get(id);
+	if (known) return known;
+	const selector = lookupPrintkkSizeSelector(id);
+	if (!selector) return undefined;
+	const labelTokens: Record<string, string> = {};
+	for (const label of selector.supportedLabels) {
+		const token = lookupPrintkkLabelToken(label);
+		if (token) labelTokens[label] = token;
+	}
+	const rule = { ...selector, labelTokens };
+	printkkRulesById.set(id, rule);
+	return rule;
+}
 
 const PRODUCT_SCOPED_RULES_BY_LOWERCASE_ID: Readonly<
 	Record<string, ProductScopedSizeNormalizationRule>
@@ -336,7 +350,7 @@ export function resolveProductScopedSizeNormalizationRule(
 	if (!input || typeof input === "string") return null;
 	const id = input.productId?.trim().toLowerCase() ?? "";
 	const existing = lookupProductScopedSizeNormalizationRule(id);
-	const literal = lookupPrintkkSizeSelector(id);
+	const literal = resolvePrintkkSizeRule(id);
 	const rule = existing && literal
 		? { ...existing, supportedLabels: [...new Set([...existing.supportedLabels, ...literal.supportedLabels])], labelTokens: literal.labelTokens }
 		: existing ?? literal;

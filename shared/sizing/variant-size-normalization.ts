@@ -64,8 +64,6 @@ const YOUTH_ALPHA_SIZE_ALIASES = new Map<string, string>([
 ]);
 const REVIEWED_INKTHREADABLE_DUAL_AGE_PRODUCTS = new Set([
 	"inkthreadable:49061508",
-	"inkthreadable:2296290",
-	"inkthreadable:2301293",
 	"inkthreadable:28028929",
 ]);
 const REVIEWED_HEADWEAR_RANGE_CATEGORIES = new Set([
@@ -98,6 +96,46 @@ const ORDERED_GROUPED_APPAREL_SIZES = [
 	"5XL",
 	"6XL",
 ] as const;
+const ORDERED_GROUPED_APPAREL_SIZE_INDEX = new Map<string, number>(
+	ORDERED_GROUPED_APPAREL_SIZES.map((size, index) => [size, index]),
+);
+const NON_SIZE_HEADWEAR_CATEGORIES = new Set([
+	"baseball-caps",
+	"caps",
+	"dad-hats",
+	"hats",
+	"snapbacks",
+	"trucker-hats",
+	"visors",
+]);
+const NON_SIZE_SOCK_VALUES = new Set(["3/4 crew", "ankle", "crew"]);
+const ENTRIES_SUPPORTING_ONE_SIZE_CACHE = new WeakMap<
+	SizeNormalizationRegistryEntry,
+	boolean
+>();
+const ENTRIES_PREFERRING_PAPER_FORMAT_CACHE = new WeakMap<
+	SizeNormalizationRegistryEntry,
+	boolean
+>();
+
+function entrySupportsOneSize(entry: SizeNormalizationRegistryEntry): boolean {
+	let supported = ENTRIES_SUPPORTING_ONE_SIZE_CACHE.get(entry);
+	if (supported === undefined) {
+		supported = entry.supportedExamples.includes("One Size");
+		ENTRIES_SUPPORTING_ONE_SIZE_CACHE.set(entry, supported);
+	}
+	return supported;
+}
+
+function entryPrefersPaperFormat(entry: SizeNormalizationRegistryEntry): boolean {
+	let prefers = ENTRIES_PREFERRING_PAPER_FORMAT_CACHE.get(entry);
+	if (prefers === undefined) {
+		prefers = entry.supportedExamples.some((example) => isNamedPaperSize(example));
+		ENTRIES_PREFERRING_PAPER_FORMAT_CACHE.set(entry, prefers);
+	}
+	return prefers;
+}
+
 const PET_APPAREL_SIZE_TOKENS = new Set([
 	"XXS",
 	"XS",
@@ -301,63 +339,82 @@ function normalizeDimensionCandidate(rawSize: string): string {
 }
 
 function extractCapacityTokens(rawValue: string, pattern: RegExp): string[] {
-	return Array.from(rawValue.matchAll(pattern), (match) => match[1] ?? "").filter(
-		(value) => value !== "",
-	);
+	pattern.lastIndex = 0;
+	const tokens: string[] = [];
+	for (let match = pattern.exec(rawValue); match !== null; match = pattern.exec(rawValue)) {
+		const value = match[1];
+		if (value) tokens.push(value);
+	}
+	return tokens;
 }
 
 function getSingleUniqueToken(tokens: readonly string[]): string | null {
-	const uniqueTokens = [...new Set(tokens)];
-	return uniqueTokens.length === 1 ? (uniqueTokens[0] ?? null) : null;
+	const len = tokens.length;
+	if (len === 0) return null;
+	const first = tokens[0] ?? null;
+	if (len === 1) return first;
+	for (let i = 1; i < len; i += 1) {
+		if (tokens[i] !== first) return null;
+	}
+	return first;
 }
 
-function createDeterministicDrinkwareMlToken(
-	rawSize: string,
+function createDeterministicDrinkwareMlTokenFromMatches(
+	mlTokens: readonly string[],
 	mode: "nominal-only" | "mixed-label" = "nominal-only",
 ): string | null {
-	const mlTokens = extractCapacityTokens(rawSize, CAPACITY_ML_RE);
 	if (mlTokens.length === 0) {
 		return null;
 	}
 
-	const mlAliases = mlTokens.map((token) => {
-		const numericToken = Number(token);
+	let uniqueAlias: string | null = null;
+	for (let i = 0; i < mlTokens.length; i += 1) {
+		const numericToken = Number(mlTokens[i]);
 		if (!Number.isFinite(numericToken)) {
 			return null;
 		}
-
-		return mode === "mixed-label"
-			? resolveReviewedCapacityMixedLabelTokenForMl(Math.round(numericToken))
-			: resolveReviewedCapacityNominalTokenForMl(Math.round(numericToken));
-	});
-	if (mlAliases.some((alias) => alias === null)) {
-		return null;
+		const alias =
+			mode === "mixed-label"
+				? resolveReviewedCapacityMixedLabelTokenForMl(Math.round(numericToken))
+				: resolveReviewedCapacityNominalTokenForMl(Math.round(numericToken));
+		if (alias === null) {
+			return null;
+		}
+		if (uniqueAlias === null) {
+			uniqueAlias = alias;
+		} else if (uniqueAlias !== alias) {
+			return null;
+		}
 	}
-
-	return getSingleUniqueToken(mlAliases.filter((alias): alias is string => alias !== null));
+	return uniqueAlias;
 }
 
-function createDeterministicPetMlToken(rawSize: string): string | null {
-	const mlTokens = extractCapacityTokens(rawSize, CAPACITY_ML_RE);
+function createDeterministicPetMlTokenFromMatches(
+	mlTokens: readonly string[],
+): string | null {
 	if (mlTokens.length === 0) {
 		return null;
 	}
 
-	const mlAliases = mlTokens.map((token) => {
-		const numericToken = Number(token);
+	let uniqueAlias: string | null = null;
+	for (let i = 0; i < mlTokens.length; i += 1) {
+		const numericToken = Number(mlTokens[i]);
 		if (!Number.isFinite(numericToken)) {
 			return null;
 		}
-
-		return PET_BOWL_ML_TO_OZ_ALIASES.get(Math.round(numericToken)) ?? null;
-	});
-	if (mlAliases.some((aliases) => aliases === null || aliases.length !== 1)) {
-		return null;
+		const aliases = PET_BOWL_ML_TO_OZ_ALIASES.get(Math.round(numericToken));
+		if (!aliases || aliases.length !== 1) {
+			return null;
+		}
+		const alias = aliases[0] ?? null;
+		if (alias === null) return null;
+		if (uniqueAlias === null) {
+			uniqueAlias = alias;
+		} else if (uniqueAlias !== alias) {
+			return null;
+		}
 	}
-
-	return getSingleUniqueToken(
-		mlAliases.flatMap((aliases) => aliases ?? []),
-	);
+	return uniqueAlias;
 }
 
 function createNamespacedNormalizedValue(
@@ -420,6 +477,21 @@ function createHomeStationeryPaperFormatToken(rawSize: string): string | null {
 	return null;
 }
 
+function readGelatoStationeryDimensions(
+	rawSize: string,
+	categorySlug: string,
+): string | null {
+	if (categorySlug === "photo-books") {
+		const inches = WALL_ART_SUPPLIER_DISPLAY_PAIR_RE.exec(rawSize);
+		if (inches) return `${inches[1]} x ${inches[2]} in`;
+	}
+	const embedded = rawSize.match(GELATO_HOME_STATIONERY_EMBEDDED_DIMENSION_RE);
+	if (!embedded) return null;
+	const rawUnit = captureGroup(embedded, 3).toLowerCase();
+	const unit = /^(?:["″“”]|in)/i.test(rawUnit) ? "in" : rawUnit;
+	return `${embedded[1]} x ${embedded[2]} ${unit}`;
+}
+
 function createGelatoHomeStationeryFormatToken(
 	rawSize: string,
 	context: SizeNormalizationResolverInput,
@@ -438,16 +510,8 @@ function createGelatoHomeStationeryFormatToken(
 	) {
 		return null;
 	}
-	const embeddedDimensions = rawSize.match(
-		GELATO_HOME_STATIONERY_EMBEDDED_DIMENSION_RE,
-	);
-	if (embeddedDimensions) {
-		const rawUnit = captureGroup(embeddedDimensions, 3).toLowerCase();
-		const unit = /^(?:["″“”]|in)/i.test(rawUnit) ? "in" : rawUnit;
-		return createDimensionalToken(
-			`${embeddedDimensions[1]} x ${embeddedDimensions[2]} ${unit}`,
-		);
-	}
+	const statedDimensions = readGelatoStationeryDimensions(rawSize, categorySlug);
+	if (statedDimensions) return createDimensionalToken(statedDimensions);
 
 	const normalizedRawSize = rawSize.trim().toLowerCase();
 	const alias =
@@ -537,6 +601,11 @@ function createApparelToken(
 	rawSize: string,
 	context: SizeNormalizationResolverInput,
 	normalizeOptions: NormalizeSizeOptions = {},
+	preResolved?: {
+		readonly productScopedRawSize: string;
+		readonly isKnown: boolean;
+		readonly normalized: string | null;
+	},
 ): string | null {
 	const categorySlug =
 		typeof context === "string"
@@ -549,16 +618,21 @@ function createApparelToken(
 	) {
 		return createReviewedGroupedApparelToken(rawSize, "baseball-caps");
 	}
-	const productScopedRawSize = reviewedProductScopedApparelSize(rawSize, context);
+	const productScopedRawSize = preResolved
+		? preResolved.productScopedRawSize
+		: reviewedProductScopedApparelSize(rawSize, context);
 	const groupedRange = createReviewedGroupedApparelToken(productScopedRawSize, categorySlug);
 	if (groupedRange) {
 		return groupedRange;
 	}
-	if (!isKnownSize(productScopedRawSize, normalizeOptions)) {
+	const known = preResolved ? preResolved.isKnown : isKnownSize(productScopedRawSize, normalizeOptions);
+	if (!known) {
 		return null;
 	}
 
-	const normalized = normalizeSize(productScopedRawSize, normalizeOptions);
+	const normalized = preResolved
+		? preResolved.normalized
+		: normalizeSize(productScopedRawSize, normalizeOptions);
 	if (!normalized) {
 		return null;
 	}
@@ -606,7 +680,9 @@ function reviewedProductScopedApparelSize(
 			supplierId: context.supplierId,
 			categorySlug: context.categorySlug,
 		});
-		const aliased = aliasRule?.aliases[normalizedRawSize];
+		const aliased = aliasRule && Object.hasOwn(aliasRule.aliases, normalizedRawSize)
+			? aliasRule.aliases[normalizedRawSize]
+			: null;
 		if (aliased) return aliased;
 	}
 	if (
@@ -658,8 +734,8 @@ function createReviewedGroupedApparelToken(
 	if (!isKnownSize(inheritedXlLeft) || !isKnownSize(captureGroup(match, 2))) return null;
 	const left = normalizeSize(inheritedXlLeft);
 	const right = normalizeSize(captureGroup(match, 2));
-	const leftIndex = ORDERED_GROUPED_APPAREL_SIZES.findIndex(size => size === left);
-	const rightIndex = ORDERED_GROUPED_APPAREL_SIZES.findIndex(size => size === right);
+	const leftIndex = left ? (ORDERED_GROUPED_APPAREL_SIZE_INDEX.get(left) ?? -1) : -1;
+	const rightIndex = right ? (ORDERED_GROUPED_APPAREL_SIZE_INDEX.get(right) ?? -1) : -1;
 	if (leftIndex < 0 || rightIndex <= leftIndex) return null;
 	const token = slugifyOpaqueToken(`${left}/${right}`);
 	if (REVIEWED_HEADWEAR_RANGE_CATEGORIES.has(categorySlug)) {
@@ -742,27 +818,15 @@ function isReviewedNonSizeApparelAxis(
 		typeof context === "string"
 			? context.trim().toLowerCase()
 			: context?.categorySlug?.trim().toLowerCase();
-	const normalizedValue = rawSize.trim().toLowerCase();
+	if (!categorySlug) return false;
 
-	if (
-		categorySlug &&
-		[
-			"baseball-caps",
-			"caps",
-			"dad-hats",
-			"hats",
-			"snapbacks",
-			"trucker-hats",
-			"visors",
-		].includes(categorySlug) &&
-		normalizedValue === "adjustable"
-	) {
-		return true;
+	if (NON_SIZE_HEADWEAR_CATEGORIES.has(categorySlug)) {
+		return rawSize.trim().toLowerCase() === "adjustable";
 	}
 
 	return (
 		categorySlug === "socks" &&
-		["3/4 crew", "ankle", "crew"].includes(normalizedValue)
+		NON_SIZE_SOCK_VALUES.has(rawSize.trim().toLowerCase())
 	);
 }
 
@@ -781,13 +845,14 @@ function createDrinkwareCapacityToken(rawSize: string): string | null {
 
 	const ozMatches = extractCapacityTokens(rawSize, CAPACITY_OZ_RE);
 	const mlMatches = extractCapacityTokens(rawSize, CAPACITY_ML_RE);
-	const ozToken = getSingleUniqueToken(
-		ozMatches
-			.map((token) => formatOzNumber(token))
-			.filter((token): token is string => token !== null),
-	);
-	const mlToken = createDeterministicDrinkwareMlToken(
-		rawSize,
+	const ozFormatted: string[] = [];
+	for (let i = 0; i < ozMatches.length; i += 1) {
+		const formatted = formatOzNumber(ozMatches[i] ?? "");
+		if (formatted !== null) ozFormatted.push(formatted);
+	}
+	const ozToken = getSingleUniqueToken(ozFormatted);
+	const mlToken = createDeterministicDrinkwareMlTokenFromMatches(
+		mlMatches,
 		ozMatches.length > 0 ? "mixed-label" : "nominal-only",
 	);
 
@@ -818,12 +883,13 @@ function createPetCapacityToken(rawSize: string): string | null {
 
 	const ozMatches = extractCapacityTokens(rawSize, CAPACITY_OZ_RE);
 	const mlMatches = extractCapacityTokens(rawSize, CAPACITY_ML_RE);
-	const ozToken = getSingleUniqueToken(
-		ozMatches
-			.map((token) => formatOzNumber(token))
-			.filter((token): token is string => token !== null),
-	);
-	const mlToken = createDeterministicPetMlToken(rawSize);
+	const ozFormatted: string[] = [];
+	for (let i = 0; i < ozMatches.length; i += 1) {
+		const formatted = formatOzNumber(ozMatches[i] ?? "");
+		if (formatted !== null) ozFormatted.push(formatted);
+	}
+	const ozToken = getSingleUniqueToken(ozFormatted);
+	const mlToken = createDeterministicPetMlTokenFromMatches(mlMatches);
 
 	if (ozMatches.length > 0 && ozToken === null) {
 		return null;
@@ -884,10 +950,8 @@ function formatOrdinal(numericValue: string): string {
 	}
 }
 
-function createIphoneDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize)
-		.toLowerCase()
-		.replace(DEVICE_VENDOR_PREFIX_RE, "");
+function createIphoneDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("iphone")) return null;
 	if (normalized === "iphone air") {
 		return "iphone-17-air";
 	}
@@ -924,31 +988,30 @@ function createIphoneDeviceFitToken(rawSize: string): string | null {
 	return suffix ? `iphone-${modelNumber}-${suffix}` : `iphone-${modelNumber}`;
 }
 
-function createGalaxyDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize)
-		.toLowerCase()
-		.replace(DEVICE_VENDOR_PREFIX_RE, "");
-
+function matchGalaxySOrAToken(normalized: string): string | null {
 	const sOrAMatch = normalized.match(
 		/^galaxy[\s-]+([sa])[\s-]*(\d+)(?:[\s-]*(e|edge|fe|fan[\s-]*edition|plus|ultra))?(?:[\s-]*(5g))?$/i,
 	);
-	if (sOrAMatch) {
-		const series = sOrAMatch[1];
-		const modelNumber = sOrAMatch[2];
-		const rawVariant = sOrAMatch[3]?.replace(/[\s-]+/g, "-") ?? null;
-		const variantSuffix = rawVariant === "fan-edition" ? "fe" : rawVariant;
-		const networkSuffix = sOrAMatch[4]?.toLowerCase() ?? null;
-		const family = variantSuffix === "e" ? `${series}${modelNumber}e` : `${series}${modelNumber}`;
-		const suffixes = [
-			...(variantSuffix && variantSuffix !== "e" ? [variantSuffix] : []),
-			...(networkSuffix ? [networkSuffix] : []),
-		];
-		if (suffixes.length === 0) {
-			return `samsung-galaxy-${family}`;
-		}
+	if (!sOrAMatch) return null;
+	const series = sOrAMatch[1];
+	const modelNumber = sOrAMatch[2];
+	const rawVariant = sOrAMatch[3]?.replace(/[\s-]+/g, "-") ?? null;
+	const variantSuffix = rawVariant === "fan-edition" ? "fe" : rawVariant;
+	const networkSuffix = sOrAMatch[4]?.toLowerCase() ?? null;
+	const family = variantSuffix === "e" ? `${series}${modelNumber}e` : `${series}${modelNumber}`;
+	const suffixes = [
+		...(variantSuffix && variantSuffix !== "e" ? [variantSuffix] : []),
+		...(networkSuffix ? [networkSuffix] : []),
+	];
+	return suffixes.length === 0
+		? `samsung-galaxy-${family}`
+		: `samsung-galaxy-${family}-${suffixes.join("-")}`;
+}
 
-		return `samsung-galaxy-${family}-${suffixes.join("-")}`;
-	}
+function createGalaxyDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("galaxy")) return null;
+	const sOrAToken = matchGalaxySOrAToken(normalized);
+	if (sOrAToken) return sOrAToken;
 
 	const noteMatch = normalized.match(
 		/^galaxy[\s-]+note[\s-]*(\d+)(?:[\s-]*(plus|ultra))?$/i,
@@ -976,10 +1039,10 @@ function createGalaxyDeviceFitToken(rawSize: string): string | null {
 		: `samsung-galaxy-z-${formFactor}-${modelNumber}`;
 }
 
-function createPixelDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize)
-		.toLowerCase()
-		.replace(DEVICE_VENDOR_PREFIX_RE, "");
+function createPixelDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("pixel") && !normalized.startsWith("google pixel")) {
+		return null;
+	}
 	if (normalized === "pixel" || normalized === "google pixel") {
 		return "google-pixel";
 	}
@@ -998,25 +1061,15 @@ function createPixelDeviceFitToken(rawSize: string): string | null {
 		: `google-pixel-${modelNumber}`;
 }
 
-function createReviewedLegacyIphoneCompatibilitySetToken(rawSize: string): string | null {
-	const normalized = normalizeReviewedIphoneCompatibilityLabel(rawSize);
-	return lookupReviewedLegacyIphoneCompatibilitySet(normalized) ?? null;
-}
-
-function createReviewedSharedDeviceCompatibilitySetToken(rawSize: string): string | null {
-	const normalized = normalizeReviewedIphoneCompatibilityLabel(rawSize);
-	return lookupReviewedSharedDeviceCompatibilitySet(normalized) ?? null;
-}
-
-function createOneplusDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+function createOneplusDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("oneplus ")) return null;
 	const match = normalized.match(/^oneplus\s+(\d+)(?:\s+(pro|t|r|ultra))?$/i);
 	if (!match) return null;
 	return match[2] ? `oneplus-${match[1]}-${match[2]}` : `oneplus-${match[1]}`;
 }
 
-function createXiaomiDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+function createXiaomiDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("xiaomi ")) return null;
 	const redmiNote = normalized.match(
 		/^xiaomi\s+redmi\s+note\s+(\d+)(?:\s+(lite|plus|pro(?:\s+plus)?))?$/i,
 	);
@@ -1036,36 +1089,36 @@ function createXiaomiDeviceFitToken(rawSize: string): string | null {
 	].join("-");
 }
 
-function normalizeReviewedIphoneCompatibilityLabel(rawSize: string): string {
-	return normalizeDeviceFitCandidate(rawSize)
-		.toLowerCase()
-		.replace(DEVICE_VENDOR_PREFIX_RE, "")
-		.replace(/\s*\/\s*/g, "/")
-		.replace(/\s*,\s*/g, ", ")
-		.trim();
+function normalizeReviewedCompatibilityFromVendorStripped(
+	vendorStripped: string,
+): string {
+	let out = vendorStripped;
+	if (out.includes("/")) out = out.replace(/\s*\/\s*/g, "/");
+	if (out.includes(",")) out = out.replace(/\s*,\s*/g, ", ");
+	return out.trim();
 }
 
-function createReviewedProductDeviceFitToken(
-	rawSize: string,
+function createReviewedProductDeviceFitTokenNormalized(
+	reviewedNormalized: string,
 	context: SizeNormalizationResolverInput,
 ): string | null {
 	if (!context || typeof context === "string") {
 		return null;
 	}
 
-	const normalized = normalizeReviewedIphoneCompatibilityLabel(rawSize);
 	const aliasRule = resolveReviewedProductSizeAliasRule({
 		sizeClass: "device-fit",
 		productId: context.productId,
 		supplierId: context.supplierId,
 	});
-	return aliasRule?.aliases[normalized] ?? null;
+	return aliasRule && Object.hasOwn(aliasRule.aliases, reviewedNormalized)
+		? aliasRule.aliases[reviewedNormalized] ?? null
+		: null;
 }
 
-function createAirpodsDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize)
-		.toLowerCase()
-		.replace(DEVICE_VENDOR_PREFIX_RE, "")
+function createAirpodsDeviceFitTokenNormalized(vendorStripped: string): string | null {
+	if (!vendorStripped.startsWith("airpods")) return null;
+	const normalized = vendorStripped
 		.replace(/\s+(?:tough\s+)?case$/i, "")
 		.trim();
 	if (/^airpods\s+1\s*\/\s*2$/i.test(normalized)) {
@@ -1085,18 +1138,13 @@ function createAirpodsDeviceFitToken(rawSize: string): string | null {
 	return match[2] ? `${family}-generation-${Number(match[2])}` : family;
 }
 
-function createSamsungBudsDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+function createSamsungBudsDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("samsung buds ")) return null;
 	const match = normalized.match(
 		/^samsung\s+buds\s+(fe|live|plus|pro(?:\s+2)?|2)$/i,
 	);
 	if (!match) return null;
 	return `samsung-galaxy-buds-${captureGroup(match, 1).replace(/\s+/g, "-")}`;
-}
-
-function createKindleDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
-	return lookupReviewedKindleDeviceFitAlias(normalized) ?? null;
 }
 
 function createAppleWatchDeviceFitToken(rawSize: string, context: SizeNormalizationResolverInput): string | null {
@@ -1114,8 +1162,8 @@ function createLaptopScreenFitToken(rawSize: string, context: SizeNormalizationR
 	return inches ? `laptop-${captureGroup(inches, 1).replace(".", "-")}in` : null;
 }
 
-function createMacbookDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
+function createMacbookDeviceFitTokenNormalized(normalized: string): string | null {
+	if (!normalized.startsWith("macbook ")) return null;
 	const match = normalized.match(
 		/^macbook\s+(air|pro|neo)\s+(\d+(?:\.\d+)?)(?:\s+(m\d+(?:\/m\d+)*))?(?:\s+\[(a\d{4}(?:\/a\d{4})*)\])?$/i,
 	);
@@ -1128,11 +1176,6 @@ function createMacbookDeviceFitToken(rawSize: string): string | null {
 	if (match[3]) parts.push(match[3].replaceAll("/", "-"));
 	if (match[4]) parts.push(match[4].replaceAll("/", "-"));
 	return parts.join("-");
-}
-
-function createIpadDeviceFitToken(rawSize: string): string | null {
-	const normalized = normalizeDeviceFitCandidate(rawSize).toLowerCase();
-	return lookupReviewedIpadDeviceFitAlias(normalized) ?? null;
 }
 
 function createDeviceFitToken(
@@ -1148,14 +1191,19 @@ function createDeviceFitToken(
 		return null;
 	}
 
+	const normalizedLower = normalizeDeviceFitCandidate(trimmed).toLowerCase();
+	const vendorStripped = normalizedLower.replace(DEVICE_VENDOR_PREFIX_RE, "");
+	const reviewedCompatibilityKey =
+		normalizeReviewedCompatibilityFromVendorStripped(vendorStripped);
+
 	const reviewedCompatibilitySet =
-		createReviewedLegacyIphoneCompatibilitySetToken(trimmed) ??
-		createReviewedSharedDeviceCompatibilitySetToken(trimmed);
+		lookupReviewedLegacyIphoneCompatibilitySet(reviewedCompatibilityKey) ??
+		lookupReviewedSharedDeviceCompatibilitySet(reviewedCompatibilityKey);
 	if (reviewedCompatibilitySet) {
 		return reviewedCompatibilitySet;
 	}
-	const reviewedProductToken = createReviewedProductDeviceFitToken(
-		trimmed,
+	const reviewedProductToken = createReviewedProductDeviceFitTokenNormalized(
+		reviewedCompatibilityKey,
 		context,
 	);
 	if (reviewedProductToken) {
@@ -1164,11 +1212,11 @@ function createDeviceFitToken(
 	const exactNonPhoneDeviceToken =
 		createLaptopScreenFitToken(trimmed, context) ??
 		createAppleWatchDeviceFitToken(trimmed, context) ??
-		createAirpodsDeviceFitToken(trimmed) ??
-		createSamsungBudsDeviceFitToken(trimmed) ??
-		createKindleDeviceFitToken(trimmed) ??
-		createMacbookDeviceFitToken(trimmed) ??
-		createIpadDeviceFitToken(trimmed);
+		createAirpodsDeviceFitTokenNormalized(vendorStripped) ??
+		createSamsungBudsDeviceFitTokenNormalized(normalizedLower) ??
+		lookupReviewedKindleDeviceFitAlias(normalizedLower) ??
+		createMacbookDeviceFitTokenNormalized(normalizedLower) ??
+		lookupReviewedIpadDeviceFitAlias(normalizedLower);
 	if (exactNonPhoneDeviceToken) {
 		return exactNonPhoneDeviceToken;
 	}
@@ -1181,11 +1229,11 @@ function createDeviceFitToken(
 	}
 
 	return (
-		createIphoneDeviceFitToken(trimmed) ??
-		createGalaxyDeviceFitToken(trimmed) ??
-		createPixelDeviceFitToken(trimmed) ??
-		createOneplusDeviceFitToken(trimmed) ??
-		createXiaomiDeviceFitToken(trimmed)
+		createIphoneDeviceFitTokenNormalized(vendorStripped) ??
+		createGalaxyDeviceFitTokenNormalized(vendorStripped) ??
+		createPixelDeviceFitTokenNormalized(vendorStripped) ??
+		createOneplusDeviceFitTokenNormalized(normalizedLower) ??
+		createXiaomiDeviceFitTokenNormalized(normalizedLower)
 	);
 }
 
@@ -1213,9 +1261,7 @@ function createHomeStationeryToken(
 		return inkthreadableCardToken;
 	}
 
-	const prefersPaperFormat = entry.supportedExamples.some((example) =>
-		isNamedPaperSize(example),
-	);
+	const prefersPaperFormat = entryPrefersPaperFormat(entry);
 	if (prefersPaperFormat) {
 		const paperFormatToken = createHomeStationeryPaperFormatToken(rawSize);
 		if (paperFormatToken) {
@@ -1418,6 +1464,53 @@ function createWallArtToken(rawSize: string): string | null {
 	);
 }
 
+function createApparelNormalizedToken(
+	rawSize: string,
+	entry: SizeNormalizationRegistryEntry,
+	context: SizeNormalizationResolverInput,
+	normalizeOptions: NormalizeSizeOptions,
+): string | null {
+	if (isReviewedNonSizeApparelAxis(context, rawSize)) {
+		return null;
+	}
+	const reviewedLabel = reviewedProductScopedApparelSize(rawSize, context);
+	const waist = createNominalWaistToken(reviewedLabel, context);
+	if (waist) return waist;
+	const supplierOneSize = reviewedSupplierOneSizeLabel(context, reviewedLabel);
+	const kidsAge = supplierOneSize ? null : kidsAgeBesideLetterSize(reviewedLabel);
+	const sizeLabel = supplierOneSize ?? kidsAge ?? reviewedLabel;
+	const sizeLabelIsKnown = isKnownSize(sizeLabel, normalizeOptions);
+	const normalizedSize = sizeLabelIsKnown
+		? normalizeSize(sizeLabel, normalizeOptions)
+		: null;
+	if (
+		sizeLabelIsKnown &&
+		normalizedSize === "One Size" &&
+		!entrySupportsOneSize(entry)
+	) {
+		return null;
+	}
+
+	const canReusePreResolved = supplierOneSize === null && kidsAge === null;
+	const apparelToken =
+		createApparelToken(
+			sizeLabel,
+			context,
+			normalizeOptions,
+			canReusePreResolved
+				? {
+						productScopedRawSize: reviewedLabel,
+						isKnown: sizeLabelIsKnown,
+						normalized: normalizedSize,
+					}
+				: undefined,
+		) ?? createTapstitchNumericApparelToken(sizeLabel, context);
+	if (!apparelToken && !sizeLabelIsKnown) {
+		normalizeSize(sizeLabel, normalizeOptions);
+	}
+	return apparelToken;
+}
+
 function createNormalizedToken(
 	namespace: SizeNormalizationNamespace,
 	rawSize: string,
@@ -1428,34 +1521,8 @@ function createNormalizedToken(
 	switch (namespace) {
 		case "wall-art":
 			return createWallArtToken(rawSize);
-		case "apparel": {
-			if (isReviewedNonSizeApparelAxis(context, rawSize)) {
-				return null;
-			}
-			const reviewedLabel = reviewedProductScopedApparelSize(rawSize, context);
-			const waist = createNominalWaistToken(reviewedLabel, context);
-			if (waist) return waist;
-			const sizeLabel =
-				reviewedSupplierOneSizeLabel(context, reviewedLabel) ??
-				kidsAgeBesideLetterSize(reviewedLabel) ??
-				reviewedLabel;
-			const sizeLabelIsKnown = isKnownSize(sizeLabel, normalizeOptions);
-			if (
-				sizeLabelIsKnown &&
-				normalizeSize(sizeLabel, normalizeOptions) === "One Size" &&
-				!entry.supportedExamples.includes("One Size")
-			) {
-				return null;
-			}
-
-			const apparelToken =
-				createApparelToken(sizeLabel, context, normalizeOptions) ??
-				createTapstitchNumericApparelToken(sizeLabel, context);
-			if (!apparelToken && !sizeLabelIsKnown) {
-				normalizeSize(sizeLabel, normalizeOptions);
-			}
-			return apparelToken;
-		}
+		case "apparel":
+			return createApparelNormalizedToken(rawSize, entry, context, normalizeOptions);
 		case "capacity":
 			return createDrinkwareCapacityToken(rawSize);
 		case "device-fit":
@@ -1477,6 +1544,12 @@ type CreateNormalizedSizeOptions = {
 	readonly measuredDimension?: boolean;
 };
 
+function dimensionLabel(entry: SizeNormalizationRegistryEntry | null, label: string): string {
+	if (entry?.category !== "banners") return label;
+	const feet = /^(\d+(?:\.\d+)?)\s*['′]\s*[x×]\s*(\d+(?:\.\d+)?)\s*['′]$/i.exec(label);
+	return feet ? `${Number(feet[1]) * 12} x ${Number(feet[2]) * 12} in` : label;
+}
+
 function createNormalizedSizeValue(
 	context: SizeNormalizationResolverInput,
 	rawSize: string | null | undefined,
@@ -1486,9 +1559,10 @@ function createNormalizedSizeValue(
 		return null;
 	}
 
-	const trimmedSize = rawSize.trim();
+	const entry = resolveSizeNormalizationRegistryEntry(context);
+	const trimmedSize = dimensionLabel(entry, rawSize.trim());
 	if (trimmedSize === "") return null;
-	if (resolveSizeNormalizationRegistryEntry(context)?.category === "puzzles") {
+	if (entry?.category === "puzzles") {
 		return createPuzzlePieceCountValue(trimmedSize);
 	}
 	if (PACK_COUNT_RE.test(trimmedSize)) {
@@ -1497,8 +1571,9 @@ function createNormalizedSizeValue(
 
 	const productRule = resolveProductScopedSizeNormalizationRule(context);
 	if (productRule && context && typeof context !== "string" && context.productId) {
+		const lowerTrimmed = trimmedSize.toLowerCase();
 		const reviewedLabel = productRule.supportedLabels.find(
-			label => label.toLowerCase() === trimmedSize.toLowerCase(),
+			label => label.toLowerCase() === lowerTrimmed,
 		);
 		if (reviewedLabel) {
 			return supplierSizeToken(context.productId, productRule.labelTokens?.[reviewedLabel] ?? slugifyOpaqueToken(reviewedLabel));
@@ -1506,7 +1581,6 @@ function createNormalizedSizeValue(
 		if (productRule.supplierId === "printkk") return null;
 	}
 
-	const entry = resolveSizeNormalizationRegistryEntry(context);
 	const namespace = entry ? resolveNormalizationNamespace(entry) : null;
 	if (entry && namespace) {
 		const normalizeOptions = resolveNormalizeSizeOptions(context);

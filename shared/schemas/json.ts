@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readUnknownRecord } from "./record";
 
 /**
  * String-keyed record schema for deliberately ungoverned traversal and
@@ -65,6 +66,12 @@ export const readJsonTraversalPrimitive = (
 export function isJsonTraversalValue(
   value: unknown
 ): value is JsonTraversalValue {
+  if (value === null || value === undefined) return true;
+  const kind = typeof value;
+  if (kind === "string" || kind === "boolean") return true;
+  if (kind === "number") return Number.isFinite(value);
+  if (kind !== "object") return false;
+
   const active = new WeakSet<object>();
   const checked = new WeakSet<object>();
   function validateEvidenceNode(entry: unknown): entry is JsonTraversalValue {
@@ -78,17 +85,31 @@ export function isJsonTraversalValue(
       case "object": {
         if (active.has(entry)) return false;
         if (checked.has(entry)) return true;
-        const prototype = Object.getPrototypeOf(entry);
-        if (
-          !Array.isArray(entry) &&
-          prototype !== Object.prototype &&
-          prototype !== null
-        )
-          return false;
-        active.add(entry);
-        const valid = Object.values(entry).every(validateEvidenceNode);
-        active.delete(entry);
-        if (valid) checked.add(entry);
+        if (Array.isArray(entry)) {
+          active.add(entry);
+          let valid = true;
+          for (let index = 0; index < entry.length; index += 1) {
+            if (!validateEvidenceNode(entry[index])) {
+              valid = false;
+              break;
+            }
+          }
+          active.delete(entry);
+          if (valid) checked.add(entry);
+          return valid;
+        }
+        const record = readUnknownRecord(entry);
+        if (record === null) return false;
+        active.add(record);
+        let valid = true;
+        for (const key in record) {
+          if (Object.hasOwn(record, key) && !validateEvidenceNode(record[key])) {
+            valid = false;
+            break;
+          }
+        }
+        active.delete(record);
+        if (valid) checked.add(record);
         return valid;
       }
       default:

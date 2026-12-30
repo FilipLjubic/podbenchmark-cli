@@ -47,23 +47,52 @@ const SUPPLIER_HOSTS = {
   readonly string[]
 >;
 
+const SUPPLIER_HOSTS_BY_ID = new Map<string, readonly string[]>(
+  Object.entries(SUPPLIER_HOSTS)
+);
+
+const SUPPLIER_HOST_SETS = {
+  customcat: new Set<string>(SUPPLIER_HOSTS.customcat),
+  fourthwall: new Set<string>(SUPPLIER_HOSTS.fourthwall),
+  gelato: new Set<string>(SUPPLIER_HOSTS.gelato),
+  printful: new Set<string>(SUPPLIER_HOSTS.printful),
+  printify: new Set<string>(SUPPLIER_HOSTS.printify),
+  prodigi: new Set<string>(SUPPLIER_HOSTS.prodigi),
+} satisfies Record<
+  (typeof SUPPLIER_OPTION_LINK_SUPPLIER_IDS)[number],
+  ReadonlySet<string>
+>;
+
+const SUPPLIER_ID_SET = new Set<string>(SUPPLIER_OPTION_LINK_SUPPLIER_IDS);
+const SELECTION_SET = new Set<string>(SUPPLIER_OPTION_LINK_SELECTIONS);
+const MARKET_CONTEXT_SET = new Set<string>(SUPPLIER_OPTION_LINK_MARKET_CONTEXTS);
+const EMPTY_HOSTNAMES: readonly string[] = [];
+
 /** The official hosts a supplier's option links open on; none for unreviewed suppliers. */
 export function supplierOptionLinkHostnames(
   supplierId: string
 ): readonly string[] {
-  const id = SUPPLIER_OPTION_LINK_SUPPLIER_IDS.find(
-    supplier => supplier === supplierId
-  );
-  return id ? SUPPLIER_HOSTS[id] : [];
+  return SUPPLIER_HOSTS_BY_ID.get(supplierId) ?? EMPTY_HOSTNAMES;
 }
 
 const GELATO_EDITOR_PATH = "/catalogue/print-file-editor;";
 
-function isOneOf<Value extends string>(
-  values: readonly Value[],
+function isSupplierOptionLinkSupplierId(
   candidate: unknown
-): candidate is Value {
-  return typeof candidate === "string" && values.some(value => value === candidate);
+): candidate is (typeof SUPPLIER_OPTION_LINK_SUPPLIER_IDS)[number] {
+  return typeof candidate === "string" && SUPPLIER_ID_SET.has(candidate);
+}
+
+function isSupplierOptionLinkSelection(
+  candidate: unknown
+): candidate is SupplierOptionLinkSelection {
+  return typeof candidate === "string" && SELECTION_SET.has(candidate);
+}
+
+function isSupplierOptionLinkMarketContext(
+  candidate: unknown
+): candidate is (typeof SUPPLIER_OPTION_LINK_MARKET_CONTEXTS)[number] {
+  return typeof candidate === "string" && MARKET_CONTEXT_SET.has(candidate);
 }
 
 /** Why a URL is not an official supplier destination, or null when it is. */
@@ -72,15 +101,19 @@ export function supplierOptionLinkUrlIssue(
   marketContext: SupplierOptionLinkTarget["marketContext"],
   value: string
 ): "url" | "marketContext" | null {
-  if (!URL.canParse(value)) return "url";
-  const url = new URL(value);
-  const allowedHosts: readonly string[] = SUPPLIER_HOSTS[supplierId];
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "url";
+  }
+  const allowedHosts = SUPPLIER_HOST_SETS[supplierId];
   if (
     url.protocol !== "https:" ||
     url.username ||
     url.password ||
     url.port ||
-    !allowedHosts.includes(url.hostname)
+    !allowedHosts.has(url.hostname)
   )
     return "url";
   if (
@@ -103,18 +136,18 @@ export function readSupplierOptionLinkTarget(
   const linkSupplier = record.supplierId;
   if (
     version !== 1 ||
-    !isOneOf(SUPPLIER_OPTION_LINK_SUPPLIER_IDS, linkSupplier) ||
+    !isSupplierOptionLinkSupplierId(linkSupplier) ||
     (supplierId !== undefined && linkSupplier !== supplierId) ||
     typeof url !== "string" ||
     url.length > SUPPLIER_OPTION_LINK_MAX_URL_LENGTH ||
     !Array.isArray(selected) ||
     typeof requiresLogin !== "boolean" ||
-    !isOneOf(SUPPLIER_OPTION_LINK_MARKET_CONTEXTS, marketContext)
+    !isSupplierOptionLinkMarketContext(marketContext)
   )
     return null;
   const choices: SupplierOptionLinkSelection[] = [];
   for (const item of selected) {
-    if (!isOneOf(SUPPLIER_OPTION_LINK_SELECTIONS, item)) return null;
+    if (!isSupplierOptionLinkSelection(item)) return null;
     choices.push(item);
   }
   if (choices.length === 0) return null;

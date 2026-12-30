@@ -1,10 +1,13 @@
 import {
   authorityFingerprint,
+  authorityFingerprintOfCanonicalJson,
   strictCanonicalJson,
   type FingerprintContract,
   type StrictJsonValue,
 } from "../kernel/authority-fingerprint.ts";
 import { compareUtf8Bytes } from "../kernel/canonical-order.ts";
+import { isBooleanValue } from "../kernel/primitives.ts";
+import { isTextValue } from "../kernel/text.ts";
 import { getRecordedFamilyRepresentativePolicy } from "./selected-configuration-family";
 import {
   isCanonicalAudienceEvidenceBlocked,
@@ -14,7 +17,10 @@ import {
   type RepresentativeOptionCategoryPolicy,
   type RepresentativeOptionTypicalValuePreference,
 } from "./representative-option-policy";
-import { resolveOrdinalSizeSortKey } from "../sizing/size-sort-policy";
+import {
+  compareRepresentativeStableKeys,
+  createTypicalChoiceComparer,
+} from "../quick-compare/typical-choice-rank";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 
 /**
@@ -117,11 +123,23 @@ export type RepresentativeOptionResult = {
   selectedStableKey: string | null;
   selectedTuple: RepresentativeOptionTupleValue[] | null;
   candidates: RepresentativeOptionCandidateEvidence[];
+  rankedEligibleOptionKeys?: string[];
   distinctMappedSupplierIds: string[];
   completeCandidateSupplierIds: string[];
   profileInventory: RepresentativeOptionProfileInventory;
   decisiveReasonCodes: string[];
   inputFingerprint: string;
+};
+
+type RepresentativeCandidateRankable = {
+  stableKey: string;
+  tuple: readonly RepresentativeOptionTupleValue[];
+  requiredAxesComplete: boolean;
+  hasUndeclaredAxes: boolean;
+  hasExcludedCompleteEvidence: boolean;
+  coveredSupplierIds: string[];
+  factors: RepresentativeOptionCandidateEvidence["factors"];
+  eligible: boolean;
 };
 
 export function deriveRepresentativeOption(input: {
@@ -132,33 +150,47 @@ export function deriveRepresentativeOption(input: {
   candidates: readonly RepresentativeOptionCandidateInput[];
   canonicalIdentity?: RepresentativeOptionCanonicalIdentity;
   profileInventory?: RepresentativeOptionProfileInventory;
+  includeCandidateDiagnostics?: boolean;
+  includeInputFingerprint?: boolean;
 }): RepresentativeOptionResult {
-  input = { ...input, policy: representativePolicyForCanonical(input.policy, input.canonicalIdentity) };
+  const includeCandidateDiagnostics = input.includeCandidateDiagnostics === true;
+  const includeInputFingerprint =
+    input.includeInputFingerprint ?? includeCandidateDiagnostics;
+  input = {
+    ...input,
+    policy: representativePolicyForCanonical(
+      input.policy,
+      input.canonicalIdentity
+    ),
+  };
   if (isCanonicalAudienceEvidenceBlocked(input.policy)) {
     input = { ...input, candidates: [] };
   }
-  const evidenceCandidates =
-    input.policy?.readiness.status === "ready"
-      ? buildRepresentativeCandidates(input.candidates, input.policy)
-      : undefined;
-  const setup = readRepresentativeOptionSetup(input, evidenceCandidates);
-  if (!input.policy) {
+  const policy = input.policy;
+  const setup = readRepresentativeOptionSetup({
+    ...input,
+    includeInputFingerprint,
+  });
+  if (!policy) {
     return buildRepresentativeEmptyResult(setup, {
       reasonCode: "category-policy-missing",
       status: "policy-not-ready",
     });
   }
 
-  const policy = input.policy;
-  const candidates = evidenceCandidates ?? [];
-
   if (policy.readiness.status !== "ready") {
     return buildRepresentativeEmptyResult(setup, {
       reasonCode: policy.readiness.reasonCode,
       status: policy.readiness.status,
-      candidates,
     });
   }
+
+  const evidenceCandidates = includeCandidateDiagnostics
+    ? buildRepresentativeCandidates(input.candidates, policy)
+    : undefined;
+  const coreCandidates = includeCandidateDiagnostics
+    ? undefined
+    : buildRepresentativeCandidateCores(input.candidates, policy);
 
   if (
     policy.canonicalEligibility?.kind === "verified-branded-identity" &&
@@ -167,14 +199,16 @@ export function deriveRepresentativeOption(input: {
     return buildRepresentativeEmptyResult(setup, {
       reasonCode: policy.canonicalEligibility.reasonCode,
       status: "evidence-blocked",
-      candidates,
+      candidates: evidenceCandidates ?? [],
     });
   }
 
-  const { completeCandidates, completeCandidateSupplierIds } =
-    readCompleteRepresentativeCandidates(candidates, policy);
+  const ranked = evidenceCandidates ?? coreCandidates ?? [];
+  const candidates = evidenceCandidates ?? [];
+  const { completeCount, completeCandidateSupplierIds } =
+    readCompleteRepresentativeCandidates(ranked, policy);
 
-  if (candidates.length === 0) {
+  if (ranked.length === 0) {
     return buildRepresentativeEmptyResult(setup, {
       ...resolveRepresentativeNoCandidatesOutcome(policy, setup.profileInventory),
       candidates,
@@ -182,7 +216,7 @@ export function deriveRepresentativeOption(input: {
     });
   }
 
-  if (completeCandidates.length === 0) {
+  if (completeCount === 0) {
     return buildRepresentativeEmptyResult(setup, {
       reasonCode: "complete-representative-profile-evidence-missing",
       status: "evidence-blocked",
@@ -191,21 +225,59 @@ export function deriveRepresentativeOption(input: {
     });
   }
 
-  const selected = candidates.find(candidate => candidate.eligible) ?? null;
+  const selected = ranked.find(candidate => candidate.eligible) ?? null;
   if (!selected) {
     return buildRepresentativeNoSharedResult(setup, {
-      policy,
       candidates,
       completeCandidateSupplierIds,
+      hasCompleteExcludedCandidate: hasCompleteExcludedCandidateInRanked(
+        ranked,
+        evidenceCandidates,
+        policy
+      ),
     });
   }
 
+  const rankedEligibleOptionKeys = ranked
+    .filter(candidate => candidate.eligible)
+    .map(candidate => candidate.stableKey);
+  const selectedEvidence = evidenceCandidates?.find(
+    candidate => candidate.eligible
+  );
+  const selectedTuple = selectedEvidence
+    ? selectedEvidence.tuple
+    : sortTuple(
+        selected.tuple,
+        new Map(policy.stableTupleOrder.map((field, index) => [field, index]))
+      );
+
   return buildRepresentativeSelectedResult(setup, {
     selected,
+    selectedTuple,
+    ranked,
     candidates,
+    rankedEligibleOptionKeys,
     completeCandidateSupplierIds,
     typicalValuePreferences: policy.typicalValuePreferences,
   });
+}
+
+function hasCompleteExcludedCandidateInRanked(
+  ranked: readonly (
+    | RepresentativeOptionCandidateEvidence
+    | RepresentativeCandidateRankable
+  )[],
+  evidenceCandidates: readonly RepresentativeOptionCandidateEvidence[] | undefined,
+  policy: RepresentativeOptionCategoryPolicy
+): boolean {
+  if (evidenceCandidates) {
+    return hasExcludedCompleteEvidenceCandidate(evidenceCandidates, policy);
+  }
+  return ranked.some(
+    candidate =>
+      "hasExcludedCompleteEvidence" in candidate &&
+      candidate.hasExcludedCompleteEvidence
+  );
 }
 
 type RepresentativeOptionSetup = {
@@ -222,18 +294,16 @@ type RepresentativeOptionSetup = {
   readonly inputFingerprint: string;
 };
 
-function readRepresentativeOptionSetup(
-  input: {
-    canonicalId: string;
-    categorySlug: string;
-    policy: RepresentativeOptionCategoryPolicy | null;
-    mappedSupplierIds: readonly string[];
-    candidates: readonly RepresentativeOptionCandidateInput[];
-    canonicalIdentity?: RepresentativeOptionCanonicalIdentity;
-    profileInventory?: RepresentativeOptionProfileInventory;
-  },
-  evidenceCandidates?: readonly RepresentativeOptionCandidateEvidence[]
-): RepresentativeOptionSetup {
+function readRepresentativeOptionSetup(input: {
+  canonicalId: string;
+  categorySlug: string;
+  policy: RepresentativeOptionCategoryPolicy | null;
+  mappedSupplierIds: readonly string[];
+  candidates: readonly RepresentativeOptionCandidateInput[];
+  canonicalIdentity?: RepresentativeOptionCanonicalIdentity;
+  profileInventory?: RepresentativeOptionProfileInventory;
+  includeInputFingerprint: boolean;
+}): RepresentativeOptionSetup {
   const mappedSupplierIds = uniqueSorted(input.mappedSupplierIds);
   const policyId = input.policy?.id ?? "unconfigured-representative-option";
   const policyVersion = input.policy?.version ?? "0";
@@ -243,17 +313,19 @@ function readRepresentativeOptionSetup(
     productCount: 0,
     multiProfileProductCount: 0,
   };
-  const inputFingerprint = buildFingerprint({
-    canonicalId: input.canonicalId,
-    categorySlug: input.categorySlug,
-    policyId,
-    policyVersion,
-    stableTupleOrder: input.policy?.stableTupleOrder ?? [],
-    canonicalIdentity: fingerprintCanonicalIdentity,
-    profileInventory,
-    mappedSupplierIds,
-    candidates: evidenceCandidates ?? input.candidates,
-  });
+  const inputFingerprint = input.includeInputFingerprint
+    ? buildFingerprint({
+        canonicalId: input.canonicalId,
+        categorySlug: input.categorySlug,
+        policyId,
+        policyVersion,
+        stableTupleOrder: input.policy?.stableTupleOrder ?? [],
+        canonicalIdentity: fingerprintCanonicalIdentity,
+        profileInventory,
+        mappedSupplierIds,
+        candidates: input.candidates,
+      })
+    : "";
 
   return {
     input,
@@ -318,101 +390,217 @@ function readRepresentativeCandidatePolicyContext(
   };
 }
 
-function tupleValueKey(value: RepresentativeOptionTupleValue): string {
-  return `${value.field}\u0000${value.normalizedValue}`;
+type CoverageCandidate = {
+  tuple: readonly RepresentativeOptionTupleValue[];
+  coveredSupplierIds: readonly string[];
+  factors: RepresentativeOptionCandidateEvidence["factors"];
+};
+
+type IndexedCoverage<T> = {
+  readonly candidate: T;
+  readonly keys: readonly number[];
+  peers: IndexedCoverage<T>[] | null;
+};
+
+const TUPLE_NODE_RADIX = 0x4000000;
+
+function createTupleKeyReader() {
+  const keysByField = new Map<string, Map<string, number>>();
+  const slots: { field: string; keys: Map<string, number> }[] = [];
+  let keyCount = 0;
+  const readFieldKeys = (field: string, position: number) => {
+    const slot = slots[position];
+    if (slot?.field === field) return slot.keys;
+    let keys = keysByField.get(field);
+    if (!keys) keysByField.set(field, (keys = new Map()));
+    slots[position] = { field, keys };
+    return keys;
+  };
+  return {
+    readKeyCount: () => keyCount,
+    readKeys(tuple: readonly RepresentativeOptionTupleValue[]): number[] {
+      const keys: number[] = [];
+      for (let position = 0; position < tuple.length; position += 1) {
+        const entry = tuple[position];
+        if (!entry) continue;
+        const fieldKeys = readFieldKeys(entry.field, position);
+        let key = fieldKeys.get(entry.normalizedValue);
+        if (key === undefined) {
+          key = keyCount += 1;
+          fieldKeys.set(entry.normalizedValue, key);
+        }
+        let index = keys.length;
+        while (index > 0 && (keys[index - 1] ?? 0) > key) index -= 1;
+        if (index > 0 && keys[index - 1] === key) continue;
+        if (index === keys.length) keys.push(key);
+        else keys.splice(index, 0, key);
+      }
+      return keys;
+    },
+  };
 }
 
-function withCompatibleSupplierCoverage(
-  candidates: readonly RepresentativeOptionCandidateEvidence[]
-): RepresentativeOptionCandidateEvidence[] {
-  if (candidates.length <= 1) return [...candidates];
-  type IndexedCandidate = {
-    candidate: RepresentativeOptionCandidateEvidence;
-    keySet: Set<string>;
-    signature: string;
+function createTupleNodeReader(
+  keyCount: number
+): (keys: readonly number[]) => number {
+  const radix = keyCount + 1;
+  const nodeByEdge = new Map<number, number>();
+  const step = (node: number, chunk: number): number => {
+    const edge = node * TUPLE_NODE_RADIX + chunk;
+    let next = nodeByEdge.get(edge);
+    if (next === undefined) {
+      next = nodeByEdge.size + 1;
+      nodeByEdge.set(edge, next);
+    }
+    return next;
   };
-  const indexed: IndexedCandidate[] = [];
-  const bySignature = new Map<string, RepresentativeOptionCandidateEvidence[]>();
-  const containing = new Map<string, IndexedCandidate[]>();
-  let maxKeyCount = 0;
-
-  for (const candidate of candidates) {
-    const keySet = new Set(candidate.tuple.map(tupleValueKey));
-    const signature = JSON.stringify([...keySet].sort());
-    const entry: IndexedCandidate = { candidate, keySet, signature };
-    indexed.push(entry);
-    if (keySet.size > maxKeyCount) maxKeyCount = keySet.size;
-    const same = bySignature.get(signature);
-    if (same) same.push(candidate);
-    else bySignature.set(signature, [candidate]);
-    for (const key of keySet) {
-      const bucket = containing.get(key);
-      if (bucket) bucket.push(entry);
-      else containing.set(key, [entry]);
+  return keys => {
+    let node = 0;
+    let chunk = 0;
+    for (const key of keys) {
+      const extended = chunk * radix + key;
+      if (extended < TUPLE_NODE_RADIX) {
+        chunk = extended;
+        continue;
+      }
+      node = step(node, chunk);
+      chunk = key;
     }
+    return chunk === 0 ? node : step(node, chunk);
+  };
+}
+
+function indexCoverageCandidates<T extends CoverageCandidate>(
+  candidates: readonly T[]
+): IndexedCoverage<T>[] {
+  const { readKeys, readKeyCount } = createTupleKeyReader();
+  const indexed = candidates.map(
+    (candidate): IndexedCoverage<T> => ({
+      candidate,
+      keys: readKeys(candidate.tuple),
+      peers: null,
+    })
+  );
+  const readNode = createTupleNodeReader(readKeyCount());
+  const firstByNode: (IndexedCoverage<T> | undefined)[] = [];
+  for (const entry of indexed) {
+    const node = readNode(entry.keys);
+    const first = firstByNode[node];
+    if (!first) {
+      firstByNode[node] = entry;
+      continue;
+    }
+    first.peers ??= [first];
+    first.peers.push(entry);
+    entry.peers = first.peers;
   }
+  return indexed;
+}
 
+function containsEveryKey(
+  container: readonly number[],
+  keys: readonly number[]
+): boolean {
+  let position = 0;
+  for (const key of keys) {
+    while (position < container.length && (container[position] ?? 0) < key) {
+      position += 1;
+    }
+    if (container[position] !== key) return false;
+    position += 1;
+  }
+  return true;
+}
+
+function createFullerCandidateReader<T>(
+  indexed: readonly IndexedCoverage<T>[]
+): (entry: IndexedCoverage<T>) => readonly IndexedCoverage<T>[] {
+  const maxKeyCount = indexed.reduce(
+    (count, entry) => Math.max(count, entry.keys.length),
+    0
+  );
+  const containing = new Map<number, IndexedCoverage<T>[]>();
+  let hasShorterEntry = false;
+  for (const entry of indexed) {
+    if (entry.keys.length === maxKeyCount) continue;
+    hasShorterEntry = true;
+    for (const key of entry.keys) containing.set(key, []);
+  }
+  if (!hasShorterEntry) return () => [];
+  for (const entry of indexed) {
+    for (const key of entry.keys) containing.get(key)?.push(entry);
+  }
+  return entry => {
+    if (entry.keys.length === maxKeyCount) return [];
+    let pool = indexed;
+    for (const key of entry.keys) {
+      const bucket = containing.get(key);
+      if (bucket && bucket.length < pool.length) pool = bucket;
+    }
+    return pool.filter(
+      other =>
+        other.keys.length > entry.keys.length &&
+        containsEveryKey(other.keys, entry.keys)
+    );
+  };
+}
+
+function withCompatibleSupplierCoverage<T extends CoverageCandidate>(
+  candidates: readonly T[],
+  mutateInPlace = false
+): T[] {
+  if (candidates.length <= 1) return [...candidates];
+  const indexed = indexCoverageCandidates(candidates);
+  const readFullerCandidates = createFullerCandidateReader(indexed);
   return indexed.map(entry => {
-    const same = bySignature.get(entry.signature) ?? [entry.candidate];
-    if (entry.keySet.size === maxKeyCount && same.length === 1) {
-      return entry.candidate;
-    }
+    const { candidate, peers } = entry;
+    const fuller = readFullerCandidates(entry);
+    if (peers === null && fuller.length === 0) return candidate;
     const suppliers = new Set<string>();
-    for (const peer of same) {
-      for (const id of peer.coveredSupplierIds) suppliers.add(id);
+    for (const covering of [peers ?? [entry], fuller]) {
+      for (const other of covering) {
+        for (const id of other.candidate.coveredSupplierIds) suppliers.add(id);
+      }
     }
-    if (entry.keySet.size < maxKeyCount) {
-      let pool: readonly IndexedCandidate[] = indexed;
-      for (const key of entry.keySet) {
-        const bucket = containing.get(key);
-        if (bucket && bucket.length < pool.length) pool = bucket;
-      }
-      for (const other of pool) {
-        if (other.keySet.size <= entry.keySet.size) continue;
-        let matches = true;
-        for (const key of entry.keySet) {
-          if (!other.keySet.has(key)) {
-            matches = false;
-            break;
-          }
-        }
-        if (matches) {
-          for (const id of other.candidate.coveredSupplierIds) suppliers.add(id);
-        }
-      }
+    if (mutateInPlace) {
+      candidate.factors.compatibleSupplierCoverage = suppliers.size;
+      return candidate;
     }
     return {
-      ...entry.candidate,
+      ...candidate,
       factors: {
-        ...entry.candidate.factors,
+        ...candidate.factors,
         compatibleSupplierCoverage: suppliers.size,
       },
     };
   });
 }
 
-function buildRepresentativeCandidates(
-  candidates: readonly RepresentativeOptionCandidateInput[],
-  policy: RepresentativeOptionCategoryPolicy
-): RepresentativeOptionCandidateEvidence[] {
-  const context = readRepresentativeCandidatePolicyContext(policy);
-  return withCompatibleSupplierCoverage(
-    candidates.map(candidate => buildCandidateEvidence({ candidate, context }))
-  )
-    .map(evidence => ({
-      evidence,
-      typicalChoiceRank: readRepresentativeTypicalChoiceRank(
-        policy.typicalValuePreferences,
-        evidence.tuple
-      ),
-    }))
+function rankRepresentativeCandidates<
+  T extends {
+    stableKey: string;
+    tuple: readonly RepresentativeOptionTupleValue[];
+    coveredSupplierIds: readonly string[];
+    factors: RepresentativeOptionCandidateEvidence["factors"];
+    eligible: boolean;
+  },
+>(
+  candidates: readonly T[],
+  policy: RepresentativeOptionCategoryPolicy,
+  mutateInPlace = false
+): T[] {
+  const covered = withCompatibleSupplierCoverage(candidates, mutateInPlace);
+  if (covered.length <= 1) return covered;
+  const compareTypicalChoices = createTypicalChoiceComparer(
+    policy.typicalValuePreferences,
+    covered.map(evidence => evidence.tuple)
+  );
+  return covered
+    .map((evidence, position) => ({ evidence, position }))
     .sort(
       (left, right) =>
         compareCandidateEvidence(left.evidence, right.evidence) ||
-        compareRepresentativeTypicalChoiceRanks(
-          left.typicalChoiceRank,
-          right.typicalChoiceRank
-        ) ||
+        compareTypicalChoices(left.position, right.position) ||
         compareRepresentativeStableKeys(
           left.evidence.stableKey,
           right.evidence.stableKey
@@ -421,29 +609,101 @@ function buildRepresentativeCandidates(
     .map(entry => entry.evidence);
 }
 
+function readLastTupleValue(
+  tuple: readonly RepresentativeOptionTupleValue[],
+  field: string
+): string | undefined {
+  for (let index = tuple.length - 1; index >= 0; index -= 1) {
+    const entry = tuple[index];
+    if (entry?.field === field) return entry.normalizedValue;
+  }
+  return undefined;
+}
+
+function buildRepresentativeCandidates(
+  candidates: readonly RepresentativeOptionCandidateInput[],
+  policy: RepresentativeOptionCategoryPolicy
+): RepresentativeOptionCandidateEvidence[] {
+  const context = readRepresentativeCandidatePolicyContext(policy);
+  const readCompleteSupport = createCompleteSupportReader();
+  return rankRepresentativeCandidates(
+    candidates.map(candidate =>
+      buildCandidateEvidence({ candidate, context, readCompleteSupport })
+    ),
+    policy
+  );
+}
+
+function buildRepresentativeCandidateCores(
+  candidates: readonly RepresentativeOptionCandidateInput[],
+  policy: RepresentativeOptionCategoryPolicy
+): RepresentativeCandidateRankable[] {
+  const context = readRepresentativeCandidatePolicyContext(policy);
+  const readCompleteSupport = createCompleteSupportReader();
+  return rankRepresentativeCandidates(
+    candidates.map(candidate =>
+      buildCandidateCore({ candidate, context, readCompleteSupport })
+    ),
+    policy,
+    true
+  );
+}
+
 function readCompleteRepresentativeCandidates(
-  candidates: readonly RepresentativeOptionCandidateEvidence[],
+  candidates: readonly (
+    | RepresentativeOptionCandidateEvidence
+    | RepresentativeCandidateRankable
+  )[],
   policy: RepresentativeOptionCategoryPolicy
 ): {
-  completeCandidates: RepresentativeOptionCandidateEvidence[];
+  completeCount: number;
   completeCandidateSupplierIds: string[];
 } {
-  const completeCandidates = candidates.filter(
-    candidate =>
+  const minimumTupleAxisCount = policy.minimumTupleAxisCount ?? 1;
+  const supplierIds = new Set<string>();
+  let completeCount = 0;
+  for (const candidate of candidates) {
+    const hasUndeclaredAxes =
+      "hasUndeclaredAxes" in candidate
+        ? candidate.hasUndeclaredAxes
+        : candidate.undeclaredAxes.length > 0;
+    const completeSuppliers =
+      "completeEvidenceSupplierIds" in candidate
+        ? candidate.completeEvidenceSupplierIds
+        : candidate.coveredSupplierIds;
+    if (
       candidate.requiredAxesComplete &&
-      candidate.undeclaredAxes.length === 0 &&
-      candidate.tuple.length >= (policy.minimumTupleAxisCount ?? 1) &&
-      candidate.completeEvidenceSupplierIds.length > 0
-  );
+      !hasUndeclaredAxes &&
+      candidate.tuple.length >= minimumTupleAxisCount &&
+      completeSuppliers.length > 0
+    ) {
+      completeCount += 1;
+      for (const supplierId of completeSuppliers) {
+        supplierIds.add(supplierId);
+      }
+    }
+  }
 
   return {
-    completeCandidates,
-    completeCandidateSupplierIds: uniqueSorted(
-      completeCandidates.flatMap(
-        candidate => candidate.completeEvidenceSupplierIds
-      )
-    ),
+    completeCount,
+    completeCandidateSupplierIds: [...supplierIds].sort(compareDefaultLocale),
   };
+}
+
+function hasExcludedCompleteEvidenceCandidate(
+  candidates: readonly RepresentativeOptionCandidateEvidence[],
+  policy: RepresentativeOptionCategoryPolicy
+): boolean {
+  const exclusionReasonCodes = new Set(
+    policy.implicitDefaultExclusions.map(exclusion => exclusion.reasonCode)
+  );
+  return candidates.some(
+    candidate =>
+      candidate.completeEvidenceSupplierIds.length > 0 &&
+      candidate.reasonCodes.some(reasonCode =>
+        exclusionReasonCodes.has(reasonCode)
+      )
+  );
 }
 
 function resolveRepresentativeNoCandidatesOutcome(
@@ -474,22 +734,11 @@ function resolveRepresentativeNoCandidatesOutcome(
 function buildRepresentativeNoSharedResult(
   setup: RepresentativeOptionSetup,
   input: {
-    policy: RepresentativeOptionCategoryPolicy;
     candidates: RepresentativeOptionCandidateEvidence[];
     completeCandidateSupplierIds: string[];
+    hasCompleteExcludedCandidate: boolean;
   }
 ): RepresentativeOptionResult {
-  const exclusionReasonCodes = new Set(
-    input.policy.implicitDefaultExclusions.map(exclusion => exclusion.reasonCode)
-  );
-  const hasCompleteExcludedCandidate = input.candidates.some(
-    candidate =>
-      candidate.completeEvidenceSupplierIds.length > 0 &&
-      candidate.reasonCodes.some(reasonCode =>
-        exclusionReasonCodes.has(reasonCode)
-      )
-  );
-
   return {
     canonicalId: setup.input.canonicalId,
     categorySlug: setup.input.categorySlug,
@@ -500,11 +749,12 @@ function buildRepresentativeNoSharedResult(
     selectedStableKey: null,
     selectedTuple: null,
     candidates: input.candidates,
+    rankedEligibleOptionKeys: [],
     distinctMappedSupplierIds: setup.mappedSupplierIds,
     completeCandidateSupplierIds: input.completeCandidateSupplierIds,
     profileInventory: setup.profileInventory,
     decisiveReasonCodes: [
-      hasCompleteExcludedCandidate
+      input.hasCompleteExcludedCandidate
         ? "complete-candidates-excluded-from-implicit-default"
         : "no-eligible-representative-candidate",
     ],
@@ -515,8 +765,16 @@ function buildRepresentativeNoSharedResult(
 function buildRepresentativeSelectedResult(
   setup: RepresentativeOptionSetup,
   input: {
-    selected: RepresentativeOptionCandidateEvidence;
+    selected:
+      | RepresentativeOptionCandidateEvidence
+      | RepresentativeCandidateRankable;
+    selectedTuple: RepresentativeOptionTupleValue[];
+    ranked: readonly (
+      | RepresentativeOptionCandidateEvidence
+      | RepresentativeCandidateRankable
+    )[];
     candidates: RepresentativeOptionCandidateEvidence[];
+    rankedEligibleOptionKeys: string[];
     completeCandidateSupplierIds: string[];
     typicalValuePreferences:
       | readonly RepresentativeOptionTypicalValuePreference[]
@@ -534,14 +792,15 @@ function buildRepresentativeSelectedResult(
         ? "single-supplier-selected"
         : "selected",
     selectedStableKey: input.selected.stableKey,
-    selectedTuple: input.selected.tuple,
+    selectedTuple: input.selectedTuple,
     candidates: input.candidates,
+    rankedEligibleOptionKeys: input.rankedEligibleOptionKeys,
     distinctMappedSupplierIds: setup.mappedSupplierIds,
     completeCandidateSupplierIds: input.completeCandidateSupplierIds,
     profileInventory: setup.profileInventory,
     decisiveReasonCodes: decisiveReasons(
       input.selected,
-      input.candidates,
+      input.ranked,
       input.typicalValuePreferences
     ),
     inputFingerprint: setup.inputFingerprint,
@@ -556,6 +815,7 @@ function buildRepresentativeSelectedResult(
 export function verifyRepresentativeOptionInputFingerprint(
   result: RepresentativeOptionResult
 ): boolean {
+  if (!result.inputFingerprint) return false;
   const policy = representativePolicyForCanonical(
     result.policyId === "unconfigured-representative-option" &&
     result.policyVersion === "0"
@@ -583,6 +843,8 @@ export function verifyRepresentativeOptionInputFingerprint(
       support: candidate.support,
       marketCoverage: candidate.factors.marketCoverage,
     })),
+    includeCandidateDiagnostics: true,
+    includeInputFingerprint: true,
   });
 
   return (
@@ -663,6 +925,7 @@ function emptyResult(input: {
     selectedStableKey: null,
     selectedTuple: null,
     candidates: input.candidates ?? [],
+    rankedEligibleOptionKeys: [],
     distinctMappedSupplierIds: input.mappedSupplierIds,
     completeCandidateSupplierIds: input.completeCandidateSupplierIds ?? [],
     profileInventory: input.profileInventory,
@@ -671,33 +934,196 @@ function emptyResult(input: {
   };
 }
 
+let defaultLocaleCollator: Intl.Collator | undefined;
+
+function compareDefaultLocale(left: string, right: string): number {
+  defaultLocaleCollator ??= new Intl.Collator();
+  return defaultLocaleCollator.compare(left, right);
+}
+
+function readCandidateAxisFlags(
+  tuple: readonly RepresentativeOptionTupleValue[],
+  context: RepresentativeCandidatePolicyContext
+): { hasUndeclaredAxes: boolean; requiredAxesComplete: boolean } {
+  let hasUndeclaredAxes = false;
+  for (const entry of tuple) {
+    if (entry && !context.declaredAxes.has(entry.field)) {
+      hasUndeclaredAxes = true;
+      break;
+    }
+  }
+  let requiredAxesComplete = true;
+  for (const field of context.requiredAxisFields) {
+    if (!readLastTupleValue(tuple, field)?.trim()) {
+      requiredAxesComplete = false;
+      break;
+    }
+  }
+  return { hasUndeclaredAxes, requiredAxesComplete };
+}
+
+function isCandidateExcluded(
+  tuple: readonly RepresentativeOptionTupleValue[],
+  support: readonly RepresentativeOptionSupportInput[],
+  context: RepresentativeCandidatePolicyContext
+): boolean {
+  for (const exclusion of context.implicitDefaultExclusions) {
+    if (
+      exclusion.normalizedValues.includes(
+        readLastTupleValue(tuple, exclusion.field) ?? ""
+      )
+    ) {
+      return true;
+    }
+  }
+  if (!context.requireSupplierProductSize) return false;
+  const size = readLastTupleValue(tuple, "size");
+  return (
+    support.length === 0 ||
+    support.some(entry => !hasOwnedSupplierSize(size, entry.productId))
+  );
+}
+
+type CompleteSupport = {
+  coveredSupplierIds: string[];
+  supportingProfileCount: number;
+};
+
+type SupplierSupportMark = { readonly supplierId: string; read: number };
+
+type ProductSupportMark = {
+  readonly supplier: SupplierSupportMark;
+  readonly next: ProductSupportMark | undefined;
+  read: number;
+};
+
+function createCompleteSupportReader(): (
+  support: readonly RepresentativeOptionSupportInput[]
+) => CompleteSupport {
+  const markByProductId = new Map<string, ProductSupportMark>();
+  const markBySupplierId = new Map<string, SupplierSupportMark>();
+  let read = 0;
+  const readProductMark = (
+    supplierId: string,
+    productId: string
+  ): ProductSupportMark => {
+    const first = markByProductId.get(productId);
+    for (let mark = first; mark; mark = mark.next) {
+      if (mark.supplier.supplierId === supplierId) return mark;
+    }
+    let supplier = markBySupplierId.get(supplierId);
+    if (!supplier) {
+      supplier = { supplierId, read: 0 };
+      markBySupplierId.set(supplierId, supplier);
+    }
+    const mark: ProductSupportMark = { supplier, next: first, read: 0 };
+    markByProductId.set(productId, mark);
+    return mark;
+  };
+  return support => {
+    read += 1;
+    const coveredSupplierIds: string[] = [];
+    let supportingProfileCount = 0;
+    for (const entry of support) {
+      if (!entry.profileEvidenceComplete) continue;
+      const mark = readProductMark(entry.supplierId, entry.productId);
+      if (mark.read === read) continue;
+      mark.read = read;
+      supportingProfileCount += 1;
+      if (mark.supplier.read === read) continue;
+      mark.supplier.read = read;
+      coveredSupplierIds.push(entry.supplierId);
+    }
+    return { coveredSupplierIds, supportingProfileCount };
+  };
+}
+
+function buildCandidateCore(input: {
+  candidate: RepresentativeOptionCandidateInput;
+  context: RepresentativeCandidatePolicyContext;
+  readCompleteSupport: ReturnType<typeof createCompleteSupportReader>;
+}): RepresentativeCandidateRankable {
+  const context = input.context;
+  const tuple = input.candidate.tuple;
+  const { hasUndeclaredAxes, requiredAxesComplete } = readCandidateAxisFlags(
+    tuple,
+    context
+  );
+  const excluded = isCandidateExcluded(tuple, input.candidate.support, context);
+  const { coveredSupplierIds, supportingProfileCount } =
+    input.readCompleteSupport(input.candidate.support);
+  const eligible =
+    requiredAxesComplete &&
+    !hasUndeclaredAxes &&
+    tuple.length >= context.minimumTupleAxisCount &&
+    !excluded &&
+    coveredSupplierIds.length > 0;
+
+  return {
+    stableKey: input.candidate.stableKey,
+    tuple,
+    requiredAxesComplete,
+    hasUndeclaredAxes,
+    hasExcludedCompleteEvidence: excluded && coveredSupplierIds.length > 0,
+    coveredSupplierIds,
+    factors: {
+      distinctSupplierCoverage: coveredSupplierIds.length,
+      compatibleSupplierCoverage: coveredSupplierIds.length,
+      marketCoverage: input.candidate.marketCoverage ?? 0,
+      supportingProfileCount,
+      stableKey: input.candidate.stableKey,
+    },
+    eligible,
+  };
+}
+
 function buildCandidateEvidence(input: {
   candidate: RepresentativeOptionCandidateInput;
   context: RepresentativeCandidatePolicyContext;
+  readCompleteSupport: ReturnType<typeof createCompleteSupportReader>;
 }): RepresentativeOptionCandidateEvidence {
   const context = input.context;
-  const valuesByField = new Map(
-    input.candidate.tuple.map(value => [value.field, value.normalizedValue])
-  );
-  const missingRequiredAxes = context.requiredAxisFields.filter(
-    field => !valuesByField.get(field)?.trim()
-  );
-  const undeclaredAxes = [...valuesByField.keys()]
-    .filter(field => !context.declaredAxes.has(field))
-    .sort((left, right) => left.localeCompare(right));
-  const exclusionReasonCodes = context.implicitDefaultExclusions.flatMap(
-    exclusion =>
+  const tuple = input.candidate.tuple;
+  const valuesByField = new Map<string, string>();
+  const undeclaredAxes: string[] = [];
+  for (let i = 0; i < tuple.length; i += 1) {
+    const entry = tuple[i];
+    if (!entry) continue;
+    valuesByField.set(entry.field, entry.normalizedValue);
+    if (!context.declaredAxes.has(entry.field)) {
+      undeclaredAxes.push(entry.field);
+    }
+  }
+  if (undeclaredAxes.length > 1) undeclaredAxes.sort(compareDefaultLocale);
+  const missingRequiredAxes: string[] = [];
+  for (let i = 0; i < context.requiredAxisFields.length; i += 1) {
+    const field = context.requiredAxisFields[i];
+    if (field !== undefined && !valuesByField.get(field)?.trim()) {
+      missingRequiredAxes.push(field);
+    }
+  }
+  const exclusionReasonCodes: string[] = [];
+  for (let i = 0; i < context.implicitDefaultExclusions.length; i += 1) {
+    const exclusion = context.implicitDefaultExclusions[i];
+    if (!exclusion) continue;
+    if (
       exclusion.normalizedValues.includes(
         valuesByField.get(exclusion.field) ?? ""
       )
-        ? [exclusion.reasonCode]
-        : []
-  );
-  if (context.requireSupplierProductSize && (!input.candidate.support.length || input.candidate.support.some(support => !hasOwnedSupplierSize(valuesByField.get("size"), support.productId)))) exclusionReasonCodes.push("supplier-product-size-required");
-  const supportBySupplier = readSupportCoverageBySupplier(
-    input.candidate.support
-  );
-  const supportingProfiles = readSupportingProfileEvidence(
+    ) {
+      exclusionReasonCodes.push(exclusion.reasonCode);
+    }
+  }
+  if (
+    context.requireSupplierProductSize &&
+    (!input.candidate.support.length ||
+      input.candidate.support.some(
+        support => !hasOwnedSupplierSize(valuesByField.get("size"), support.productId)
+      ))
+  ) {
+    exclusionReasonCodes.push("supplier-product-size-required");
+  }
+  const { supportingProfileCount } = input.readCompleteSupport(
     input.candidate.support
   );
   const {
@@ -706,7 +1132,7 @@ function buildCandidateEvidence(input: {
     coveredSupplierIds,
     completeEvidenceSupplierIds,
     incompleteEvidenceSupplierIds,
-  } = readSupplierCoverageGroups(supportBySupplier);
+  } = readSupplierCoverageGroups(readSupportCoverage(input.candidate.support));
   const requiredAxesComplete = missingRequiredAxes.length === 0;
   const minimumTupleAxisCount = context.minimumTupleAxisCount;
   const eligible = isRepresentativeCandidateEligible({
@@ -714,7 +1140,7 @@ function buildCandidateEvidence(input: {
     undeclaredAxes,
     exclusionReasonCodes,
     coveredSupplierIds,
-    tupleLength: input.candidate.tuple.length,
+    tupleLength: tuple.length,
     minimumTupleAxisCount,
   });
   const reasonCodes = buildRepresentativeCandidateReasonCodes({
@@ -723,16 +1149,14 @@ function buildCandidateEvidence(input: {
     exclusionReasonCodes,
     incompleteEvidenceSupplierIds,
     coveredSupplierIds,
-    tupleLength: input.candidate.tuple.length,
+    tupleLength: tuple.length,
     minimumTupleAxisCount,
   });
 
   return {
     stableKey: input.candidate.stableKey,
-    tuple: sortTuple(input.candidate.tuple, context.stableTupleOrderIndex),
-    support: [...input.candidate.support].sort((left, right) =>
-      supportKey(left).localeCompare(supportKey(right))
-    ),
+    tuple: sortTuple(tuple, context.stableTupleOrderIndex),
+    support: sortSupportEntries(input.candidate.support),
     requiredAxesComplete,
     missingRequiredAxes,
     undeclaredAxes,
@@ -745,7 +1169,7 @@ function buildCandidateEvidence(input: {
       distinctSupplierCoverage: coveredSupplierIds.length,
       compatibleSupplierCoverage: coveredSupplierIds.length,
       marketCoverage: input.candidate.marketCoverage ?? 0,
-      supportingProfileCount: supportingProfiles.size,
+      supportingProfileCount,
       stableKey: input.candidate.stableKey,
     },
     eligible,
@@ -760,51 +1184,33 @@ type RepresentativeOptionSupportCoverage = {
   equivalentComplete: boolean;
 };
 
-function readSupportCoverageBySupplier(
+function readSupportCoverage(
   support: readonly RepresentativeOptionSupportInput[]
 ): Map<string, RepresentativeOptionSupportCoverage> {
   const supportBySupplier = new Map<
     string,
     RepresentativeOptionSupportCoverage
   >();
-
   for (const entry of support) {
-    const current = supportBySupplier.get(entry.supplierId) ?? {
-      exact: false,
-      equivalent: false,
-      exactComplete: false,
-      equivalentComplete: false,
-    };
-    current.exact ||= entry.matchKind === "exact";
-    current.equivalent ||= entry.matchKind === "equivalent";
-    current.exactComplete ||=
-      entry.matchKind === "exact" && entry.profileEvidenceComplete;
-    current.equivalentComplete ||=
-      entry.matchKind === "equivalent" && entry.profileEvidenceComplete;
-    supportBySupplier.set(entry.supplierId, current);
-  }
-
-  return supportBySupplier;
-}
-
-function readSupportingProfileEvidence(
-  support: readonly RepresentativeOptionSupportInput[]
-): Map<string, RepresentativeOptionSupportInput> {
-  const supportingProfiles = new Map<
-    string,
-    RepresentativeOptionSupportInput
-  >();
-
-  for (const entry of support) {
-    if (!entry.profileEvidenceComplete) continue;
-    const key = supportingProfileEvidenceKey(entry);
-    const current = supportingProfiles.get(key);
-    if (!current || current.matchKind === "equivalent") {
-      supportingProfiles.set(key, entry);
+    let current = supportBySupplier.get(entry.supplierId);
+    if (!current) {
+      current = {
+        exact: false,
+        equivalent: false,
+        exactComplete: false,
+        equivalentComplete: false,
+      };
+      supportBySupplier.set(entry.supplierId, current);
+    }
+    if (entry.matchKind === "exact") {
+      current.exact = true;
+      if (entry.profileEvidenceComplete) current.exactComplete = true;
+    } else {
+      current.equivalent = true;
+      if (entry.profileEvidenceComplete) current.equivalentComplete = true;
     }
   }
-
-  return supportingProfiles;
+  return supportBySupplier;
 }
 
 function readSupplierCoverageGroups(
@@ -832,15 +1238,19 @@ function readSupplierCoverageGroups(
       incompleteEvidenceSupplierIds.push(supplierId);
     }
   }
-  const bySupplierId = (left: string, right: string) =>
-    left.localeCompare(right);
-  exactSupplierIds.sort(bySupplierId);
-  equivalentSupplierIds.sort(bySupplierId);
-  incompleteEvidenceSupplierIds.sort(bySupplierId);
-  const coveredSupplierIds = uniqueSorted([
-    ...exactSupplierIds,
-    ...equivalentSupplierIds,
-  ]);
+  if (exactSupplierIds.length > 1) exactSupplierIds.sort(compareDefaultLocale);
+  if (equivalentSupplierIds.length > 1) {
+    equivalentSupplierIds.sort(compareDefaultLocale);
+  }
+  if (incompleteEvidenceSupplierIds.length > 1) {
+    incompleteEvidenceSupplierIds.sort(compareDefaultLocale);
+  }
+  const coveredSupplierIds =
+    equivalentSupplierIds.length === 0
+      ? [...exactSupplierIds]
+      : exactSupplierIds.length === 0
+        ? [...equivalentSupplierIds]
+        : uniqueSorted([...exactSupplierIds, ...equivalentSupplierIds]);
 
   return {
     exactSupplierIds,
@@ -895,15 +1305,22 @@ function buildRepresentativeCandidateReasonCodes(input: {
 
 const MOST_HOME_MARKETS = Math.floor(TARGET_DESTINATIONS.length / 2) + 1;
 
+type RepresentativeFactorCarrier = {
+  stableKey: string;
+  tuple: readonly RepresentativeOptionTupleValue[];
+  factors: RepresentativeOptionCandidateEvidence["factors"];
+  eligible: boolean;
+};
+
 function isComparedInMostMarkets(
-  candidate: RepresentativeOptionCandidateEvidence
+  candidate: Pick<RepresentativeFactorCarrier, "factors">
 ): boolean {
   return candidate.factors.marketCoverage >= MOST_HOME_MARKETS;
 }
 
 function compareCandidateEvidence(
-  left: RepresentativeOptionCandidateEvidence,
-  right: RepresentativeOptionCandidateEvidence
+  left: Pick<RepresentativeFactorCarrier, "eligible" | "factors">,
+  right: Pick<RepresentativeFactorCarrier, "eligible" | "factors">
 ): number {
   if (left.eligible !== right.eligible) return left.eligible ? -1 : 1;
   return (
@@ -919,8 +1336,8 @@ function compareCandidateEvidence(
 }
 
 function decisiveReasons(
-  selected: RepresentativeOptionCandidateEvidence,
-  rankedCandidates: readonly RepresentativeOptionCandidateEvidence[],
+  selected: RepresentativeFactorCarrier,
+  rankedCandidates: readonly RepresentativeFactorCarrier[],
   typicalValuePreferences:
     | readonly RepresentativeOptionTypicalValuePreference[]
     | undefined
@@ -952,152 +1369,44 @@ function decisiveReasons(
     return ["highest-supporting-profile-count"];
   }
   if (
-    compareRepresentativeTypicalChoiceRanks(
-      readRepresentativeTypicalChoiceRank(
-        typicalValuePreferences,
-        selected.tuple
-      ),
-      readRepresentativeTypicalChoiceRank(
-        typicalValuePreferences,
-        runnerUp.tuple
-      )
-    ) !== 0
+    createTypicalChoiceComparer(typicalValuePreferences, [
+      selected.tuple,
+      runnerUp.tuple,
+    ])(0, 1) !== 0
   ) {
     return ["typical-choice-preference"];
   }
   return ["stable-key-tiebreak"];
 }
 
-/**
- * How typical a candidate's values are under the policy's preferences, one
- * fixed-width segment per preference; lower ranks first. This orders a first
- * display choice; it is not evidence that two sizes fit alike.
- */
-export function readRepresentativeTypicalChoiceRank(
-  preferences:
-    | readonly RepresentativeOptionTypicalValuePreference[] | undefined,
-  tuple: readonly RepresentativeOptionTupleValue[]
-): number[] {
-  return (preferences ?? []).flatMap(preference => {
-    const value =
-      tuple
-        .find(entry => entry.field === preference.field)
-        ?.normalizedValue.toLowerCase() ?? null;
-    if (preference.kind === "preferred-values") {
-      const index = value ? preference.normalizedValues.indexOf(value) : -1;
-      return [index < 0 ? preference.normalizedValues.length : index];
-    }
-    return preference.kind === "closest-typical-size"
-      ? readTypicalSizeRank(value, preference.typicalSizes)
-      : readTypicalAreaRank(value, preference.typicalSize);
-  });
-}
+type RepresentativeFingerprintCandidate = {
+  readonly marketCoverage: number;
+  readonly stableKey: string;
+  readonly support: readonly (readonly [string, string, string, string, boolean])[];
+  readonly tuple: readonly (readonly [string, string])[];
+};
 
-function readTypicalSizeRank(
-  value: string | null,
-  typicalSizes: readonly string[]
-): number[] {
-  const size = value ? resolveOrdinalSizeSortKey(value) : null;
-  if (!size) return [Number.POSITIVE_INFINITY, 0, 0];
-  const distances = typicalSizes.flatMap(typicalSize => {
-    const typical = resolveOrdinalSizeSortKey(typicalSize);
-    return typical?.scale === size.scale
-      ? [Math.abs(size.sortRank - typical.sortRank)]
-      : [];
-  });
-  return [
-    size.scaleRank,
-    distances.length > 0 ? Math.min(...distances) : 0,
-    -size.sortRank,
-  ];
-}
-
-function readTypicalAreaRank(
-  value: string | null,
-  typicalSize: string
-): number[] {
-  const size = value ? readDimensions(value) : null;
-  const typical = readDimensions(typicalSize);
-  if (size === null || typical === null) {
-    return [Number.POSITIVE_INFINITY, 0];
-  }
-  return [
-    ratioDistance(size.area, typical.area) *
-      ratioDistance(size.aspect, typical.aspect),
-    -size.area,
-  ];
-}
-
-function ratioDistance(value: number, typical: number): number {
-  return value >= typical ? value / typical : typical / value;
-}
-
-function readDimensions(
-  normalizedValue: string
-): { area: number; aspect: number } | null {
-  const dimensions = /(?:^|:)dim:(\d+)x(\d+)$/.exec(normalizedValue);
-  const width = dimensions ? Number(dimensions[1]) : 0;
-  const height = dimensions ? Number(dimensions[2]) : 0;
-  if (width <= 0 || height <= 0) return null;
-  return {
-    area: width * height,
-    aspect: Math.max(width, height) / Math.min(width, height),
-  };
-}
-
-export function compareRepresentativeTypicalChoiceRanks(
-  left: readonly number[],
-  right: readonly number[]
-): number {
-  const sharedLength = Math.min(left.length, right.length);
-  for (let index = 0; index < sharedLength; index += 1) {
-    const leftValue = left[index];
-    const rightValue = right[index];
-    if (leftValue === undefined || rightValue === undefined) continue;
-    const difference = compareRankValues(leftValue, rightValue);
-    if (difference !== 0) return difference;
-  }
-  return left.length - right.length;
-}
-
-function compareRankValues(left: number, right: number): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-const STABLE_KEY_COLLATOR = new Intl.Collator("en");
-
-/**
- * The final tie-break. An explicit locale keeps a browser's re-derivation in
- * the server's order; code-unit order settles collator ties.
- */
-export function compareRepresentativeStableKeys(
-  left: string,
-  right: string
+function compareFingerprintTuplePair(
+  left: readonly [string, string],
+  right: readonly [string, string]
 ): number {
   return (
-    STABLE_KEY_COLLATOR.compare(left, right) ||
-    (left < right ? -1 : left > right ? 1 : 0)
+    compareUtf8Bytes(left[0], right[0]) ||
+    compareUtf8Bytes(left[1], right[1])
   );
 }
 
-type RepresentativeFingerprintCandidate = {
-  readonly stableKey: string;
-  readonly tuple: readonly (readonly [string, string])[];
-  readonly marketCoverage: number;
-  readonly support: readonly (readonly [string, string, string, string, boolean])[];
-};
-
-function compareFingerprintTuples(
-  left: readonly (string | boolean)[],
-  right: readonly (string | boolean)[]
+function compareFingerprintSupportRow(
+  left: readonly [string, string, string, string, boolean],
+  right: readonly [string, string, string, string, boolean]
 ): number {
-  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const leftPart = String(left[index]);
-    const rightPart = String(right[index]);
-    const difference = compareUtf8Bytes(leftPart, rightPart);
-    if (difference !== 0) return difference;
-  }
-  return left.length - right.length;
+  return (
+    compareUtf8Bytes(left[0], right[0]) ||
+    compareUtf8Bytes(left[1], right[1]) ||
+    compareUtf8Bytes(left[2], right[2]) ||
+    compareUtf8Bytes(left[3], right[3]) ||
+    (left[4] === right[4] ? 0 : left[4] ? 1 : -1)
+  );
 }
 
 function compareFingerprintCandidates(
@@ -1138,29 +1447,9 @@ function buildFingerprint(input: {
   )[];
 }): string {
   const candidates = input.candidates
-    .map(
-      (candidate): RepresentativeFingerprintCandidate => ({
-        stableKey: candidate.stableKey,
-        tuple: candidate.tuple
-          .map(value => [value.field, value.normalizedValue] as const)
-          .sort(compareFingerprintTuples),
-        marketCoverage: readCandidateMarketCoverage(candidate),
-        support: candidate.support
-          .map(
-            support =>
-              [
-                support.supplierId,
-                support.productId,
-                support.variantProfileId,
-                support.matchKind,
-                support.profileEvidenceComplete,
-              ] as const
-          )
-          .sort(compareFingerprintTuples),
-      })
-    )
+    .map(fingerprintCandidate)
     .sort(compareFingerprintCandidates);
-  return authorityFingerprint(REPRESENTATIVE_OPTION_FINGERPRINT_CONTRACT, {
+  const identity = {
     canonicalId: input.canonicalId,
     categorySlug: input.categorySlug,
     policyId: input.policyId,
@@ -1175,8 +1464,68 @@ function buildFingerprint(input: {
     mappedSupplierIds: [...new Set(input.mappedSupplierIds)].sort(
       compareUtf8Bytes
     ),
-    candidates,
-  });
+  };
+  if (!candidates.every(hasOnlyJsonLeaves)) {
+    return authorityFingerprint(REPRESENTATIVE_OPTION_FINGERPRINT_CONTRACT, {
+      ...identity,
+      candidates,
+    });
+  }
+  const identityMembers = strictCanonicalJson(identity).slice(1);
+  return authorityFingerprintOfCanonicalJson(
+    REPRESENTATIVE_OPTION_FINGERPRINT_CONTRACT,
+    `{"candidates":${JSON.stringify(candidates)},${identityMembers}`
+  );
+}
+
+function fingerprintCandidate(
+  candidate:
+    | RepresentativeOptionCandidateInput
+    | RepresentativeOptionCandidateEvidence
+): RepresentativeFingerprintCandidate {
+  const tuple = candidate.tuple
+    .map(value => [value.field, value.normalizedValue] as const)
+    .sort(compareFingerprintTuplePair);
+  const marketCoverage = readCandidateMarketCoverage(candidate);
+  const support = candidate.support
+    .map(
+      entry =>
+        [
+          entry.supplierId,
+          entry.productId,
+          entry.variantProfileId,
+          entry.matchKind,
+          entry.profileEvidenceComplete,
+        ] as const
+    )
+    .sort(compareFingerprintSupportRow);
+  return { marketCoverage, stableKey: candidate.stableKey, support, tuple };
+}
+
+function hasOnlyJsonLeaves(
+  candidate: RepresentativeFingerprintCandidate
+): boolean {
+  if (
+    !Number.isFinite(candidate.marketCoverage) ||
+    !isTextValue(candidate.stableKey)
+  ) {
+    return false;
+  }
+  for (const row of candidate.support) {
+    if (
+      !isTextValue(row[0]) ||
+      !isTextValue(row[1]) ||
+      !isTextValue(row[2]) ||
+      !isTextValue(row[3]) ||
+      !isBooleanValue(row[4])
+    ) {
+      return false;
+    }
+  }
+  for (const pair of candidate.tuple) {
+    if (!isTextValue(pair[0]) || !isTextValue(pair[1])) return false;
+  }
+  return true;
 }
 
 function readCandidateMarketCoverage(
@@ -1203,30 +1552,46 @@ function sortTuple(
   tuple: readonly RepresentativeOptionTupleValue[],
   orderByField: ReadonlyMap<string, number>
 ): RepresentativeOptionTupleValue[] {
+  if (tuple.length <= 1) return [...tuple];
+  let alreadySorted = true;
+  let prevOrder = orderByField.get(tuple[0]?.field ?? "") ?? Number.MAX_SAFE_INTEGER;
+  let prevField = tuple[0]?.field ?? "";
+  for (let i = 1; i < tuple.length; i += 1) {
+    const field = tuple[i]?.field ?? "";
+    const order = orderByField.get(field) ?? Number.MAX_SAFE_INTEGER;
+    if (
+      order < prevOrder ||
+      (order === prevOrder && compareDefaultLocale(prevField, field) > 0)
+    ) {
+      alreadySorted = false;
+      break;
+    }
+    prevOrder = order;
+    prevField = field;
+  }
+  if (alreadySorted) return [...tuple];
   return [...tuple].sort((left, right) => {
     const orderDifference =
       (orderByField.get(left.field) ?? Number.MAX_SAFE_INTEGER) -
       (orderByField.get(right.field) ?? Number.MAX_SAFE_INTEGER);
-    return orderDifference || left.field.localeCompare(right.field);
+    return orderDifference || compareDefaultLocale(left.field, right.field);
   });
 }
 
-function supportKey(support: RepresentativeOptionSupportInput): string {
-  return [
-    support.supplierId,
-    support.productId,
-    support.variantProfileId,
-    support.matchKind,
-    support.profileEvidenceComplete ? "complete" : "incomplete",
-  ].join("\u0000");
+function sortSupportEntries(
+  support: readonly RepresentativeOptionSupportInput[]
+): RepresentativeOptionSupportInput[] {
+  if (support.length <= 1) return [...support];
+  const keyed = support.map(entry => ({ entry, key: supportKey(entry) }));
+  keyed.sort((left, right) => compareDefaultLocale(left.key, right.key));
+  return keyed.map(item => item.entry);
 }
 
-function supportingProfileEvidenceKey(
-  support: RepresentativeOptionSupportInput
-): string {
-  return [support.supplierId, support.productId].join("\u0000");
+function supportKey(support: RepresentativeOptionSupportInput): string {
+  return `${support.supplierId}\u0000${support.productId}\u0000${support.variantProfileId}\u0000${support.matchKind}\u0000${support.profileEvidenceComplete ? "complete" : "incomplete"}`;
 }
 
 function uniqueSorted(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
+  if (values.length <= 1) return [...values];
+  return [...new Set(values)].sort(compareDefaultLocale);
 }

@@ -1,19 +1,21 @@
 import { z } from "zod";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
-import { CurrencySchema } from "../pricing/schema";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
 import { PUBLIC_COUNTRIES } from "./countries";
 import {
   countrySchema,
+  currencyCodeSchema,
   optionalCurrencySchema,
-  supplierIdSchema,
+  shopLocationSchema,
+  supplierInputSchema,
   uniqueMarkets,
 } from "./common";
+import { once } from "./deferred";
 
-const namesSchema = z.array(z.string().trim().min(1).max(120)).min(1);
+const namesSchema = once(() => z.array(z.string().trim().min(1).max(120)).min(1));
 
 /** What compare_options takes for a price list; every field is optional beside `destinations`. */
-export const costSheetInputShape = {
+export const costSheetInputShape = once(() => ({
   destinations: z
     .array(countrySchema)
     .min(1)
@@ -22,14 +24,14 @@ export const costSheetInputShape = {
     .describe(
       'For a price list: every country it ships to, such as ["CA"] or ["US", "GB"].'
     ),
-  sizes: namesSchema
+  sizes: namesSchema()
     .optional()
     .describe('Such as ["S", "2XL"]. Leave out for every size.'),
-  colors: namesSchema
+  colors: namesSchema()
     .optional()
     .describe('Such as ["Black"]. Leave out for every color.'),
   suppliers: z
-    .array(supplierIdSchema)
+    .array(supplierInputSchema)
     .min(1)
     .transform(ids => [...new Set(ids)])
     .optional()
@@ -45,7 +47,7 @@ export const costSheetInputShape = {
     .describe(
       "A print provider's name or id, such as Monster Digital. Leave out for the one compare_product shows for each size and color."
     ),
-  currency: optionalCurrencySchema,
+  currency: optionalCurrencySchema(),
   sellingPrice: z
     .number()
     .positive()
@@ -56,23 +58,23 @@ export const costSheetInputShape = {
     .enum(SALES_CHANNELS)
     .optional()
     .describe("Needed with sellingPrice for platform fees."),
-  shopLocation: countrySchema
+  shopLocation: shopLocationSchema
     .optional()
     .describe("The shop's country. Needed with sellingPrice for platform fees."),
-} satisfies z.ZodRawShape;
+} satisfies z.ZodRawShape));
 
-const namedIdSchema = z.strictObject({
+const namedIdSchema = once(() => z.strictObject({
   id: z.string().optional(),
   name: z.string().nullable(),
-});
+}));
 
 const amount = (description: string) =>
   z.number().nullable().describe(description);
 
-const sheetProductIdsSchema = z.strictObject({
-  blueprint: namedIdSchema.optional().describe("The Printify product."),
-  printProvider: namedIdSchema.optional(),
-  product: namedIdSchema.optional().describe("The supplier's product."),
+const sheetProductIdsSchema = once(() => z.strictObject({
+  blueprint: namedIdSchema().optional().describe("The Printify product."),
+  printProvider: namedIdSchema().optional(),
+  product: namedIdSchema().optional().describe("The supplier's product."),
   print: z
     .strictObject({
       method: z.string().nullable(),
@@ -85,9 +87,9 @@ const sheetProductIdsSchema = z.strictObject({
     .describe(
       "The supplier's variant id or SKU by color, one per size; null when that size is not made in it."
     ),
-});
+}));
 
-export const costSheetSchema = z.strictObject({
+export const costSheetSchema = once(() => z.strictObject({
   supplierId: z.string(),
   supplier: z.string(),
   product: z.string().nullable().describe("The supplier's product name."),
@@ -104,7 +106,7 @@ export const costSheetSchema = z.strictObject({
     .enum(PUBLIC_COUNTRIES)
     .optional()
     .describe("The EU country asked for, when priced from Germany."),
-  currency: CurrencySchema,
+  currency: currencyCodeSchema,
   optionCount: z.number().int().describe("Sizes and colors priced."),
   lines: z
     .array(
@@ -148,7 +150,7 @@ export const costSheetSchema = z.strictObject({
   create: z
     .strictObject({
       firstStep: z.string().optional().describe("Do this first."),
-      products: z.array(sheetProductIdsSchema).optional(),
+      products: z.array(sheetProductIdsSchema()).optional(),
       note: z.string().optional(),
     })
     .optional()
@@ -156,6 +158,6 @@ export const costSheetSchema = z.strictObject({
   link: z.string().nullable().describe("The supplier's page or sign-up link."),
   url: z.string().describe("This comparison on podbenchmark.com."),
   checkedAt: z.string().nullable(),
-});
-export type CostSheet = z.infer<typeof costSheetSchema>;
-export type CostSheetIds = z.infer<typeof sheetProductIdsSchema>;
+}));
+export type CostSheet = z.infer<ReturnType<typeof costSheetSchema>>;
+export type CostSheetIds = z.infer<ReturnType<typeof sheetProductIdsSchema>>;

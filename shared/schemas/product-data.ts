@@ -660,17 +660,6 @@ type FinalizeSpecsResult =
   | { success: true; data: ProductSpecs }
   | { success: false; error: z.ZodError };
 
-const applyConstructionGrouping = (
-  draft: SpecDraft,
-  type: ProductSpecs["type"]
-) => {
-  if (type !== "apparel" || !draft.construction) return draft;
-  const raw = draft.construction;
-  const grouped = lookupConstructionGroup(raw);
-  if (!grouped) return draft;
-  return { ...draft, constructionRaw: raw, construction: grouped };
-};
-
 export const finalizeSpecs = (
   draft: SpecDraft,
   type: ProductSpecs["type"]
@@ -685,8 +674,16 @@ export const safeFinalizeSpecs = (
   type: ProductSpecs["type"]
 ): FinalizeSpecsResult => {
   const schema = specSchemaByType[type];
-  const mapped = applyConstructionGrouping(draft, type);
-  const withType = { ...mapped, type };
+  let withType: SpecDraft & { type: ProductSpecs["type"] };
+  if (type === "apparel" && draft.construction) {
+    const raw = draft.construction;
+    const grouped = lookupConstructionGroup(raw);
+    withType = grouped
+      ? { ...draft, constructionRaw: raw, construction: grouped, type }
+      : { ...draft, type };
+  } else {
+    withType = { ...draft, type };
+  }
   const result = schema.safeParse(withType);
   if (result.success) {
     return { success: true, data: result.data };

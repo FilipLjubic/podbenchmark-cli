@@ -1,5 +1,6 @@
 import { resolveSelectedConfigurationFamily, type SelectedConfigurationClass } from "./selected-configuration-family";
 import type { RepresentativeOptionCanonicalIdentity } from "./representative-option";
+import { TYPICAL_CHOICE_PREFERENCES_BY_CATEGORY } from "../quick-compare/typical-choice-preferences";
 import {
   CANVAS_PRINT_PICKER_CATEGORIES,
   HEADWEAR_MATCHING_CATEGORIES,
@@ -78,11 +79,13 @@ const ALL_OVER_PRINT_COLOR_EXCLUSION = {
   reasonCode: "decoration-mode-is-not-a-representative-color",
 } as const satisfies RepresentativeOptionImplicitDefaultExclusion;
 
-const TYPICAL_WALL_ART_SIZE_PREFERENCE = {
-  field: "size",
-  kind: "closest-typical-area",
-  typicalSize: "wall-art:dim:3048x4064",
-} as const satisfies RepresentativeOptionTypicalValuePreference;
+function typicalChoicesFor(
+  category: string
+): readonly RepresentativeOptionTypicalValuePreference[] {
+  const preferences = TYPICAL_CHOICE_PREFERENCES_BY_CATEGORY.get(category);
+  if (!preferences) throw new Error(`No typical choices for ${category}.`);
+  return preferences;
+}
 
 export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
   id: "canvas-print-representative-option",
@@ -138,7 +141,7 @@ export const CANVAS_PRINT_REPRESENTATIVE_OPTION_POLICY = {
     "materialOption",
   ],
   implicitDefaultExclusions: [],
-  typicalValuePreferences: [TYPICAL_WALL_ART_SIZE_PREFERENCE],
+  typicalValuePreferences: typicalChoicesFor("canvas-prints"),
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
 export const WALL_ART_REPRESENTATIVE_OPTION_POLICY = {
@@ -190,7 +193,7 @@ export const WALL_ART_REPRESENTATIVE_OPTION_POLICY = {
     "color",
   ],
   implicitDefaultExclusions: [ALL_OVER_PRINT_COLOR_EXCLUSION],
-  typicalValuePreferences: [TYPICAL_WALL_ART_SIZE_PREFERENCE],
+  typicalValuePreferences: typicalChoicesFor("wall-art"),
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
 const PANEL_PRINT_REPRESENTATIVE_OPTION_POLICY = {
@@ -226,7 +229,7 @@ export const POSTER_REPRESENTATIVE_OPTION_POLICY = {
     "color",
   ],
   implicitDefaultExclusions: [ALL_OVER_PRINT_COLOR_EXCLUSION],
-  typicalValuePreferences: [TYPICAL_WALL_ART_SIZE_PREFERENCE],
+  typicalValuePreferences: typicalChoicesFor("posters"),
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
 export const DRINKWARE_REPRESENTATIVE_OPTION_POLICY = {
@@ -310,25 +313,7 @@ export const T_SHIRT_REPRESENTATIVE_OPTION_POLICY = {
   ],
   stableTupleOrder: ["audienceAgeGroup", "audienceGenderFit", "size", "color"],
   implicitDefaultExclusions: [ALL_OVER_PRINT_COLOR_EXCLUSION],
-  typicalValuePreferences: [
-    {
-      field: "size",
-      kind: "closest-typical-size",
-      typicalSizes: [
-        "apparel:adult:m",
-        "apparel:adult-tall:lt",
-        "apparel:youth:ym",
-        "apparel:youth:8y",
-        "apparel:toddler:3t",
-        "apparel:baby:12m",
-      ],
-    },
-    {
-      field: "color",
-      kind: "preferred-values",
-      normalizedValues: ["black", "white"],
-    },
-  ],
+  typicalValuePreferences: typicalChoicesFor("t-shirts"),
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
 const BRANDED_APPAREL_REPRESENTATIVE_OPTION_POLICY = {
@@ -516,6 +501,16 @@ const NOTEBOOK_REPRESENTATIVE_OPTION_POLICY = {
     "color",
   ],
   implicitDefaultExclusions: [ALL_OVER_PRINT_COLOR_EXCLUSION],
+} as const satisfies RepresentativeOptionCategoryPolicy;
+
+const PHOTO_BOOK_REPRESENTATIVE_OPTION_POLICY = {
+  id: "photo-book-representative-option",
+  version: "2026-12-29.1",
+  categorySlugs: ["photo-books"],
+  readiness: { status: "ready" },
+  axes: [{ field: "size", requirement: "required", equivalence: "exact" }],
+  stableTupleOrder: ["size"],
+  implicitDefaultExclusions: [],
 } as const satisfies RepresentativeOptionCategoryPolicy;
 
 const DEVICE_REPRESENTATIVE_OPTION_POLICY = {
@@ -963,7 +958,6 @@ const UNMODELED_PROFILE_CONFIGURATION_REPRESENTATIVE_OPTION_POLICY = {
     "hair-accessories",
     "office-supplies",
     "patches",
-    "photo-books",
     "pins",
     "skincare",
     "sports-accessories",
@@ -1013,6 +1007,7 @@ export const REPRESENTATIVE_OPTION_POLICIES = [
   PRINT_RUN_REPRESENTATIVE_OPTION_POLICY,
   STICKER_REPRESENTATIVE_OPTION_POLICY,
   NOTEBOOK_REPRESENTATIVE_OPTION_POLICY,
+  PHOTO_BOOK_REPRESENTATIVE_OPTION_POLICY,
   DEVICE_REPRESENTATIVE_OPTION_POLICY,
   DIMENSIONAL_HOME_REPRESENTATIVE_OPTION_POLICY,
   FLEXIBLE_HOME_REPRESENTATIVE_OPTION_POLICY,

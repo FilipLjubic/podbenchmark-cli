@@ -73,59 +73,85 @@ export function deliveredGaps(
   },
   offers: readonly GapOffer[]
 ): { flagged: boolean; rows: { gap: string; best: boolean }[] } {
-  const eligible = (offer: GapOffer) =>
-    hasPrice(offer) &&
-    offer.comparable &&
-    offer.currency === data.currency &&
-    !isConditionalSupplierPricingContext(offer.pricingContext);
-  const unconditional = offers.every(
-    offer => !isConditionalSupplierPricingContext(offer.pricingContext)
-  );
-  const flagged =
-    unconditional && offers.some(offer => offer.cheapest && eligible(offer));
-  const known = offers.flatMap(offer =>
-    eligible(offer) ? [billedCost(offer) ?? Infinity] : []
-  );
-  const lowest = Math.min(...known);
-  const dutyCouldFlip = offers.some(
-    offer =>
-      eligible(offer) &&
-      offer.duty === null &&
-      offer.delivered !== null &&
-      Math.round(offer.delivered * 100) <= Math.round(lowest * 100)
-  );
+  const count = offers.length;
+  const eligibleFlags = new Uint8Array(count);
+  const costs = new Array<number | null>(count);
+  let unconditional = true;
+  let hasCheapestEligible = false;
+  let lowest = Infinity;
+  let cheapestFloor = Infinity;
+
+  for (let i = 0; i < count; i++) {
+    const offer = offers[i];
+    if (offer === undefined) continue;
+    const conditional = isConditionalSupplierPricingContext(
+      offer.pricingContext
+    );
+    if (conditional) unconditional = false;
+    const isEligible =
+      !conditional &&
+      hasPrice(offer) &&
+      offer.comparable &&
+      offer.currency === data.currency;
+    const cost = billedCost(offer);
+    costs[i] = cost;
+    if (isEligible) {
+      eligibleFlags[i] = 1;
+      if (offer.cheapest) hasCheapestEligible = true;
+      if (cost !== null && cost < lowest) lowest = cost;
+    }
+    if (offer.cheapest && cost !== null && cost < cheapestFloor) {
+      cheapestFloor = cost;
+    }
+  }
+
+  const flagged = unconditional && hasCheapestEligible;
+  let dutyCouldFlip = false;
+  if (data.providerMode && unconditional && Number.isFinite(lowest)) {
+    const lowestCents = Math.round(lowest * 100);
+    for (let i = 0; i < count; i++) {
+      const offer = offers[i];
+      if (
+        offer !== undefined &&
+        eligibleFlags[i] === 1 &&
+        offer.duty === null &&
+        offer.delivered !== null &&
+        Math.round(offer.delivered * 100) <= lowestCents
+      ) {
+        dutyCouldFlip = true;
+        break;
+      }
+    }
+  }
   const providerMinimum =
     data.providerMode &&
     unconditional &&
     Number.isFinite(lowest) &&
     !dutyCouldFlip;
   const canCompare = flagged || providerMinimum;
-  const floor = flagged
-    ? Math.min(
-        ...offers.flatMap(offer => {
-          const offerCost = billedCost(offer);
-          return offer.cheapest && offerCost !== null ? [offerCost] : [];
-        })
-      )
-    : lowest;
-  const isBest = (offer: GapOffer) =>
-    canCompare &&
-    eligible(offer) &&
-    (flagged ? offer.cheapest : billedCost(offer) === lowest);
+  const floor = flagged ? cheapestFloor : lowest;
   const current = data.yourSupplier?.sellsProduct ? data.yourSupplier : null;
-  const cells = offers.map(offer => {
-    const offerCost = billedCost(offer);
+  const cells = new Array<{ gap: string; best: boolean }>(count);
+  for (let i = 0; i < count; i++) {
+    const offer = offers[i];
+    if (offer === undefined) continue;
+    const isEligible = eligibleFlags[i] === 1;
+    const offerCost = costs[i] ?? null;
+    const best =
+      canCompare &&
+      isEligible &&
+      (flagged ? offer.cheapest : offerCost === lowest);
     const gap = current
       ? versusCurrent(offer, data.currency, "delivered")
-      : !canCompare || !eligible(offer) || offerCost === null
+      : !canCompare || !isEligible || offerCost === null
         ? UNKNOWN
-        : isBest(offer)
+        : best
           ? flagged
             ? "cheapest"
             : "lowest"
           : signedMoney(offerCost - floor, data.currency);
-    return { gap, best: isBest(offer) };
-  });
+    cells[i] = { gap, best };
+  }
   return { flagged, rows: cells };
 }
 
@@ -201,10 +227,13 @@ function versusCurrent(
 }
 
 const sameFees = (offers: readonly ComparisonOffer[]) => {
-  const fees = offers.flatMap(offer =>
-    offer.profit?.status === "calculated" ? [offer.profit.fees] : []
-  );
-  return fees.every(fee => fee === fees[0]);
+  let first: number | undefined;
+  for (const { profit } of offers) {
+    if (profit?.status !== "calculated") continue;
+    if (first === undefined) first = profit.fees;
+    else if (profit.fees !== first) return false;
+  }
+  return true;
 };
 
 function profitTable(

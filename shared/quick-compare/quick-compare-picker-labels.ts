@@ -205,14 +205,19 @@ function formatMillimeterMeasurementLabel(normalizedValue: string, field: string
   )}")`;
 }
 
+const measurementFormats = new Map<number, Intl.NumberFormat>();
+
 function formatMeasurementNumber(
   value: number,
   maximumFractionDigits: number
 ): string {
   if (!Number.isFinite(value)) return String(value);
-  return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits,
-  }).format(value);
+  let format = measurementFormats.get(maximumFractionDigits);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", { maximumFractionDigits });
+    measurementFormats.set(maximumFractionDigits, format);
+  }
+  return format.format(value);
 }
 
 function formatDecorativeFrameLabel(value: boolean): string {

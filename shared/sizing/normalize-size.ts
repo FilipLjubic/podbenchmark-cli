@@ -38,10 +38,8 @@ const isCanonicalSize = (value: string): value is CanonicalSize =>
 const lookupSizeAlias = createClosedStringLookup(SIZE_ALIASES);
 const adultApparelSizeSet: ReadonlySet<string> = new Set(ADULT_APPAREL_SIZES);
 const adultTallApparelSizeSet: ReadonlySet<string> = new Set(ADULT_TALL_APPAREL_SIZES);
-const youthApparelSizeSet: ReadonlySet<string> = new Set(YOUTH_APPAREL_SIZES);
 const toddlerApparelSizeSet: ReadonlySet<string> = new Set(TODDLER_APPAREL_SIZES);
 const babyApparelSizeSet: ReadonlySet<string> = new Set(BABY_APPAREL_SIZES);
-const approvedApparelOneSizeSet: ReadonlySet<string> = new Set(APPROVED_APPAREL_ONE_SIZE_VALUES);
 const monthSizedApparelRe = /^\d+(?:[-/]\d+)?\s*(?:m|months?)$/i;
 const toddlerSizedApparelRe = /^(?:toddler\s+)?\d+t$/i;
 const newbornSizedApparelRe = /^(?:n\/?b|newborn)$/i;
@@ -169,29 +167,50 @@ function resolveContextualApparelSize(
 	return null;
 }
 
+const NUMERIC_XL_RE = /^[0-9]+x[ls]$/i;
+const SIMPLE_RANGE_RE = /^(\d{1,3})[-/](\d{1,3})$/;
+const OZ_SIZE_RE = /^\d+oz$/i;
+const METRIC_AGE_LABEL_RE = /^(\d+-\d+)\s*(m)?\s*\/\s*\d+-\d+\s*cm$/i;
+const PAREN_AGE_LABEL_RE = /^\d+\/\d+\s*\((\d+-\d+)\)$/;
+const AGES_PREFIX_RE = /^ages?\s+(\d+-\d+)$/i;
+const ADULT_PAREN_LABEL_RE = /^([^()]+?)\s*\(([^()]+)\)$/;
+const DIM_QUOTE_RE = /["″“”'']/g;
+const DIM_PRIME_RE = /[′‘’]/g;
+
+const APPAREL_SIZE_BUCKET_BY_CANONICAL = (() => {
+	const map = new Map<string, ApparelSizeBucket>();
+	for (const s of ADULT_APPAREL_SIZES) map.set(s, "adult");
+	for (const s of ADULT_TALL_APPAREL_SIZES) map.set(s, "adult-tall");
+	for (const s of YOUTH_APPAREL_SIZES) map.set(s, "youth");
+	for (const s of TODDLER_APPAREL_SIZES) map.set(s, "toddler");
+	for (const s of BABY_APPAREL_SIZES) map.set(s, "baby");
+	for (const s of APPROVED_APPAREL_ONE_SIZE_VALUES) map.set(s, "one-size");
+	return map;
+})();
+
 function isDimensionalLikeSize(size: string): boolean {
 	const normalized = size
 		.trim()
-		.replace(/["″“”'']/g, "")
-		.replace(/[′‘’]/g, "")
-		.replace(/\s+/g, " ");
+		.replace(DIM_QUOTE_RE, "")
+		.replace(DIM_PRIME_RE, "")
+		.replace(WHITESPACE_RE, " ");
 
 	return DIMENSIONAL_LIKE_SIZE_RE.test(normalized);
 }
 
 function isRecognizedSizeLabel(size: string): boolean {
-	const range = /^(\d{1,3})[-/](\d{1,3})$/.exec(size);
 	const pair = WAIST_INSEAM_RE.exec(size);
 	if (pair) {
 		const waist = Number(pair[1]);
 		const inseam = Number(pair[2]);
 		return waist >= 24 && waist <= 60 && inseam >= 26 && inseam <= 38;
 	}
+	const range = SIMPLE_RANGE_RE.exec(size);
 	return (
 		(range !== null && Number(range[1]) < Number(range[2])) ||
 		NOMINAL_SIZE_RE.test(size) ||
 		isDimensionalLikeSize(size) ||
-		/^\d+oz$/i.test(size) ||
+		OZ_SIZE_RE.test(size) ||
 		monthSizedApparelRe.test(size) ||
 		toddlerSizedApparelRe.test(size) ||
 		newbornSizedApparelRe.test(size)
@@ -199,12 +218,12 @@ function isRecognizedSizeLabel(size: string): boolean {
 }
 
 function resolveAgeLabel(size: string): CanonicalSize | null {
-	const metricLabel = /^(\d+-\d+)\s*(m)?\s*\/\s*\d+-\d+\s*cm$/i.exec(size);
+	const metricLabel = METRIC_AGE_LABEL_RE.exec(size);
 	if (metricLabel?.[1] && metricLabel[2]) return BABY_CONTEXTUAL_SIZE_MAP.get(metricLabel[1]) ?? null;
 	const years =
 		metricLabel?.[1] ??
-		/^\d+\/\d+\s*\((\d+-\d+)\)$/.exec(size)?.[1] ??
-		/^ages?\s+(\d+-\d+)$/i.exec(size)?.[1] ??
+		(size.includes("(") ? PAREN_AGE_LABEL_RE.exec(size)?.[1] : undefined) ??
+		AGES_PREFIX_RE.exec(size)?.[1] ??
 		(YEAR_SUFFIX_RE.test(size) ? normalizeChildSizeToken(size) : null);
 	if (!years) return null;
 	const label = years + "Y";
@@ -212,7 +231,8 @@ function resolveAgeLabel(size: string): CanonicalSize | null {
 }
 
 function resolveAdultLabel(size: string): CanonicalSize | null {
-	const [, outerToken, innerToken] = /^([^()]+?)\s*\(([^()]+)\)$/.exec(size) ?? [];
+	if (!size.includes("(")) return null;
+	const [, outerToken, innerToken] = ADULT_PAREN_LABEL_RE.exec(size) ?? [];
 	if (!outerToken || !innerToken) return null;
 	const outer = lookupSizeAlias(outerToken.toLowerCase()) ?? outerToken.toUpperCase();
 	const inner = lookupSizeAlias(innerToken.toLowerCase()) ?? innerToken.toUpperCase();
@@ -314,28 +334,28 @@ export function flushUnknownSizeSummary(
 	resetUnknownSizeSummary();
 }
 
-const resolveCanonicalSize = (
-	size: string,
+const resolveCanonicalSizeTrimmed = (
+	trimmed: string,
 	options: NormalizeSizeOptions = {},
 ): CanonicalSize | null => {
-	const trimmed = size.trim();
-	const lowerTrimmed = trimmed.toLowerCase();
-
 	const directAlias = lookupSizeAlias(trimmed);
 	if (directAlias) {
 		return directAlias;
 	}
 
-	const lowerAlias = lookupSizeAlias(lowerTrimmed);
-	if (lowerAlias) {
-		return lowerAlias;
+	const lowerTrimmed = trimmed.toLowerCase();
+	if (lowerTrimmed !== trimmed) {
+		const lowerAlias = lookupSizeAlias(lowerTrimmed);
+		if (lowerAlias) {
+			return lowerAlias;
+		}
 	}
 
 	if (isCanonicalSize(trimmed)) {
 		return trimmed;
 	}
 
-	if (/^[0-9]+x[ls]$/i.test(trimmed)) {
+	if (NUMERIC_XL_RE.test(trimmed)) {
 		const upper = trimmed.toUpperCase();
 		if (isCanonicalSize(upper)) return upper;
 	}
@@ -348,7 +368,11 @@ const resolveCanonicalSize = (
 		return contextualCanonicalSize;
 	}
 
-	const parenthesizedMatch = trimmed.match(parenthesizedBabyOrToddlerSizeRe);
+	if (!trimmed.includes("(")) {
+		return null;
+	}
+
+	const parenthesizedMatch = parenthesizedBabyOrToddlerSizeRe.exec(trimmed);
 	if (!parenthesizedMatch) {
 		return null;
 	}
@@ -358,7 +382,7 @@ const resolveCanonicalSize = (
 		return null;
 	}
 
-	const resolvedInnerSize = resolveCanonicalSize(innerSize, options);
+	const resolvedInnerSize = resolveCanonicalSizeTrimmed(innerSize, options);
 	if (!resolvedInnerSize) {
 		return null;
 	}
@@ -372,17 +396,24 @@ export const normalizeSize = (
 	size: string | null | undefined,
 	options: NormalizeSizeOptions = {},
 ): string | null => {
-	if (!size || size.trim() === "") {
+	if (!size) {
 		return null;
 	}
 
 	const trimmed = size.trim();
-	const canonicalSize = resolveCanonicalSize(trimmed, options);
+	if (trimmed === "") {
+		return null;
+	}
+
+	const canonicalSize = resolveCanonicalSizeTrimmed(trimmed, options);
 	if (canonicalSize) {
 		return canonicalSize;
 	}
 
-	if (!isRecognizedSizeLabel(trimmed)) {
+	if (
+		(options.unknownSizeLogContext != null || unknownSizeReporter !== null) &&
+		!isRecognizedSizeLabel(trimmed)
+	) {
 		recordUnknownSizeSummary(trimmed, options.unknownSizeLogContext);
 		reportUnknownSize(trimmed, options.unknownSizeLogContext);
 	}
@@ -394,41 +425,24 @@ export const isKnownSize = (
 	size: string,
 	options: NormalizeSizeOptions = {},
 ): boolean => {
-	return resolveCanonicalSize(size, options) !== null || isRecognizedSizeLabel(size.trim());
+	const trimmed = size.trim();
+	return resolveCanonicalSizeTrimmed(trimmed, options) !== null || isRecognizedSizeLabel(trimmed);
 };
 
 export const getApparelSizeBucket = (
 	size: string | null | undefined,
 	options: NormalizeSizeOptions = {},
 ): ApparelSizeBucket | null => {
+	if (!size) {
+		return null;
+	}
+	const direct = APPAREL_SIZE_BUCKET_BY_CANONICAL.get(size);
+	if (direct !== undefined) {
+		return direct;
+	}
 	const normalized = normalizeSize(size, options);
 	if (!normalized) {
 		return null;
 	}
-
-	if (adultApparelSizeSet.has(normalized)) {
-		return "adult";
-	}
-
-	if (adultTallApparelSizeSet.has(normalized)) {
-		return "adult-tall";
-	}
-
-	if (youthApparelSizeSet.has(normalized)) {
-		return "youth";
-	}
-
-	if (toddlerApparelSizeSet.has(normalized)) {
-		return "toddler";
-	}
-
-	if (babyApparelSizeSet.has(normalized)) {
-		return "baby";
-	}
-
-	if (approvedApparelOneSizeSet.has(normalized)) {
-		return "one-size";
-	}
-
-	return null;
+	return APPAREL_SIZE_BUCKET_BY_CANONICAL.get(normalized) ?? null;
 };

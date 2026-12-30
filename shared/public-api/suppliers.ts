@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { PRICING_TIER_KEYS } from "../pricing/types";
-import { CurrencySchema } from "../pricing/schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { GUIDE_SALES_CHANNELS } from "../supplier-guide/types";
 import { sellerTaxSchema } from "./seller-tax";
@@ -13,20 +12,24 @@ import {
 import {
   collectedMarketResult,
   collectedMarketSchema,
-  countrySchema,
+  currencyCodeSchema,
   destinationSchema,
-  optionalCurrencySchema,
   limitDescription,
+  optionalCurrencySchema,
   pageInputShape,
   pageOutputShape,
   publicIdSchema,
   publicResult,
   publicSellerFeedbackSchema,
   publicSellerFeedbackSummarySchema,
-  supplierIdSchema,
+  readText,
+  shopLocationSchema,
+  supplierInputSchema,
 } from "./common";
+import { readCountry, readWorldCountry } from "./countries";
+import { deferredSchema, once } from "./deferred";
 
-const supplierSchema = z.strictObject({
+const supplierSchema = once(() => z.strictObject({
   id: z
     .string()
     .describe(
@@ -44,8 +47,8 @@ const supplierSchema = z.strictObject({
     .url()
     .nullable()
     .describe("The supplier's profile page on POD Benchmark; null when it has none."),
-});
-export const listSuppliersInputSchema = z.strictObject({
+}));
+export const listSuppliersInputSchema = deferredSchema(() => z.strictObject({
   query: z
     .string()
     .trim()
@@ -56,21 +59,21 @@ export const listSuppliersInputSchema = z.strictObject({
     .enum(["name", "reviews"])
     .default("name")
     .describe("`reviews` puts the suppliers sellers review best first."),
-  ...pageInputShape,
-});
-export const listSuppliersOutputSchema = publicResult({
+  ...pageInputShape(),
+}));
+export const listSuppliersOutputSchema = deferredSchema(() => publicResult({
   suppliers: z
     .array(
-      supplierSchema.extend({
-        sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+      supplierSchema().extend({
+        sellerFeedback: publicSellerFeedbackSummarySchema().optional(),
       })
     )
     .describe("The matching suppliers."),
-  ...pageOutputShape,
-});
+  ...pageOutputShape(),
+}));
 
-export const getSupplierInputSchema = z.strictObject({
-  supplierId: supplierIdSchema.describe(
+export const getSupplierInputSchema = deferredSchema(() => z.strictObject({
+  supplierId: supplierInputSchema.describe(
     "Such as printify or gelato; list_suppliers lists them."
   ),
   include: z
@@ -92,18 +95,20 @@ export const getSupplierInputSchema = z.strictObject({
       "facts: plans, fees, support and a short answer on each topic. Name a topic, such as tax, for its full detail. seller_signals: dated quality notes."
     ),
   country: z
-    .string()
-    .regex(/^[A-Z]{2}$/)
+    .preprocess(
+      readText(readWorldCountry),
+      z.string().regex(/^[A-Z]{2}$/)
+    )
     .optional()
     .describe("Only production locations in this country, such as US."),
-  provider: publicIdSchema
+  provider: publicIdSchema()
     .optional()
     .describe(
       "Only this print provider, by name or id, such as SwiftPOD or `printify:39`."
     ),
-  ...pageInputShape,
-});
-const signupShape = {
+  ...pageInputShape(),
+}));
+const signupShape = once(() => ({
   signupUrl: z
     .url()
     .nullable()
@@ -115,16 +120,16 @@ const signupShape = {
     .describe(
       "Whether signupUrl earns us a commission; it never changes a pick."
     ),
-};
-const affiliateDisclosureSchema = z
+}));
+const affiliateDisclosureSchema = once(() => z
   .string()
   .nullable()
-  .describe("Show this next to an affiliate link; null when there is none.");
+  .describe("Show this next to an affiliate link; null when there is none."));
 
-export const getSupplierOutputSchema = publicResult({
-  supplier: supplierSchema.describe("The supplier asked about."),
-  ...signupShape,
-  affiliateDisclosure: affiliateDisclosureSchema,
+export const getSupplierOutputSchema = deferredSchema(() => publicResult({
+  supplier: supplierSchema().describe("The supplier asked about."),
+  ...signupShape(),
+  affiliateDisclosure: affiliateDisclosureSchema(),
   activeListingCount: z
     .number()
     .int()
@@ -232,7 +237,7 @@ export const getSupplierOutputSchema = publicResult({
           })
         )
         .describe("One fact each."),
-      ...pageOutputShape,
+      ...pageOutputShape(),
     })
     .nullable()
     .describe("Operating facts when include asked for facts; null otherwise."),
@@ -246,7 +251,7 @@ export const getSupplierOutputSchema = publicResult({
           })
         )
         .describe("One print provider each."),
-      ...pageOutputShape,
+      ...pageOutputShape(),
     })
     .nullable()
     .describe(
@@ -283,7 +288,7 @@ export const getSupplierOutputSchema = publicResult({
           })
         )
         .describe("One production location each."),
-      ...pageOutputShape,
+      ...pageOutputShape(),
       checkedAt: z
         .string()
         .nullable()
@@ -295,7 +300,7 @@ export const getSupplierOutputSchema = publicResult({
     .describe(
       "Where the supplier reports printing, when include asked for locations; null otherwise."
     ),
-  sellerFeedback: publicSellerFeedbackSchema
+  sellerFeedback: publicSellerFeedbackSchema()
     .nullable()
     .optional()
     .describe(
@@ -306,22 +311,22 @@ export const getSupplierOutputSchema = publicResult({
       enabledLanes: z.array(qualityEvidenceLaneSchema),
       items: z.array(publishedQualityEntitySchema),
       retiredAlias: retiredProviderAliasSchema.nullable(),
-      ...pageOutputShape,
+      ...pageOutputShape(),
     })
     .nullable()
     .describe(
       "Structured non-verbatim quality and operating signals when include asked for seller_signals; null otherwise."
     ),
-});
+}));
 
-export const getSupplierPricesInputSchema = z.strictObject({
-  supplierId: supplierIdSchema.describe(
+export const getSupplierPricesInputSchema = deferredSchema(() => z.strictObject({
+  supplierId: supplierInputSchema.describe(
     "The supplier whose prices to rank, such as printify. list_suppliers lists them."
   ),
-  versus: supplierIdSchema
+  versus: supplierInputSchema
     .optional()
     .describe("Compare against this supplier only, instead of every other one."),
-  category: publicIdSchema
+  category: publicIdSchema()
     .optional()
     .describe("Only this category, by id from list_categories, such as `mugs`."),
   search: z
@@ -367,9 +372,14 @@ export const getSupplierPricesInputSchema = z.strictObject({
     .describe(
       "base is each supplier's standard price; tier1 and tier2 are its paid plans."
     ),
-  destination: collectedMarketSchema.default("US"),
-  currency: optionalCurrencySchema,
-  ...pageInputShape,
+  destination: z
+    .preprocess(
+      readText(readCountry),
+      collectedMarketSchema()
+    )
+    .default("US"),
+  currency: optionalCurrencySchema(),
+  ...pageInputShape(),
   limit: z
     .number()
     .int()
@@ -398,8 +408,8 @@ export const getSupplierPricesInputSchema = z.strictObject({
     .max(50)
     .default(10)
     .describe("How many per-category tallies to return. 0 skips them."),
-});
-const priceProductSchema = z.strictObject({
+}));
+const priceProductSchema = once(() => z.strictObject({
   canonicalProductId: z
     .string()
     .describe("The product's id, to pass to compare_product."),
@@ -440,8 +450,8 @@ const priceProductSchema = z.strictObject({
     .describe(
       "How far apart delivered and otherDelivered are, in the response currency, always positive."
     ),
-});
-const tallySchema = z.strictObject({
+}));
+const tallySchema = once(() => z.strictObject({
   compared: z
     .number()
     .int()
@@ -481,15 +491,15 @@ const tallySchema = z.strictObject({
     .describe(
       "The typical amount it loses by, in the response currency; null when it never loses."
     ),
-});
-export const getSupplierPricesOutputSchema = collectedMarketResult({
+}));
+export const getSupplierPricesOutputSchema = deferredSchema(() => collectedMarketResult({
   status: z
     .enum(["ready", "unavailable"])
     .describe("ready when prices could be compared, unavailable when not."),
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country these prices are for."),
-  currency: CurrencySchema.describe(
+  currency: currencyCodeSchema.describe(
     "Currency for every price, such as USD, GBP or EUR."
   ),
   checkedAt: z
@@ -498,12 +508,12 @@ export const getSupplierPricesOutputSchema = collectedMarketResult({
     .describe(
       "When this supplier's prices were last checked, as an ISO date-time; null when unknown."
     ),
-  overview: tallySchema
+  overview: tallySchema()
     .nullable()
     .describe("The comparison across every product; null when unavailable."),
   categories: z
     .array(
-      tallySchema.extend({
+      tallySchema().extend({
         id: z.string().describe("The category id."),
         name: z.string().describe("The category's display name."),
       })
@@ -512,9 +522,9 @@ export const getSupplierPricesOutputSchema = collectedMarketResult({
   cheapest: z
     .strictObject({
       items: z
-        .array(priceProductSchema)
+        .array(priceProductSchema())
         .describe("One product each."),
-      ...pageOutputShape,
+      ...pageOutputShape(),
     })
     .describe(
       "Products where this supplier is cheapest, largest gap first."
@@ -522,19 +532,19 @@ export const getSupplierPricesOutputSchema = collectedMarketResult({
   cheaperElsewhere: z
     .strictObject({
       items: z
-        .array(priceProductSchema)
+        .array(priceProductSchema())
         .describe("One product each."),
-      ...pageOutputShape,
+      ...pageOutputShape(),
     })
     .describe(
       "Products where another supplier is cheaper, largest gap first."
     ),
-});
+}));
 
 const GUIDE_LIST_LIMIT = 5;
 const ASK_FOR_PRODUCTS =
   'Send what the seller makes, such as "mugs" or "posters, hoodies".';
-export const supplierGuideInputSchema = z.strictObject({
+export const supplierGuideInputSchema = deferredSchema(() => z.strictObject({
   productType: z
     .string(ASK_FOR_PRODUCTS)
     .trim()
@@ -548,7 +558,7 @@ export const supplierGuideInputSchema = z.strictObject({
     .enum(GUIDE_SALES_CHANNELS)
     .optional()
     .describe("Leave out if undecided."),
-  shopLocation: countrySchema
+  shopLocation: shopLocationSchema
     .optional()
     .describe("The shop's country. Leave out if unsaid."),
   needsCustomBranding: z
@@ -563,8 +573,8 @@ export const supplierGuideInputSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe("Pick the print provider for each order."),
-  ...pageInputShape,
-  limit: pageInputShape.limit.default(GUIDE_LIST_LIMIT),
+  ...pageInputShape(),
+  limit: pageInputShape().limit.default(GUIDE_LIST_LIMIT),
   needsCheckOffset: z
     .number()
     .int()
@@ -579,8 +589,8 @@ export const supplierGuideInputSchema = z.strictObject({
     .max(100000)
     .default(0)
     .describe("No effect."),
-});
-const guideCostShape = {
+}));
+const guideCostShape = once(() => ({
   total: z
     .number()
     .nullable()
@@ -595,20 +605,20 @@ const guideCostShape = {
     .number()
     .nullable()
     .describe("Slowest delivery in business days; null when unknown."),
-};
-const guideIdentityShape = {
+}));
+const guideIdentityShape = once(() => ({
   supplierId: z.string().describe("The supplier's id."),
   name: z.string().describe("The supplier's name."),
-};
-const guidePickSchema = z.strictObject({
-  ...guideIdentityShape,
+}));
+const guidePickSchema = once(() => z.strictObject({
+  ...guideIdentityShape(),
   url: z
     .url()
     .nullable()
     .describe(
       "The supplier's profile page on POD Benchmark; null when it has none."
     ),
-  ...signupShape,
+  ...signupShape(),
   why: z
     .array(
       z.enum([
@@ -649,7 +659,7 @@ const guidePickSchema = z.strictObject({
     .describe(
       "Whether an order crosses a customs border on its way; null when unknown."
     ),
-  ...guideCostShape,
+  ...guideCostShape(),
   duty: z
     .number()
     .nullable()
@@ -663,7 +673,7 @@ const guidePickSchema = z.strictObject({
     .string()
     .nullable()
     .describe("When this cost was checked; null when unknown."),
-  sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+  sellerFeedback: publicSellerFeedbackSummarySchema().optional(),
   conditions: z
     .array(
       z.strictObject({
@@ -688,11 +698,11 @@ const guidePickSchema = z.strictObject({
       })
     )
     .describe("How it meets the shop's needs besides the product."),
-});
-const guideRowSchema = z.strictObject({
-  ...guideIdentityShape,
-  ...guideCostShape,
-  reviews: publicSellerFeedbackSummarySchema.shape.verdict
+}));
+const guideRowSchema = once(() => z.strictObject({
+  ...guideIdentityShape(),
+  ...guideCostShape(),
+  reviews: publicSellerFeedbackSummarySchema().shape.verdict
     .nullable()
     .describe(
       "Verdict from recent seller reviews; null when there are too few to judge."
@@ -701,18 +711,18 @@ const guideRowSchema = z.strictObject({
     .string()
     .optional()
     .describe("What to confirm before relying on this supplier or its cost."),
-});
-const guideListSchema = z.strictObject({
-  items: z.array(guideRowSchema).describe("One supplier each, cheapest first."),
-  ...pageOutputShape,
-});
-export const supplierGuideOutputSchema = publicResult({
+}));
+const guideListSchema = once(() => z.strictObject({
+  items: z.array(guideRowSchema()).describe("One supplier each, cheapest first."),
+  ...pageOutputShape(),
+}));
+export const supplierGuideOutputSchema = deferredSchema(() => publicResult({
   answer: z
     .string()
     .describe(
       "The recommendation in two or three sentences, ready to repeat to the seller."
     ),
-  tax: sellerTaxSchema.optional(),
+  tax: sellerTaxSchema().optional(),
   state: z
     .string()
     .describe(
@@ -737,22 +747,22 @@ export const supplierGuideOutputSchema = publicResult({
       })
     )
     .describe("The products priced for what the seller named."),
-  currency: CurrencySchema.describe("The currency of every amount here."),
-  start: guidePickSchema
+  currency: currencyCodeSchema.describe("The currency of every amount here."),
+  start: guidePickSchema()
     .nullable()
     .describe(
       "The one supplier to start with: it covers the most, ships within the buyers' region, then costs least; within 10%, reviews then speed decide. Null when none qualifies."
     ),
-  backup: guidePickSchema
+  backup: guidePickSchema()
     .nullable()
     .describe(
       "Another supplier with its own print shop that can take over; null when there is none."
     ),
-  affiliateDisclosure: affiliateDisclosureSchema,
-  fits: guideListSchema.describe(
+  affiliateDisclosure: affiliateDisclosureSchema(),
+  fits: guideListSchema().describe(
     "Every supplier that fits the shop, including the two picks. Confirmed costs for the exact product come first, unknown costs last."
   ),
-  needsCheck: guideListSchema.describe(
+  needsCheck: guideListSchema().describe(
     "Suppliers that might fit but need something confirmed first."
   ),
   doesNotFitCount: z
@@ -762,4 +772,40 @@ export const supplierGuideOutputSchema = publicResult({
     .describe(
       "How many suppliers do not sell this product there or cannot serve this shop."
     ),
-});
+}));
+
+export const listSuppliersTool = {
+  title: "List suppliers",
+  description:
+    "List POD suppliers with links and review verdicts (sort `reviews` to rank).",
+  inputSchema: listSuppliersInputSchema,
+  outputSchema: listSuppliersOutputSchema,
+  cacheSeconds: 3600,
+} as const;
+
+export const getSupplierTool = {
+  title: "Read a supplier's facts",
+  description:
+    "Tax, EU printing, migration, AI, plans, fees, reviews, printers.",
+  inputSchema: getSupplierInputSchema,
+  outputSchema: getSupplierOutputSchema,
+  cacheSeconds: 3600,
+} as const;
+
+export const getSupplierPricesTool = {
+  title: "Where a supplier is cheapest",
+  description:
+    "See where a supplier is cheapest overall, by category, or vs one rival (default US). Billed duty included; unknown excluded.",
+  inputSchema: getSupplierPricesInputSchema,
+  outputSchema: getSupplierPricesOutputSchema,
+  cacheSeconds: 3600,
+} as const;
+
+export const supplierGuideTool = {
+  title: "Pick a supplier and a backup",
+  description:
+    "One supplier and backup for a shop/product type: cost, days, reviews, links. Repeat `answer`.",
+  inputSchema: supplierGuideInputSchema,
+  outputSchema: supplierGuideOutputSchema,
+  cacheSeconds: 1800,
+} as const;

@@ -3,14 +3,14 @@ import {
   normalizeColorHex,
   readColorSwatchHexes,
 } from "../color/normalize-color";
-import { srgbHexOklabDelta } from "../color/oklab";
+import { oklabDelta, srgbHexToOklab, type OklabColor } from "../color/oklab";
+import { isObjectValue } from "../kernel/primitives";
 import {
   classifyPickerColor,
   INTERCHANGEABLE_PICKER_COLOR_TEXTURES,
   type PickerColorClass,
 } from "../color/color-family";
 import { readUnknownRecord } from "../schemas/record";
-import type { ColorFamily } from "../data/color-families";
 import type {
   SelectedSourceColorSwatch,
   SelectedSourceNamedColorShade,
@@ -21,6 +21,7 @@ import { COARSE_ML_PER_US_FLUID_OUNCE } from "../kernel/units.ts";
 import { NO_BLANK_COLOR_OPTION_KIND } from "./variant-picker-profile-evidence";
 
 const SELECTED_SOURCE_MEASUREMENT_POLICY_VERSION = "2026-11-07.1";
+const NON_ALNUM_KEY_RE = /[^a-z0-9]+/g;
 
 /**
  * Reviewed against real cross-supplier apparel and frame swatches. Delta E OK
@@ -99,18 +100,26 @@ export type SelectedSourceMeasurementMatchEvaluator = (
 ) => SelectedSourceMeasurementMatchResult;
 
 type MatchFactInspection = {
-  capacityMl: number | null;
-  dimensions: {
-    widthMm: number;
-    heightMm: number;
-    orientation?: string;
-  } | null;
+  capacityMl: number | null | undefined;
+  dimensions:
+    | {
+        widthMm: number;
+        heightMm: number;
+        orientation?: string;
+      }
+    | null
+    | undefined;
   hasColorMeta: boolean;
+  hasConflictInJson: boolean;
   isSourceLocal: boolean;
   normalizationStatusKey: string;
-  stableValueJsonText: string;
-  standard: string | null;
+  standard: string | null | undefined;
   stateKey: string;
+  colorMeta: StructuredColorMeta | null | undefined;
+  perceptualColor: SelectedSourcePerceptualColorFactInspection | undefined;
+  namedColor: SelectedSourceNamedColorFactInspection | undefined;
+  colorClass: PickerColorClass | undefined;
+  oklab: OklabColor | null | undefined;
 };
 
 type MatchFactInspectionCache = WeakMap<MatchFact, MatchFactInspection>;
@@ -147,10 +156,10 @@ type ColorFactEvidence =
     }
   | { ok: false; reason: SelectedSourcePerceptualColorWithholdReason };
 
-function inspectColorFactEvidence(
-  fact: SelectedSourceMeasurementMatchInput["source"]
+function inspectColorFactEvidenceWithMeta(
+  fact: SelectedSourceMeasurementMatchInput["source"],
+  meta: StructuredColorMeta | null
 ): ColorFactEvidence {
-  const meta = readColorMeta(fact ?? null);
   if (!meta) return { ok: false, reason: "missing-color-meta" };
   if (meta.kind !== "color") return { ok: false, reason: "non-color-kind" };
   if (!isKnownColorOwner(meta.owner)) {
@@ -182,10 +191,11 @@ function inspectColorFactEvidence(
   };
 }
 
-export function inspectSelectedSourcePerceptualColorFact(
-  fact: SelectedSourceMeasurementMatchInput["source"]
+function inspectPerceptualColorFromMeta(
+  fact: SelectedSourceMeasurementMatchInput["source"],
+  meta: StructuredColorMeta | null
 ): SelectedSourcePerceptualColorFactInspection {
-  const evidence = inspectColorFactEvidence(fact);
+  const evidence = inspectColorFactEvidenceWithMeta(fact, meta);
   if (!evidence.ok) return withheldColorFact(evidence.reason);
   const hexSource = readTextValue(evidence.meta.hex);
   const hex = hexSource ? normalizeColorHex(hexSource) : null;
@@ -201,6 +211,96 @@ export function inspectSelectedSourcePerceptualColorFact(
       owner: evidence.owner,
     },
   };
+}
+
+function inspectNamedColorFromMeta(
+  fact: SelectedSourceMeasurementMatchInput["source"],
+  meta: StructuredColorMeta | null
+): SelectedSourceNamedColorFactInspection {
+  const evidence = inspectColorFactEvidenceWithMeta(fact, meta);
+  if (!evidence.ok) return { eligible: false, reason: evidence.reason };
+  if (readTextValue(evidence.meta.hex)) {
+    return { eligible: false, reason: "invalid-srgb-hex" };
+  }
+  if (evidence.meta.hasSwatchImage) {
+    return { eligible: false, reason: "unsupported-descriptor" };
+  }
+  return {
+    eligible: true,
+    shade: {
+      label: evidence.label,
+      normalizedValue: evidence.normalizedValue,
+      owner: evidence.owner,
+    },
+  };
+}
+
+function getCachedPerceptualColor(
+  fact: MatchFact | null | undefined,
+  inspectionCache?: MatchFactInspectionCache
+): SelectedSourcePerceptualColorFactInspection {
+  if (!fact) return withheldColorFact("missing-color-meta");
+  if (!inspectionCache) {
+    return inspectPerceptualColorFromMeta(fact, readColorMeta(fact));
+  }
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (inspection.perceptualColor === undefined) {
+    const meta = readColorMetaCached(fact, inspectionCache);
+    inspection.perceptualColor = inspectPerceptualColorFromMeta(fact, meta);
+  }
+  return inspection.perceptualColor;
+}
+
+function getCachedNamedColor(
+  fact: MatchFact | null | undefined,
+  inspectionCache?: MatchFactInspectionCache
+): SelectedSourceNamedColorFactInspection {
+  if (!fact) return { eligible: false, reason: "missing-color-meta" };
+  if (!inspectionCache) {
+    return inspectNamedColorFromMeta(fact, readColorMeta(fact));
+  }
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (inspection.namedColor === undefined) {
+    const meta = readColorMetaCached(fact, inspectionCache);
+    inspection.namedColor = inspectNamedColorFromMeta(fact, meta);
+  }
+  return inspection.namedColor;
+}
+
+function getCachedSwatchColorClass(
+  fact: MatchFact | null | undefined,
+  swatch: Pick<SelectedSourceColorSwatch, "label" | "hex">,
+  inspectionCache?: MatchFactInspectionCache
+): PickerColorClass {
+  if (!fact || !inspectionCache) {
+    return classifySelectedSourceColorSwatch(swatch);
+  }
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (inspection.colorClass === undefined) {
+    inspection.colorClass = classifySelectedSourceColorSwatch(swatch);
+  }
+  return inspection.colorClass;
+}
+
+function getCachedSwatchOklab(
+  fact: MatchFact | null | undefined,
+  hex: string,
+  inspectionCache?: MatchFactInspectionCache
+): OklabColor | null {
+  if (!fact || !inspectionCache) {
+    return srgbHexToOklab(hex);
+  }
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (inspection.oklab === undefined) {
+    inspection.oklab = srgbHexToOklab(hex);
+  }
+  return inspection.oklab;
+}
+
+export function inspectSelectedSourcePerceptualColorFact(
+  fact: SelectedSourceMeasurementMatchInput["source"]
+): SelectedSourcePerceptualColorFactInspection {
+  return inspectPerceptualColorFromMeta(fact, readColorMeta(fact ?? null));
 }
 
 type SelectedSourceNamedColorFactInspection =
@@ -219,22 +319,7 @@ type SelectedSourceNamedColorFactInspection =
 export function inspectSelectedSourceNamedColorFact(
   fact: SelectedSourceMeasurementMatchInput["source"]
 ): SelectedSourceNamedColorFactInspection {
-  const evidence = inspectColorFactEvidence(fact);
-  if (!evidence.ok) return { eligible: false, reason: evidence.reason };
-  if (readTextValue(evidence.meta.hex)) {
-    return { eligible: false, reason: "invalid-srgb-hex" };
-  }
-  if (evidence.meta.hasSwatchImage) {
-    return { eligible: false, reason: "unsupported-descriptor" };
-  }
-  return {
-    eligible: true,
-    shade: {
-      label: evidence.label,
-      normalizedValue: evidence.normalizedValue,
-      owner: evidence.owner,
-    },
-  };
+  return inspectNamedColorFromMeta(fact, readColorMeta(fact ?? null));
 }
 
 /** The family a swatch-less shade's name places it in, null when it names none. */
@@ -242,24 +327,6 @@ export function classifySelectedSourceNamedColorShade(
   shade: Pick<SelectedSourceNamedColorShade, "label">
 ): PickerColorClass {
   return classifyPickerColor({ label: shade.label, hexes: [] });
-}
-
-function namedColorFamilyOf(
-  sourceSwatch: Pick<SelectedSourceColorSwatch, "label" | "hex">,
-  shade: Pick<SelectedSourceNamedColorShade, "label">
-): ColorFamily | null {
-  const source = classifySelectedSourceColorSwatch(sourceSwatch);
-  const target = classifySelectedSourceNamedColorShade(shade);
-  if (
-    !source.family ||
-    source.family === "multicolor" ||
-    source.family !== target.family ||
-    source.texture !== target.texture ||
-    !INTERCHANGEABLE_PICKER_COLOR_TEXTURES.has(source.texture)
-  ) {
-    return null;
-  }
-  return source.family;
 }
 
 const RESULT_CONTRACT = {
@@ -800,6 +867,17 @@ function evaluateWallArtLayout(
   });
 }
 
+const QUALITY_METRIC_FIELD_SET: ReadonlySet<string> = new Set([
+  "substrateweightgsm",
+  "canvasthicknesstype",
+  "thicknessmm",
+  "depthmm",
+]);
+const DEVICE_FIT_FIELD_SET: ReadonlySet<string> = new Set([
+  "devicefit",
+  "casetype",
+]);
+
 function evaluateFieldSpecificMeasurement(
   field: string,
   categorySlug: string,
@@ -830,11 +908,11 @@ function evaluateFieldSpecificMeasurement(
     return evaluateWallArtSize(source, target, inspectionCache);
   }
 
-  if (["substrateweightgsm", "canvasthicknesstype", "thicknessmm", "depthmm"].includes(field)) {
+  if (QUALITY_METRIC_FIELD_SET.has(field)) {
     return evaluateQualityMetric(field, source, target);
   }
 
-  if (["devicefit", "casetype"].includes(field)) {
+  if (DEVICE_FIT_FIELD_SET.has(field)) {
     return evaluateDeviceFitCompatibility(source, target);
   }
 
@@ -847,7 +925,7 @@ function evaluateSelectedSourceMeasurementMatchWithInspectionCache(
 ): SelectedSourceMeasurementMatchResult {
   const field = normalizeField(input.field ?? input.source?.field ?? input.target?.field);
   const categorySlug = String(input.categorySlug ?? "").toLowerCase();
-  const sourceAxisKey = normalizeKey(input.sourceAxisKey ?? "");
+  const sourceAxisKey = input.sourceAxisKey ? normalizeKey(input.sourceAxisKey) : "";
   const source = input.source ?? null;
   const target = input.target ?? null;
 
@@ -855,7 +933,7 @@ function evaluateSelectedSourceMeasurementMatchWithInspectionCache(
   if (absent) return absentMeasurementResult(field, absent);
 
   if (
-    SOURCE_LOCAL_AXIS_KEYS.has(sourceAxisKey) ||
+    (sourceAxisKey !== "" && SOURCE_LOCAL_AXIS_KEYS.has(sourceAxisKey)) ||
     isSourceLocalFact(source, inspectionCache) ||
     isSourceLocalFact(target, inspectionCache)
   ) {
@@ -863,7 +941,7 @@ function evaluateSelectedSourceMeasurementMatchWithInspectionCache(
   }
 
   if (isColorMeasurement(field, source, target, inspectionCache)) {
-    return evaluateColor(input);
+    return evaluateColor(input, inspectionCache);
   }
 
   const blocked = blockingNormalizationReason(
@@ -1652,9 +1730,25 @@ function evaluateColorDescriptorEligibility(
   sourceMeta: StructuredColorMeta,
   targetMeta: StructuredColorMeta
 ): SelectedSourceMeasurementMatchResult | null {
+  const sourceUnsupported = unsupportedPerceptualColorDescriptor(
+    input.source ?? null,
+    sourceMeta
+  );
+  const targetUnsupported = unsupportedPerceptualColorDescriptor(
+    input.target ?? null,
+    targetMeta
+  );
+  if (!sourceUnsupported && !targetUnsupported) {
+    return null;
+  }
+
   const compositeDescriptor =
-    compositePerceptualColorDescriptor(input.source ?? null, sourceMeta) ??
-    compositePerceptualColorDescriptor(input.target ?? null, targetMeta);
+    (sourceUnsupported
+      ? compositePerceptualColorDescriptor(input.source ?? null, sourceMeta)
+      : null) ??
+    (targetUnsupported
+      ? compositePerceptualColorDescriptor(input.target ?? null, targetMeta)
+      : null);
   if (compositeDescriptor) {
     return result({
       classification: "not-comparable",
@@ -1668,8 +1762,12 @@ function evaluateColorDescriptorEligibility(
   }
 
   const transparentDescriptor =
-    transparentPerceptualColorDescriptor(input.source ?? null, sourceMeta) ??
-    transparentPerceptualColorDescriptor(input.target ?? null, targetMeta);
+    (sourceUnsupported
+      ? transparentPerceptualColorDescriptor(input.source ?? null, sourceMeta)
+      : null) ??
+    (targetUnsupported
+      ? transparentPerceptualColorDescriptor(input.target ?? null, targetMeta)
+      : null);
   if (transparentDescriptor) {
     return result({
       classification: "not-comparable",
@@ -1682,9 +1780,7 @@ function evaluateColorDescriptorEligibility(
     });
   }
 
-  const unsupportedDescriptor =
-    unsupportedPerceptualColorDescriptor(input.source ?? null, sourceMeta) ??
-    unsupportedPerceptualColorDescriptor(input.target ?? null, targetMeta);
+  const unsupportedDescriptor = sourceUnsupported ?? targetUnsupported;
   if (unsupportedDescriptor) {
     return result({
       classification: "normalization-needed",
@@ -1701,19 +1797,24 @@ function evaluateColorDescriptorEligibility(
 }
 
 function evaluatePerceptualColorFallback(
-  input: SelectedSourceMeasurementMatchInput
+  input: SelectedSourceMeasurementMatchInput,
+  inspectionCache?: MatchFactInspectionCache
 ): SelectedSourceMeasurementMatchResult {
-  const sourceInspection = inspectSelectedSourcePerceptualColorFact(
-    input.source
+  const sourceInspection = getCachedPerceptualColor(
+    input.source,
+    inspectionCache
   );
-  const targetInspection = inspectSelectedSourcePerceptualColorFact(
-    input.target
+  const targetInspection = getCachedPerceptualColor(
+    input.target,
+    inspectionCache
   );
   if (!sourceInspection.eligible || !targetInspection.eligible) {
     if (sourceInspection.eligible && !targetInspection.eligible) {
       const named = evaluateNamedColorFamily({
+        sourceFact: input.source,
         sourceSwatch: sourceInspection.swatch,
         target: input.target,
+        inspectionCache,
       });
       if (named) return named;
     }
@@ -1730,10 +1831,18 @@ function evaluatePerceptualColorFallback(
   const sourceSwatch = sourceInspection.swatch;
   const targetSwatch = targetInspection.swatch;
 
-  const deltaEOk = srgbHexOklabDelta(
+  const sourceLab = getCachedSwatchOklab(
+    input.source,
     sourceSwatch.hex,
-    targetSwatch.hex
+    inspectionCache
   );
+  const targetLab = getCachedSwatchOklab(
+    input.target,
+    targetSwatch.hex,
+    inspectionCache
+  );
+  const deltaEOk =
+    sourceLab && targetLab ? oklabDelta(sourceLab, targetLab) : null;
   if (deltaEOk === null) {
     return result({
       classification: "normalization-needed",
@@ -1748,8 +1857,14 @@ function evaluatePerceptualColorFallback(
   }
 
   return (
-    evaluateSameColorFamily({ sourceSwatch, targetSwatch, deltaEOk }) ??
-    outsideColorFamilyResult()
+    evaluateSameColorFamily({
+      sourceFact: input.source,
+      targetFact: input.target,
+      sourceSwatch,
+      targetSwatch,
+      deltaEOk,
+      inspectionCache,
+    }) ?? outsideColorFamilyResult()
   );
 }
 
@@ -1788,38 +1903,153 @@ export function canSelectedSourceColorMatch(input: {
   source: MatchFact | null;
   target: MatchFact | null;
 }): boolean {
-  const sourceValue = input.source?.normalizedValue ?? null;
-  const targetValue = input.target?.normalizedValue ?? null;
+  return canSelectedSourceColorMatchWithCache(input.source, input.target);
+}
+
+/**
+ * Evaluator-scoped color matcher that caches per-fact color metadata,
+ * perceptual eligibility, and swatch color family across repeated comparisons
+ * against immutable profile facts.
+ */
+export function createSelectedSourceColorMatcher(): (
+  source: MatchFact | null,
+  target: MatchFact | null
+) => boolean {
+  const inspectionCache: MatchFactInspectionCache = new WeakMap();
+  const familyBySwatchKey = new Map<string, PickerColorClass>();
+  return (source, target) =>
+    canSelectedSourceColorMatchWithCache(
+      source,
+      target,
+      inspectionCache,
+      familyBySwatchKey
+    );
+}
+
+function cachedColorClassForSwatch(
+  fact: MatchFact | null,
+  swatch: Pick<SelectedSourceColorSwatch, "label" | "hex">,
+  inspectionCache?: MatchFactInspectionCache,
+  familyBySwatchKey?: Map<string, PickerColorClass>
+): PickerColorClass {
+  if (fact && inspectionCache) {
+    const inspection = inspectMatchFact(fact, inspectionCache);
+    if (inspection.colorClass !== undefined) return inspection.colorClass;
+    if (familyBySwatchKey) {
+      const key = `${swatch.label}\u0000${swatch.hex}`;
+      let cls = familyBySwatchKey.get(key);
+      if (cls === undefined) {
+        cls = classifySelectedSourceColorSwatch(swatch);
+        if (familyBySwatchKey.size < 4096) familyBySwatchKey.set(key, cls);
+      }
+      inspection.colorClass = cls;
+      return cls;
+    }
+    const cls = classifySelectedSourceColorSwatch(swatch);
+    inspection.colorClass = cls;
+    return cls;
+  }
+  return classifySelectedSourceColorSwatch(swatch);
+}
+
+function matchesNamedColorFamily(
+  sourceFact: MatchFact | null,
+  sourceSwatch: SelectedSourceColorSwatch,
+  targetFact: MatchFact | null,
+  targetMeta: StructuredColorMeta | null,
+  inspectionCache?: MatchFactInspectionCache,
+  familyBySwatchKey?: Map<string, PickerColorClass>
+): boolean {
+  const named = inspectionCache
+    ? getCachedNamedColor(targetFact, inspectionCache)
+    : inspectNamedColorFromMeta(targetFact, targetMeta);
+  if (!named.eligible) return false;
+  const sourceClass = cachedColorClassForSwatch(
+    sourceFact,
+    sourceSwatch,
+    inspectionCache,
+    familyBySwatchKey
+  );
+  const targetClass = classifySelectedSourceNamedColorShade(named.shade);
+  return (
+    sourceClass.family !== null &&
+    sourceClass.family !== "multicolor" &&
+    sourceClass.family === targetClass.family &&
+    sourceClass.texture === targetClass.texture &&
+    INTERCHANGEABLE_PICKER_COLOR_TEXTURES.has(sourceClass.texture)
+  );
+}
+
+function canSelectedSourceColorMatchWithCache(
+  sourceFact: MatchFact | null,
+  targetFact: MatchFact | null,
+  inspectionCache?: MatchFactInspectionCache,
+  familyBySwatchKey?: Map<string, PickerColorClass>
+): boolean {
+  const sourceValue = sourceFact?.normalizedValue ?? null;
+  const targetValue = targetFact?.normalizedValue ?? null;
   if (!sourceValue || !targetValue || sourceValue === targetValue) return true;
+  const sourceMeta = readColorMetaCached(sourceFact, inspectionCache);
+  const targetMeta = readColorMetaCached(targetFact, inspectionCache);
   if (
-    readColorMeta(input.source)?.kind === NO_BLANK_COLOR_OPTION_KIND ||
-    readColorMeta(input.target)?.kind === NO_BLANK_COLOR_OPTION_KIND
+    sourceMeta?.kind === NO_BLANK_COLOR_OPTION_KIND ||
+    targetMeta?.kind === NO_BLANK_COLOR_OPTION_KIND
   ) {
     return true;
   }
-  const source = inspectSelectedSourcePerceptualColorFact(input.source);
-  const target = inspectSelectedSourcePerceptualColorFact(input.target);
+  const source = inspectionCache
+    ? getCachedPerceptualColor(sourceFact, inspectionCache)
+    : inspectPerceptualColorFromMeta(sourceFact, sourceMeta);
+  const target = inspectionCache
+    ? getCachedPerceptualColor(targetFact, inspectionCache)
+    : inspectPerceptualColorFromMeta(targetFact, targetMeta);
   if (source.eligible && !target.eligible) {
-    const named = inspectSelectedSourceNamedColorFact(input.target);
-    return (
-      named.eligible && namedColorFamilyOf(source.swatch, named.shade) !== null
+    return matchesNamedColorFamily(
+      sourceFact,
+      source.swatch,
+      targetFact,
+      targetMeta,
+      inspectionCache,
+      familyBySwatchKey
     );
   }
   if (!source.eligible || !target.eligible) return false;
-  const family = classifySelectedSourceColorSwatch(source.swatch).family;
+  const sourceFamily = cachedColorClassForSwatch(
+    sourceFact,
+    source.swatch,
+    inspectionCache,
+    familyBySwatchKey
+  ).family;
+  if (sourceFamily === null) return false;
   return (
-    family !== null &&
-    family === classifySelectedSourceColorSwatch(target.swatch).family
+    sourceFamily ===
+    cachedColorClassForSwatch(
+      targetFact,
+      target.swatch,
+      inspectionCache,
+      familyBySwatchKey
+    ).family
   );
 }
 
 function evaluateSameColorFamily(input: {
+  sourceFact?: MatchFact | null;
+  targetFact?: MatchFact | null;
   sourceSwatch: SelectedSourceColorSwatch;
   targetSwatch: SelectedSourceColorSwatch;
   deltaEOk: number;
+  inspectionCache?: MatchFactInspectionCache;
 }): SelectedSourceMeasurementMatchResult | null {
-  const source = classifySelectedSourceColorSwatch(input.sourceSwatch);
-  const target = classifySelectedSourceColorSwatch(input.targetSwatch);
+  const source = getCachedSwatchColorClass(
+    input.sourceFact,
+    input.sourceSwatch,
+    input.inspectionCache
+  );
+  const target = getCachedSwatchColorClass(
+    input.targetFact,
+    input.targetSwatch,
+    input.inspectionCache
+  );
   if (
     !source.family ||
     source.family === "multicolor" ||
@@ -1857,12 +2087,27 @@ function evaluateSameColorFamily(input: {
 }
 
 function evaluateNamedColorFamily(input: {
+  sourceFact?: MatchFact | null;
   sourceSwatch: SelectedSourceColorSwatch;
   target: SelectedSourceMeasurementMatchInput["target"];
+  inspectionCache?: MatchFactInspectionCache;
 }): SelectedSourceMeasurementMatchResult | null {
-  const named = inspectSelectedSourceNamedColorFact(input.target);
+  const named = getCachedNamedColor(input.target, input.inspectionCache);
   if (!named.eligible) return null;
-  const colorFamily = namedColorFamilyOf(input.sourceSwatch, named.shade);
+  const sourceClass = getCachedSwatchColorClass(
+    input.sourceFact,
+    input.sourceSwatch,
+    input.inspectionCache
+  );
+  const targetClass = classifySelectedSourceNamedColorShade(named.shade);
+  const colorFamily =
+    sourceClass.family &&
+    sourceClass.family !== "multicolor" &&
+    sourceClass.family === targetClass.family &&
+    sourceClass.texture === targetClass.texture &&
+    INTERCHANGEABLE_PICKER_COLOR_TEXTURES.has(sourceClass.texture)
+      ? sourceClass.family
+      : null;
   if (!colorFamily) return null;
   return result({
     classification: "fallback",
@@ -1882,12 +2127,17 @@ function evaluateNamedColorFamily(input: {
   });
 }
 
-function evaluateColor(input: SelectedSourceMeasurementMatchInput): SelectedSourceMeasurementMatchResult {
-  const conflict = structuredConflictReason(input.source ?? null, input.target ?? null);
+function evaluateColor(
+  input: SelectedSourceMeasurementMatchInput,
+  inspectionCache?: MatchFactInspectionCache
+): SelectedSourceMeasurementMatchResult {
+  const source = input.source ?? null;
+  const target = input.target ?? null;
+  const conflict = structuredConflictReason(source, target, inspectionCache);
   if (conflict) return colorConflictResult(conflict);
 
-  const sourceMeta = readColorMeta(input.source ?? null);
-  const targetMeta = readColorMeta(input.target ?? null);
+  const sourceMeta = readColorMetaCached(source, inspectionCache);
+  const targetMeta = readColorMetaCached(target, inspectionCache);
   const noBlankResult = evaluateNoBlankColorOption(sourceMeta, targetMeta);
   if (noBlankResult) return noBlankResult;
 
@@ -1896,9 +2146,12 @@ function evaluateColor(input: SelectedSourceMeasurementMatchInput): SelectedSour
     if (apparelResult) return apparelResult;
   }
 
-  const nonColorKind = [sourceMeta?.kind, targetMeta?.kind].find(
-    kind => kind && kind !== "color",
-  );
+  const nonColorKind =
+    sourceMeta?.kind && sourceMeta.kind !== "color"
+      ? sourceMeta.kind
+      : targetMeta?.kind && targetMeta.kind !== "color"
+        ? targetMeta.kind
+        : undefined;
   if (nonColorKind) return nonColorKindResult(nonColorKind);
 
   if (!sourceMeta || !targetMeta) return missingColorMetaResult();
@@ -1906,10 +2159,10 @@ function evaluateColor(input: SelectedSourceMeasurementMatchInput): SelectedSour
   const ownerResult = evaluateColorOwnerIssue(sourceMeta.owner, targetMeta.owner);
   if (ownerResult) return ownerResult;
 
-  const sameNormalizedColor =
-    normalizedValue(input.source) &&
-    normalizedValue(input.source) === normalizedValue(input.target);
-  if (sameNormalizedColor) return colorExactResult();
+  const sourceNormalized = normalizedValue(source);
+  if (sourceNormalized && sourceNormalized === normalizedValue(target)) {
+    return colorExactResult();
+  }
 
   const descriptorResult = evaluateColorDescriptorEligibility(
     input,
@@ -1918,7 +2171,7 @@ function evaluateColor(input: SelectedSourceMeasurementMatchInput): SelectedSour
   );
   if (descriptorResult) return descriptorResult;
 
-  return evaluatePerceptualColorFallback(input);
+  return evaluatePerceptualColorFallback(input, inspectionCache);
 }
 
 function result(input: {
@@ -1948,8 +2201,8 @@ function policyForField(field: string): string {
   if (field === "capacity") return "drinkware-capacity-as-size";
   if (field === "quantity" || field === "pagecount") return "ordered-quantity-and-page-count";
   if (field === "color") return "color-option-kind-owner";
-  if (["substrateweightgsm", "canvasthicknesstype", "thicknessmm", "depthmm"].includes(field)) return "quality-and-thickness-no-nearest";
-  if (["devicefit", "casetype"].includes(field)) return "device-fit-compatibility";
+  if (QUALITY_METRIC_FIELD_SET.has(field)) return "quality-and-thickness-no-nearest";
+  if (DEVICE_FIT_FIELD_SET.has(field)) return "device-fit-compatibility";
   return "categorical-selected-source-context";
 }
 
@@ -1961,14 +2214,11 @@ function blockingNormalizationReason(
   const conflict = structuredConflictReason(source, target, inspectionCache);
   if (conflict) return conflict;
 
-  for (const [side, fact] of [
-    ["source", source],
-    ["target", target],
-  ] as const) {
-    if (!fact) continue;
-    if (fact.state === "unnormalized" || fact.normalizationStatus === "unknown") {
-      return `${side} VariantProfileValue is unnormalized or missing normalizedValue; normalization-needed/not-comparable before matching.`;
-    }
+  if (source && (source.state === "unnormalized" || source.normalizationStatus === "unknown")) {
+    return "source VariantProfileValue is unnormalized or missing normalizedValue; normalization-needed/not-comparable before matching.";
+  }
+  if (target && (target.state === "unnormalized" || target.normalizationStatus === "unknown")) {
+    return "target VariantProfileValue is unnormalized or missing normalizedValue; normalization-needed/not-comparable before matching.";
   }
   return null;
 }
@@ -1977,23 +2227,48 @@ function hasUsableNormalizedValue(fact: MatchFact | null | undefined): boolean {
   return typeof fact?.normalizedValue === "string" && fact.normalizedValue.trim().length > 0;
 }
 
+function absentSideReason(
+  side: "source" | "target",
+  fact: MatchFact | null,
+  inspectionCache?: MatchFactInspectionCache,
+): string | null {
+  if (!fact) return null;
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (
+    inspection.stateKey === "absent" ||
+    inspection.normalizationStatusKey === "absent"
+  ) {
+    return `${side} VariantProfileValue is documented absent; absent facts remain not-comparable and must not be defaulted, exact-matched, or treated as equivalent even if a stale normalizedValue is present.`;
+  }
+  return null;
+}
+
 function absentStateReason(
   source: MatchFact | null,
   target: MatchFact | null,
   inspectionCache?: MatchFactInspectionCache,
 ): string | null {
-  for (const [side, fact] of [
-    ["source", source],
-    ["target", target],
-  ] as const) {
-    if (!fact) continue;
-    const inspection = inspectMatchFact(fact, inspectionCache);
-    if (
-      inspection.stateKey === "absent" ||
-      inspection.normalizationStatusKey === "absent"
-    ) {
-      return `${side} VariantProfileValue is documented absent; absent facts remain not-comparable and must not be defaulted, exact-matched, or treated as equivalent even if a stale normalizedValue is present.`;
-    }
+  return (
+    absentSideReason("source", source, inspectionCache) ??
+    absentSideReason("target", target, inspectionCache)
+  );
+}
+
+function conflictSideReason(
+  side: "source" | "target",
+  fact: MatchFact | null,
+  inspectionCache?: MatchFactInspectionCache,
+): string | null {
+  if (!fact) return null;
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (
+    inspection.normalizationStatusKey === "conflict" ||
+    inspection.stateKey === "conflict"
+  ) {
+    return `${side} VariantProfileValue normalizationStatus=conflict requires normalization-needed/not-comparable before matching, even when valueJson lacks a conflict string or normalizedValue tokens are equal.`;
+  }
+  if (inspection.hasConflictInJson) {
+    return `${side} structured VariantProfileValue.valueJson conflict requires normalization-needed/not-comparable before matching.`;
   }
   return null;
 }
@@ -2003,23 +2278,10 @@ function structuredConflictReason(
   target: MatchFact | null,
   inspectionCache?: MatchFactInspectionCache,
 ): string | null {
-  for (const [side, fact] of [
-    ["source", source],
-    ["target", target],
-  ] as const) {
-    if (!fact) continue;
-    const inspection = inspectMatchFact(fact, inspectionCache);
-    if (
-      inspection.normalizationStatusKey === "conflict" ||
-      inspection.stateKey === "conflict"
-    ) {
-      return `${side} VariantProfileValue normalizationStatus=conflict requires normalization-needed/not-comparable before matching, even when valueJson lacks a conflict string or normalizedValue tokens are equal.`;
-    }
-    if (inspection.stableValueJsonText.includes("conflict")) {
-      return `${side} structured VariantProfileValue.valueJson conflict requires normalization-needed/not-comparable before matching.`;
-    }
-  }
-  return null;
+  return (
+    conflictSideReason("source", source, inspectionCache) ??
+    conflictSideReason("target", target, inspectionCache)
+  );
 }
 
 function isSourceLocalFact(
@@ -2091,7 +2353,11 @@ export function readDimensions(
 ): { widthMm: number; heightMm: number; orientation?: string } | null {
   if (!fact) return null;
   if (inspectionCache) {
-    return inspectMatchFact(fact, inspectionCache).dimensions;
+    const inspection = inspectMatchFact(fact, inspectionCache);
+    if (inspection.dimensions === undefined) {
+      inspection.dimensions = readDimensionsUncached(fact);
+    }
+    return inspection.dimensions;
   }
   return readDimensionsUncached(fact);
 }
@@ -2133,7 +2399,11 @@ export function readCapacityMl(
 ): number | null {
   if (!fact) return null;
   if (inspectionCache) {
-    return inspectMatchFact(fact, inspectionCache).capacityMl;
+    const inspection = inspectMatchFact(fact, inspectionCache);
+    if (inspection.capacityMl === undefined) {
+      inspection.capacityMl = readCapacityMlUncached(fact);
+    }
+    return inspection.capacityMl;
   }
   return readCapacityMlUncached(fact);
 }
@@ -2296,13 +2566,26 @@ function readDeviceCompatibilityIdentity(fact: MatchFact | null): string | null 
   return parts.length > 0 ? parts.join(":") : null;
 }
 
+const PROTECTED_PAPER_TOKENS = [
+  "a4",
+  "a5",
+  "letter",
+  "legal",
+  "tabloid",
+  "ledger",
+] as const;
+
 function readStandard(
   fact: MatchFact | null,
   inspectionCache?: MatchFactInspectionCache,
 ): string | null {
   if (!fact) return null;
   if (inspectionCache) {
-    return inspectMatchFact(fact, inspectionCache).standard;
+    const inspection = inspectMatchFact(fact, inspectionCache);
+    if (inspection.standard === undefined) {
+      inspection.standard = readStandardUncached(fact);
+    }
+    return inspection.standard;
   }
   return readStandardUncached(fact);
 }
@@ -2312,9 +2595,13 @@ function readStandardUncached(fact: MatchFact): string | null {
   const standard = readTextValue(value?.standard);
   if (standard) return standard.toLowerCase();
   const normalized = normalizedValue(fact);
-  if (!normalized) return null;
-  for (const token of ["a4", "a5", "letter", "legal", "tabloid", "ledger"]) {
-    if (normalized.toLowerCase().includes(`paper:${token}`)) return token;
+  if (!normalized || normalized.length < 8) return null;
+  const lower = normalized.toLowerCase();
+  const paperIdx = lower.indexOf("paper:");
+  if (paperIdx === -1) return null;
+  for (let i = 0; i < PROTECTED_PAPER_TOKENS.length; i += 1) {
+    const token = PROTECTED_PAPER_TOKENS[i];
+    if (token && lower.includes(`paper:${token}`, paperIdx)) return token;
   }
   return null;
 }
@@ -2353,59 +2640,93 @@ function readColorMeta(fact: MatchFact | null): StructuredColorMeta | null {
   };
 }
 
+function readColorMetaCached(
+  fact: MatchFact | null,
+  inspectionCache?: MatchFactInspectionCache
+): StructuredColorMeta | null {
+  if (!fact) return null;
+  if (!inspectionCache) return readColorMeta(fact);
+  const inspection = inspectMatchFact(fact, inspectionCache);
+  if (inspection.colorMeta === undefined) {
+    inspection.colorMeta = readColorMeta(fact);
+  }
+  return inspection.colorMeta;
+}
+
+function readColorDescriptorEvidence(
+  fact: MatchFact | null,
+  meta: StructuredColorMeta
+): string {
+  let evidence = "";
+  const display = meta.displayColor;
+  if (display && display.trim()) evidence = display;
+  const raw = meta.raw;
+  if (raw && raw.trim()) {
+    evidence = evidence ? `${evidence} ${raw}` : raw;
+  }
+  const norm = normalizedValue(fact);
+  if (norm && norm.trim()) {
+    evidence = evidence ? `${evidence} ${norm}` : norm;
+  }
+  return evidence;
+}
+
+const COLOR_COMPOSITE_DELIM_RE = /[/+&]/;
+
 function unsupportedPerceptualColorDescriptor(
   fact: MatchFact | null,
   meta: StructuredColorMeta
 ): string | null {
+  const evidence = readColorDescriptorEvidence(fact, meta);
+  if (
+    meta.swatchHexes.length <= 1 &&
+    !UNSUPPORTED_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence) &&
+    !COLOR_COMPOSITE_DELIM_RE.test(evidence)
+  ) {
+    return null;
+  }
   const label =
     readTextValue(meta.displayColor) ??
     readTextValue(meta.raw) ??
     normalizedValue(fact) ??
     "color option";
-  const evidence = [meta.displayColor, meta.raw, normalizedValue(fact)]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .join(" ");
-  return meta.swatchHexes.length > 1 ||
-    UNSUPPORTED_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence) ||
-    /[/+&]/.test(evidence)
-    ? `Color option ${label}`
-    : null;
+  return `Color option ${label}`;
 }
 
 function compositePerceptualColorDescriptor(
   fact: MatchFact | null,
   meta: StructuredColorMeta
 ): string | null {
+  const evidence = readColorDescriptorEvidence(fact, meta);
+  if (
+    meta.swatchHexes.length <= 1 &&
+    !COMPOSITE_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence) &&
+    !COLOR_COMPOSITE_DELIM_RE.test(evidence)
+  ) {
+    return null;
+  }
   const label =
     readTextValue(meta.displayColor) ??
     readTextValue(meta.raw) ??
     normalizedValue(fact) ??
     "color option";
-  const evidence = [meta.displayColor, meta.raw, normalizedValue(fact)]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .join(" ");
-  return meta.swatchHexes.length > 1 ||
-    COMPOSITE_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence) ||
-    /[/+&]/.test(evidence)
-    ? `Color option ${label}`
-    : null;
+  return `Color option ${label}`;
 }
 
 function transparentPerceptualColorDescriptor(
   fact: MatchFact | null,
   meta: StructuredColorMeta
 ): string | null {
+  const evidence = readColorDescriptorEvidence(fact, meta);
+  if (!TRANSPARENT_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence)) {
+    return null;
+  }
   const label =
     readTextValue(meta.displayColor) ??
     readTextValue(meta.raw) ??
     normalizedValue(fact) ??
     "color option";
-  const evidence = [meta.displayColor, meta.raw, normalizedValue(fact)]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .join(" ");
-  return TRANSPARENT_PERCEPTUAL_COLOR_DESCRIPTOR.test(evidence)
-    ? `Color option ${label}`
-    : null;
+  return `Color option ${label}`;
 }
 
 function isKnownColorOwner(
@@ -2452,6 +2773,43 @@ function hasColorMetaUncached(fact: MatchFact): boolean {
   return Boolean(readRecord(readRecord(fact.valueJson)?.colorMeta));
 }
 
+const CONFLICT_CI_RE = /conflict/i;
+
+type ConflictInspectableValueJson = MatchFact["valueJson"];
+
+function hasConflictInValueJson(
+  value: ConflictInspectableValueJson,
+  depth = 0
+): boolean {
+  if (value === null || value === undefined) return false;
+  if (isSelectedSourceTextSeed(value)) return CONFLICT_CI_RE.test(value);
+  if (!isObjectValue(value)) return false;
+  if (depth > 32) {
+    return readStableText(value).includes("conflict");
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      if (hasConflictInValueJson(value[i], depth + 1)) return true;
+    }
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return readStableText(value).includes("conflict");
+  }
+  if ("toJSON" in value) {
+    return readStableText(value).includes("conflict");
+  }
+  const record = readRecord(value);
+  if (!record) return false;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    if (CONFLICT_CI_RE.test(key)) return true;
+    if (hasConflictInValueJson(record[key], depth + 1)) return true;
+  }
+  return false;
+}
+
 function inspectMatchFact(
   fact: MatchFact,
   inspectionCache?: MatchFactInspectionCache,
@@ -2463,18 +2821,23 @@ function inspectMatchFact(
   const field = normalizeKey(fact.field);
   const originScope = normalizeKey(fact.originScope);
   const inspection: MatchFactInspection = {
-    capacityMl: readCapacityMlUncached(fact),
-    dimensions: readDimensionsUncached(fact),
+    capacityMl: undefined,
+    dimensions: undefined,
     hasColorMeta: hasColorMetaUncached(fact),
+    hasConflictInJson: hasConflictInValueJson(fact.valueJson),
     isSourceLocal:
       value.startsWith("source-local:") ||
       ALWAYS_SOURCE_LOCAL_FACT_FIELDS.has(field) ||
       originScope === "sourcelocal" ||
       originScope === "metadata",
     normalizationStatusKey: normalizeKey(fact.normalizationStatus),
-    stableValueJsonText: readStableText(fact.valueJson),
-    standard: readStandardUncached(fact),
+    standard: undefined,
     stateKey: normalizeKey(fact.state),
+    colorMeta: undefined,
+    perceptualColor: undefined,
+    namedColor: undefined,
+    colorClass: undefined,
+    oklab: undefined,
   };
   inspectionCache?.set(fact, inspection);
   return inspection;
@@ -2484,12 +2847,33 @@ function normalizedValue(fact: MatchFact | null | undefined): string | null {
   return typeof fact?.normalizedValue === "string" ? fact.normalizedValue : null;
 }
 
+function isSimpleLowerAlnum(value: string): boolean {
+  const len = value.length;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if (
+      !(code >= 97 && code <= 122) &&
+      !(code >= 48 && code <= 57)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function normalizeField(value: unknown): string {
+  if (isSelectedSourceTextSeed(value) && isSimpleLowerAlnum(value)) {
+    return value;
+  }
   return String(value ?? "").trim().toLowerCase();
 }
 
 function normalizeKey(value: unknown): string {
-  return String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+  if (value === null || value === undefined) return "";
+  if (isSelectedSourceTextSeed(value) && isSimpleLowerAlnum(value)) {
+    return value;
+  }
+  return String(value).trim().toLowerCase().replace(NON_ALNUM_KEY_RE, "");
 }
 
 function readRecord(value: unknown): Record<string, unknown> | null {

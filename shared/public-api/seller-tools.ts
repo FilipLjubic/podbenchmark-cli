@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { publicResult } from "./common";
+import { deferredSchema, once } from "./deferred";
 
 export const SELLER_TOOL_CATEGORIES = [
   "storefront",
@@ -22,26 +23,26 @@ export const SELLER_TOOL_BILLINGS = ["monthly", "annual"] as const;
 
 export const SELLER_TOOLS_CHECKED_AT = "2026-12-20" as const;
 
-export const sellerToolCategorySchema = z.enum(SELLER_TOOL_CATEGORIES);
-export const sellerToolChannelSchema = z.enum(SELLER_TOOL_CHANNELS);
-export const sellerToolBillingSchema = z.enum(SELLER_TOOL_BILLINGS);
+export const sellerToolCategorySchema = once(() => z.enum(SELLER_TOOL_CATEGORIES));
+export const sellerToolChannelSchema = once(() => z.enum(SELLER_TOOL_CHANNELS));
+export const sellerToolBillingSchema = once(() => z.enum(SELLER_TOOL_BILLINGS));
 
-export const findSellerToolsInputSchema = z.strictObject({
-  category: sellerToolCategorySchema.optional(),
-  channel: sellerToolChannelSchema.optional(),
+export const findSellerToolsInputSchema = deferredSchema(() => z.strictObject({
+  category: sellerToolCategorySchema().optional(),
+  channel: sellerToolChannelSchema().optional(),
   query: z.string().trim().min(1).max(120).optional(),
-  billing: sellerToolBillingSchema.default("monthly"),
+  billing: sellerToolBillingSchema().default("monthly"),
   monthlyOrders: z.number().int().min(1).max(100_000).optional(),
   profitPerOrder: z.number().positive().max(10_000).optional(),
   includeFreeCalculators: z.boolean().default(true),
   limit: z.number().int().min(1).max(25).default(12),
-});
+}));
 
-export const sellerToolItemSchema = z.strictObject({
+export const sellerToolItemSchema = once(() => z.strictObject({
   id: z.string(),
   name: z.string(),
-  category: sellerToolCategorySchema,
-  channels: z.array(sellerToolChannelSchema),
+  category: sellerToolCategorySchema(),
+  channels: z.array(sellerToolChannelSchema()),
   summary: z.string(),
   bestFor: z.string(),
   freeTier: z.boolean(),
@@ -51,54 +52,54 @@ export const sellerToolItemSchema = z.strictObject({
   caveats: z.array(z.string()),
   url: z.url(),
   isAffiliate: z.boolean(),
-});
+}));
 
-export const sellerToolStackEstimateSchema = z.strictObject({
-  billing: sellerToolBillingSchema,
+export const sellerToolStackEstimateSchema = once(() => z.strictObject({
+  billing: sellerToolBillingSchema(),
   includedToolIds: z.array(z.string()),
   monthlyFixedUsd: z.number().nonnegative().nullable(),
   annualFixedUsd: z.number().nonnegative().nullable(),
   breakevenOrdersPerMonth: z.number().int().nonnegative().nullable(),
   netAnnualAfterStackUsd: z.number().nullable(),
   note: z.string(),
-});
+}));
 
-export const findSellerToolsOutputSchema = publicResult({
+export const findSellerToolsOutputSchema = deferredSchema(() => publicResult({
   checkedAt: z.literal(SELLER_TOOLS_CHECKED_AT),
   filters: z.strictObject({
-    category: sellerToolCategorySchema.nullable(),
-    channel: sellerToolChannelSchema.nullable(),
+    category: sellerToolCategorySchema().nullable(),
+    channel: sellerToolChannelSchema().nullable(),
     query: z.string().nullable(),
-    billing: sellerToolBillingSchema,
+    billing: sellerToolBillingSchema(),
     includeFreeCalculators: z.boolean(),
     limit: z.number().int().min(1).max(25),
   }),
-  tools: z.array(sellerToolItemSchema),
-  stackEstimate: sellerToolStackEstimateSchema.nullable(),
+  tools: z.array(sellerToolItemSchema()),
+  stackEstimate: sellerToolStackEstimateSchema().nullable(),
   affiliateDisclosure: z.string().nullable(),
   detailsUrl: z.url(),
   note: z.string().optional(),
-});
+}));
 
 export const findSellerToolsTool = {
   title: "Find seller tools",
   description:
-    "Find free calculators (VAT, duty, margin, DPI) and priced seller software (stores, Etsy SEO, mockups).",
+    "Free calculators (VAT, duty, margin, DPI) and seller software (stores, Etsy SEO, mockups).",
   inputSchema: findSellerToolsInputSchema,
   outputSchema: findSellerToolsOutputSchema,
   cacheSeconds: 3600,
 } as const;
 
-export type SellerToolCategory = z.output<typeof sellerToolCategorySchema>;
-export type SellerToolChannel = z.output<typeof sellerToolChannelSchema>;
-export type SellerToolBilling = z.output<typeof sellerToolBillingSchema>;
+export type SellerToolCategory = z.output<ReturnType<typeof sellerToolCategorySchema>>;
+export type SellerToolChannel = z.output<ReturnType<typeof sellerToolChannelSchema>>;
+export type SellerToolBilling = z.output<ReturnType<typeof sellerToolBillingSchema>>;
 export type FindSellerToolsInput = z.output<typeof findSellerToolsInputSchema>;
 export type FindSellerToolsOutput = z.output<typeof findSellerToolsOutputSchema>;
 export type FindSellerToolsSuccess = Extract<
   FindSellerToolsOutput,
   { ok: true }
 >;
-export type SellerToolItem = z.output<typeof sellerToolItemSchema>;
+export type SellerToolItem = z.output<ReturnType<typeof sellerToolItemSchema>>;
 export type SellerToolStackEstimate = z.output<
-  typeof sellerToolStackEstimateSchema
+  ReturnType<typeof sellerToolStackEstimateSchema>
 >;

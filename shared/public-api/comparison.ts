@@ -1,46 +1,47 @@
 import { z } from "zod";
 import { PRICING_TIER_KEYS } from "../pricing/types";
-import { CurrencySchema } from "../pricing/schema";
 import { supplierPricingContextSchema } from "../pricing/required-charges";
 import { supplierDutyEstimateProjectionSchema } from "../pricing/duty";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
-import { PAGE_LIMIT_MAX } from "../site/contracts";
 import { costSheetInputShape, costSheetSchema } from "./cost-sheet";
 import { PUBLIC_COUNTRIES } from "./countries";
 import { sellerTaxSchema } from "./seller-tax";
 import {
-  canonicalProductIdSchema,
-  countrySchema,
-  currencySchema,
+  canonicalProductInputSchema,
+  currencyCodeSchema,
   destinationSchema,
   limitDescription,
   offsetDescription,
+  optionalCurrencySchema,
   publicErrorSchema,
   publicResult,
   publicSellerFeedbackSummarySchema,
-  supplierIdSchema,
+  shopLocationSchema,
+  supplierInputSchema,
 } from "./common";
 import { exportFileSchema } from "./export-file";
+import { deferredSchema, once } from "./deferred";
+import { PAGE_LIMIT_MAX } from "./page-limits";
 
-const choicesSchema = z
+const choicesSchema = once(() => z
   .record(z.string().trim().min(1).max(60), z.string().trim().min(1).max(120))
   .refine(value => Object.keys(value).length <= 15, "At most 15 choices.")
   .describe(
     'Choices by the product\'s own fields, usually size and color (not print method), such as { "size": "m", "color": "black" }. Values match a value key, its last part or its label, case-insensitively; get_product_options lists them.'
-  );
+  ));
 
-export const getProductOptionsInputSchema = z.strictObject({
-  canonicalProductId: canonicalProductIdSchema,
+export const getProductOptionsInputSchema = deferredSchema(() => z.strictObject({
+  canonicalProductId: canonicalProductInputSchema,
   destination: destinationSchema,
-  currency: currencySchema,
+  currency: optionalCurrencySchema(),
   query: z
     .string()
     .trim()
     .max(120)
     .default("")
     .describe("Words to narrow the list, such as `m black`."),
-  choices: choicesSchema.optional(),
+  choices: choicesSchema().optional(),
   offset: z
     .number()
     .int()
@@ -55,30 +56,30 @@ export const getProductOptionsInputSchema = z.strictObject({
     .max(PAGE_LIMIT_MAX)
     .default(50)
     .describe(limitDescription),
-});
+}));
 export type GetProductOptionsInput = z.infer<
   typeof getProductOptionsInputSchema
 >;
 
-export const compareProductInputSchema = z
+export const compareProductInputSchema = deferredSchema(() => z
   .strictObject({
-    canonicalProductId: canonicalProductIdSchema,
+    canonicalProductId: canonicalProductInputSchema,
     destination: destinationSchema,
-    currency: currencySchema,
+    currency: optionalCurrencySchema(),
     optionKey: z
       .string()
       .min(1)
       .max(2048)
       .optional()
       .describe("An exact key from get_product_options."),
-    choices: choicesSchema.optional(),
+    choices: choicesSchema().optional(),
     pricingTier: z
       .enum(PRICING_TIER_KEYS)
       .default("base")
       .describe(
         "base is each supplier's standard price; tier1 and tier2 are its paid plans."
       ),
-    supplier: supplierIdSchema
+    supplier: supplierInputSchema
       .optional()
       .describe(
         "Show only this supplier, with every product and print provider it offers for the choice."
@@ -92,7 +93,7 @@ export const compareProductInputSchema = z
       .describe(
         "The Printify print provider the seller names, such as Monster Digital. Printify is priced there."
       ),
-    yourSupplier: supplierIdSchema
+    yourSupplier: supplierInputSchema
       .optional()
       .describe(
         "The supplier the seller uses today. Only when the seller said so; never guess."
@@ -119,10 +120,10 @@ export const compareProductInputSchema = z
       .describe(
         "The platform the seller sells on. Needed with sellingPrice or targetMargin for platform fees."
       ),
-    shopLocation: countrySchema
+    shopLocation: shopLocationSchema
       .optional()
       .describe(
-        "The country the seller's shop is based in, which can differ from the destination the order ships to. Needed with sellingPrice or targetMargin for platform fees."
+        "The country the seller's shop is based in, if different from destination. Needed with sellingPrice or targetMargin for platform fees."
       ),
   })
   .refine(
@@ -133,14 +134,14 @@ export const compareProductInputSchema = z
   .refine(
     value => value.optionKey === undefined || value.choices === undefined,
     "Give optionKey or choices, not both."
-  );
+  ));
 export type CompareProductInput = z.infer<typeof compareProductInputSchema>;
 
-const optionValueSchema = z.strictObject({
+const optionValueSchema = once(() => z.strictObject({
   value: z.string().describe("The value to pass back in `choices`."),
   label: z.string().describe("That value as the supplier names it."),
-});
-const optionSchema = z.strictObject({
+}));
+const optionSchema = once(() => z.strictObject({
   key: z
     .string()
     .describe("The configuration's key, to pass as optionKey."),
@@ -155,8 +156,8 @@ const optionSchema = z.strictObject({
     .int()
     .nonnegative()
     .describe("How many suppliers price this configuration."),
-});
-const optionFieldSchema = z.strictObject({
+}));
+const optionFieldSchema = once(() => z.strictObject({
   field: z
     .string()
     .describe("The field name to use in `choices`, such as size or color."),
@@ -164,15 +165,15 @@ const optionFieldSchema = z.strictObject({
     .string()
     .describe("The field as a person would say it, such as Size."),
   values: z
-    .array(optionValueSchema)
+    .array(optionValueSchema())
     .describe("The values this field has among the matching configurations."),
-});
+}));
 
-const feeComponentSchema = z.strictObject({
+const feeComponentSchema = once(() => z.strictObject({
   label: z.string(),
   amount: z.number(),
-});
-export const profitVatSchema = z.discriminatedUnion("status", [
+}));
+export const profitVatSchema = once(() => z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("after_vat"),
     basis: z
@@ -199,8 +200,8 @@ export const profitVatSchema = z.discriminatedUnion("status", [
       .optional()
       .describe("After the VAT it can't reclaim."),
   }),
-]);
-const offerProfitSchema = z.discriminatedUnion("status", [
+]));
+const offerProfitSchema = once(() => z.discriminatedUnion("status", [
   z.strictObject({
     status: z
       .literal("calculated"),
@@ -233,8 +234,8 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .number()
       .describe("Platform fees."),
     feeBreakdown: z
-      .array(feeComponentSchema),
-    saleVat: feeComponentSchema
+      .array(feeComponentSchema()),
+    saleVat: feeComponentSchema()
       .optional()
       .describe("VAT apart from fees."),
     keep: z
@@ -264,7 +265,7 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .describe(
         "Null without a profit."
       ),
-    vat: profitVatSchema
+    vat: profitVatSchema()
       .optional()
       .describe("Set for shops in the EU and UK."),
   }),
@@ -286,9 +287,9 @@ const offerProfitSchema = z.discriminatedUnion("status", [
       .optional()
       .describe("Always null when profit is unavailable."),
   }),
-]);
+]));
 /** Ids are only ever for the exact offer that was priced. */
-export const createBlockSchema = z.strictObject({
+export const createBlockSchema = once(() => z.strictObject({
   firstStep: z
     .string()
     .optional()
@@ -326,14 +327,14 @@ export const createBlockSchema = z.strictObject({
     )
     .optional()
     .describe("Absent when the supplier's id is not known."),
-  file: exportFileSchema
+  file: exportFileSchema()
     .nullable()
     .optional()
     .describe("The file to export; null when the size is not confirmed."),
   note: z.string().optional().describe("What is missing or needs care."),
   checked: z.string().optional().describe("When the price was checked."),
-});
-const offerSchema = z.strictObject({
+}));
+const offerSchema = once(() => z.strictObject({
   supplierId: z.string().describe("The supplier's id."),
   supplier: z.string(),
   provider: z
@@ -384,7 +385,7 @@ const offerSchema = z.strictObject({
       amount: z
         .number()
         .nonnegative(),
-      currency: CurrencySchema,
+      currency: currencyCodeSchema,
     })
     .nullable()
     .optional()
@@ -416,6 +417,7 @@ const offerSchema = z.strictObject({
       "Country; null when not stated."
     ),
   crossesBorder: z.boolean().nullable().optional(),
+  importCostOpen: z.boolean().optional(),
   salesTax: z
     .number()
     .optional()
@@ -435,7 +437,7 @@ const offerSchema = z.strictObject({
     .describe(
       "Delivered plus duty, which rankings compare; null when either is unknown."
     ),
-  currency: CurrencySchema.nullable(),
+  currency: currencyCodeSchema.nullable(),
   available: z
     .boolean()
     .describe(
@@ -462,7 +464,7 @@ const offerSchema = z.strictObject({
     ),
   isYourSupplier: z
     .boolean(),
-  profit: offerProfitSchema
+  profit: offerProfitSchema()
     .nullable()
     .describe(
       "Null without a selling price or target margin."
@@ -479,8 +481,8 @@ const offerSchema = z.strictObject({
     .describe(
       "How this differs from what was asked."
     ),
-  sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
-  create: createBlockSchema
+  sellerFeedback: publicSellerFeedbackSummarySchema().optional(),
+  create: createBlockSchema()
     .optional()
     .describe(
       "What you need to create this exact product there."
@@ -524,6 +526,16 @@ const offerSchema = z.strictObject({
     .string()
     .optional()
     .describe("The price basis and setup cost, in words."),
+  stitchFiles: z
+    .object({
+      status: z.enum(["accepted", "refused", "not-stated"]),
+      summary: z.string(),
+      rules: z.string().nullable(),
+      sourceUrl: z.string().nullable(),
+      checkedOn: z.string(),
+    })
+    .optional()
+    .describe("Whether the supplier accepts seller-supplied embroidery stitch files (such as DST)."),
   pricingPlan: z
     .string()
     .describe(
@@ -582,12 +594,12 @@ const offerSchema = z.strictObject({
     .describe(
       "Such as print method and size range."
     ),
-});
-const groupSchema = z.strictObject({
-  offer: offerSchema,
-  localPrinter: offerSchema.optional(),
+}));
+const groupSchema = once(() => z.strictObject({
+  offer: offerSchema(),
+  localPrinter: offerSchema().optional(),
   otherOffers: z
-    .array(offerSchema)
+    .array(offerSchema())
     .max(50)
     .describe(
       "Its other products and print providers."
@@ -596,11 +608,11 @@ const groupSchema = z.strictObject({
     .number()
     .int()
     .nonnegative(),
-});
-export type ComparisonOffer = z.infer<typeof offerSchema>;
-export type ComparisonGroup = z.infer<typeof groupSchema>;
+}));
+export type ComparisonOffer = z.infer<ReturnType<typeof offerSchema>>;
+export type ComparisonGroup = z.infer<ReturnType<typeof groupSchema>>;
 
-const profitSchema = z.discriminatedUnion("status", [
+const profitSchema = once(() => z.discriminatedUnion("status", [
   z.strictObject({
     status: z
       .literal("off"),
@@ -675,22 +687,22 @@ const profitSchema = z.discriminatedUnion("status", [
       .optional()
       .describe("What the figures assume about VAT."),
   }),
-]);
-const yourSupplierSchema = z.strictObject({
+]));
+const yourSupplierSchema = once(() => z.strictObject({
   id: z.string().describe("The supplier's id."),
   name: z.string(),
   sellsProduct: z
     .boolean(),
-});
+}));
 
-const decidedSupplierShape = {
+const decidedSupplierShape = once(() => ({
   supplierId: z.string().describe("The supplier's id."),
   supplier: z.string(),
   link: z
     .string()
     .describe("Give it to the seller."),
-};
-const comparisonDecisionSchema = z
+}));
+const comparisonDecisionSchema = once(() => z
   .strictObject({
     answer: z
       .array(z.string())
@@ -698,25 +710,25 @@ const comparisonDecisionSchema = z
         "The supplier and why, the backup, what the seller keeps, warnings."
       ),
     start: z
-      .strictObject(decidedSupplierShape)
+      .strictObject(decidedSupplierShape())
       .nullable()
       .describe(
         "Null when none can be named."
       ),
     backup: z
       .strictObject({
-        ...decidedSupplierShape,
+        ...decidedSupplierShape(),
         extraPerSale: z
           .number(),
       })
       .nullable()
       .describe("Null when none is good enough."),
   })
-  .describe("Our advice. Read this first; the prices behind it follow.");
-export type ComparisonDecision = z.infer<typeof comparisonDecisionSchema>;
+  .describe("Our advice. Read this first; the prices behind it follow."));
+export type ComparisonDecision = z.infer<ReturnType<typeof comparisonDecisionSchema>>;
 
-export const compareProductOutputSchema = publicResult({
-  decision: comparisonDecisionSchema.optional(),
+export const compareProductOutputSchema = deferredSchema(() => publicResult({
+  decision: comparisonDecisionSchema().optional(),
   product: z
     .strictObject({
       id: z.string(),
@@ -732,7 +744,7 @@ export const compareProductOutputSchema = publicResult({
     }),
   destination: z
     .enum(TARGET_DESTINATIONS),
-  currency: CurrencySchema.describe(
+  currency: currencyCodeSchema.describe(
     "Of every price."
   ),
   pricingTier: z
@@ -792,9 +804,9 @@ export const compareProductOutputSchema = publicResult({
     .describe(
       "Set when no color was named, so we chose one."
     ),
-  tax: sellerTaxSchema.optional(),
-  profit: profitSchema,
-  yourSupplier: yourSupplierSchema
+  tax: sellerTaxSchema().optional(),
+  profit: profitSchema(),
+  yourSupplier: yourSupplierSchema()
     .nullable(),
   supplier: z
     .strictObject({
@@ -808,12 +820,12 @@ export const compareProductOutputSchema = publicResult({
     .int()
     .nonnegative(),
   suppliers: z
-    .array(groupSchema)
+    .array(groupSchema())
     .describe(
       "One per supplier, yourSupplier first, then best first."
     ),
   alternatives: z
-    .array(groupSchema)
+    .array(groupSchema())
     .describe(
       "Similar products, never the same one."
     ),
@@ -825,21 +837,21 @@ export const compareProductOutputSchema = publicResult({
     .describe("ISO date-time."),
   affiliateDisclosure: z
     .string(),
-});
+}));
 export type CompareProductOutput = z.infer<typeof compareProductOutputSchema>;
 export type CompareProductSuccess = Extract<CompareProductOutput, { ok: true }>;
 
-const optionSelectionSchema = z
+const optionSelectionSchema = once(() => z
   .strictObject({
     destination: destinationSchema,
-    currency: currencySchema,
+    currency: optionalCurrencySchema(),
     optionKey: z
       .string()
       .min(1)
       .max(2048)
       .optional()
       .describe("An exact key from get_product_options."),
-    choices: choicesSchema.optional(),
+    choices: choicesSchema().optional(),
     label: z
       .string()
       .trim()
@@ -853,19 +865,19 @@ const optionSelectionSchema = z
   .refine(
     value => value.optionKey === undefined || value.choices === undefined,
     "Give optionKey or choices, not both."
-  );
+  ));
 
-export const compareOptionsInputSchema = z
+export const compareOptionsInputSchema = deferredSchema(() => z
   .strictObject({
-    canonicalProductId: canonicalProductIdSchema,
-    ...costSheetInputShape,
-    choices: choicesSchema
+    canonicalProductId: canonicalProductInputSchema,
+    ...costSheetInputShape(),
+    choices: choicesSchema()
       .optional()
       .describe(
         'Other choices for the whole price list, such as { "finish": "matte" }.'
       ),
     selections: z
-      .array(optionSelectionSchema)
+      .array(optionSelectionSchema())
       .min(1)
       .max(100)
       .optional()
@@ -910,10 +922,10 @@ export const compareOptionsInputSchema = z
       message: "Send currency too: it says what sellingPrice is in.",
       path: ["currency"],
     }
-  );
+  ));
 export type CompareOptionsInput = z.infer<typeof compareOptionsInputSchema>;
 
-const matrixCellSchema = z.strictObject({
+const matrixCellSchema = once(() => z.strictObject({
   supplierId: z.string().describe("The supplier's id, a key of `suppliers`."),
   product: z.string().describe("The supplier's own name for the product."),
   total: z
@@ -951,23 +963,23 @@ const matrixCellSchema = z.strictObject({
     .describe(
       "Lowest total in this row; false when the row cannot be ranked or an unknown duty could change it."
     ),
-  substitution: offerSchema.shape.substitution,
+  substitution: offerSchema().shape.substitution,
   note: z
     .string()
     .nullable()
     .describe(
       "How this offer differs from the configuration asked about, in words; null when there is nothing to add."
     ),
-});
+}));
 
-const matrixRowSchema = z.strictObject({
+const matrixRowSchema = once(() => z.strictObject({
   label: z
     .string()
     .describe("The row's name: the seller's label or the configuration."),
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country this row is priced for."),
-  currency: CurrencySchema.describe("The currency of every amount in the row."),
+  currency: currencyCodeSchema.describe("The currency of every amount in the row."),
   optionKey: z
     .string()
     .nullable()
@@ -982,7 +994,7 @@ const matrixRowSchema = z.strictObject({
       "This row's comparison on podbenchmark.com, with sources and every offer."
     ),
   cells: z
-    .array(matrixCellSchema)
+    .array(matrixCellSchema())
     .describe(
       "One entry per supplier that sells the product here, in `suppliers` order."
     ),
@@ -996,11 +1008,11 @@ const matrixRowSchema = z.strictObject({
     .describe(
       "Why this row could not be compared, such as an unknown size; null when it was."
     ),
-});
-export type OptionsMatrixRow = z.infer<typeof matrixRowSchema>;
-export type OptionsMatrixCell = z.infer<typeof matrixCellSchema>;
+}));
+export type OptionsMatrixRow = z.infer<ReturnType<typeof matrixRowSchema>>;
+export type OptionsMatrixCell = z.infer<ReturnType<typeof matrixCellSchema>>;
 
-export const compareOptionsOutputSchema = publicResult({
+export const compareOptionsOutputSchema = deferredSchema(() => publicResult({
   product: z
     .strictObject({
       id: z.string().describe("The product's id."),
@@ -1019,17 +1031,23 @@ export const compareOptionsOutputSchema = publicResult({
       z.strictObject({
         id: z.string().describe("The supplier's id."),
         name: z.string().describe("The supplier's name."),
-        sellerFeedback: publicSellerFeedbackSummarySchema.optional(),
+        link: z
+          .url()
+          .optional()
+          .describe(
+            "Give the seller this link. In a price list each sheet has its own."
+          ),
+        sellerFeedback: publicSellerFeedbackSummarySchema().optional(),
       })
     )
     .describe(
       "The matrix's columns: suppliers of this product, those priced in the most rows first."
     ),
   rows: z
-    .array(matrixRowSchema)
+    .array(matrixRowSchema())
     .describe("One row per selection; empty for a price list."),
   sheets: z
-    .array(costSheetSchema)
+    .array(costSheetSchema())
     .optional()
     .describe("The price list: one per supplier and destination."),
   affiliateDisclosure: z
@@ -1042,19 +1060,19 @@ export const compareOptionsOutputSchema = publicResult({
   servedAt: z
     .string()
     .describe("When the newest row's data was read, as an ISO date-time."),
-});
+}));
 export type CompareOptionsOutput = z.infer<typeof compareOptionsOutputSchema>;
 
-export const getProductOptionsOutputSchema = publicResult({
+export const getProductOptionsOutputSchema = deferredSchema(() => publicResult({
   message: z
     .string()
     .optional()
     .describe("Why nothing is listed and what to do next; absent otherwise."),
   fields: z
-    .array(optionFieldSchema)
+    .array(optionFieldSchema())
     .describe("The choice fields this product has and their available values."),
   options: z
-    .array(optionSchema)
+    .array(optionSchema())
     .max(PAGE_LIMIT_MAX)
     .describe("The matching configurations."),
   totalCount: z
@@ -1073,9 +1091,36 @@ export const getProductOptionsOutputSchema = publicResult({
     .describe(
       "The configuration compare_product uses when none is given; null when the product has none."
     ),
-});
+}));
 export type GetProductOptionsOutput = z.infer<
   typeof getProductOptionsOutputSchema
 >;
 
 export { publicErrorSchema };
+
+export const getProductOptionsTool = {
+  title: "Find product configurations",
+  description:
+    "List product sizes, colors, optionKeys when asked or a choice is refused.",
+  inputSchema: getProductOptionsInputSchema,
+  outputSchema: getProductOptionsOutputSchema,
+  cacheSeconds: 600,
+} as const;
+
+export const compareProductTool = {
+  title: "Compare print-on-demand suppliers",
+  description:
+    "Supplier and backup for one size/color: delivered cost, days, reviews, profit, links, VAT/import. Pass choices like size M, color Black. Many sizes/colors: compare_options.",
+  inputSchema: compareProductInputSchema,
+  outputSchema: compareProductOutputSchema,
+  cacheSeconds: 300,
+} as const;
+
+export const compareOptionsTool = {
+  title: "Full price list for one product",
+  description:
+    "Price multiple sizes/colors of one product (cost sheet, full list) by supplier, country, with profit.",
+  inputSchema: compareOptionsInputSchema,
+  outputSchema: compareOptionsOutputSchema,
+  cacheSeconds: 300,
+} as const;

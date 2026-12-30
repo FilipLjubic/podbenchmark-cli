@@ -3,7 +3,7 @@ import { PRINT_DECORATION_AREAS, type PrintDecorationArea } from "../data/print-
 import {
   BRANDED_APPAREL_PICKER_CATEGORIES,
   T_SHIRT_PICKER_CATEGORIES,
-} from "../options/variant-picker-policy";
+} from "../options/picker-categories";
 
 /**
  * Where the artwork goes and how it is applied, normalized from a variant's

@@ -1,5 +1,5 @@
 import type { Destination } from "../kernel/enums";
-import { convertPrice } from "../market/fx/convert";
+import { convertAmount } from "../market/fx/convert";
 import type { Currency, FxContext } from "../market/fx/types";
 
 /**
@@ -103,11 +103,15 @@ export function addHolidayCharge(
   const { currency, fxContext, shippingPrice } = input;
   const charge = activeHolidayCharge(input, charges);
   if (shippingPrice === null || !charge) return { shippingPrice };
-  if (charge.currency !== currency && !fxContext) return { shippingPrice: null };
-  const amount =
-    charge.currency === currency || !fxContext
-      ? charge.amount
-      : convertPrice(charge.amount, charge.currency, currency, fxContext).amount;
+  let amount = charge.amount;
+  if (charge.currency !== currency) {
+    if (!fxContext) return { shippingPrice: null };
+    try {
+      amount = convertAmount(amount, charge.currency, currency, fxContext).amount;
+    } catch {
+      return { shippingPrice: null };
+    }
+  }
   return {
     shippingPrice: Math.round((shippingPrice + amount) * 100) / 100,
     holidayCharge: { amount, currency, endsOn: charge.endsOn },
@@ -154,19 +158,32 @@ export function holidayChargeNeedsFx(
   return charge !== null && charge.currency !== input.currency;
 }
 
+const amountFormats = new Map<Currency, Intl.NumberFormat>();
+
+function formatAmount({ amount, currency }: HolidayCharge): string {
+  let format = amountFormats.get(currency);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", { style: "currency", currency });
+    amountFormats.set(currency, format);
+  }
+  return format.format(amount);
+}
+
+let lastDayFormat: Intl.DateTimeFormat | undefined;
+
+function formatLastDay(endsOn: string): string {
+  lastDayFormat ??= new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+  return lastDayFormat.format(new Date(endsOn));
+}
+
 /** "includes Printful’s $0.40 holiday charge until 17 January" */
 export function describeHolidayCharge(
   supplierName: string,
   charge: HolidayCharge
 ): string {
-  const amount = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: charge.currency,
-  }).format(charge.amount);
-  const lastDay = new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }).format(new Date(charge.endsOn));
-  return `includes ${supplierName}’s ${amount} holiday charge until ${lastDay}`;
+  return `includes ${supplierName}’s ${formatAmount(charge)} holiday charge until ${formatLastDay(charge.endsOn)}`;
 }

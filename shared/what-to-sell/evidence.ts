@@ -1,5 +1,6 @@
 import { TARGET_DESTINATIONS } from "shared/kernel/enums";
 import { z } from "zod";
+import { deferredSchema, once } from "../public-api/deferred";
 
 export const THEME_KEYS = [
   "name_or_photo",
@@ -67,51 +68,61 @@ export const GIFT_SEASONS = {
   christmas: "Christmas",
 } satisfies Record<GiftSeason, string>;
 
-const themeSchema = z.enum(THEME_KEYS);
-const januaryToDecember = z.array(z.number().nonnegative().nullable()).length(12);
+const themeSchema = once(() => z.enum(THEME_KEYS));
+const januaryToDecember = once(() =>
+  z.array(z.number().nonnegative().nullable()).length(12)
+);
 
-const soldSchema = z.strictObject({
-  price: z.number().positive(),
-  bought: z.number().int().positive(),
-  theme: themeSchema,
-  personal: z.boolean(),
-});
-export type SoldListing = z.output<typeof soldSchema>;
+const soldSchema = once(() =>
+  z.strictObject({
+    price: z.number().positive(),
+    bought: z.number().int().positive(),
+    theme: themeSchema(),
+    personal: z.boolean(),
+  })
+);
+export type SoldListing = z.output<ReturnType<typeof soldSchema>>;
 
-const productEvidenceSchema = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  cost: z
-    .strictObject({
-      productId: z.string(),
-      total: z.number().positive(),
-      lowest: z.number().positive(),
-      printMethod: z.literal("Embroidery").optional(),
-    })
-    .nullable(),
-  sold: z.array(soldSchema),
-  etsyBestsellers: z.array(soldSchema.omit({ bought: true })),
-  searches: z.array(
-    z.strictObject({
-      phrase: z.string(),
-      monthly: z.number().int().positive(),
-      theme: themeSchema,
-      personal: z.boolean(),
-    })
-  ),
-  searchesByMonth: januaryToDecember.nullable(),
-});
-export type ProductEvidence = z.output<typeof productEvidenceSchema>;
+const productEvidenceSchema = once(() =>
+  z.strictObject({
+    id: z.string(),
+    name: z.string(),
+    cost: z
+      .strictObject({
+        productId: z.string(),
+        total: z.number().positive(),
+        lowest: z.number().positive(),
+        printMethod: z.literal("Embroidery").optional(),
+      })
+      .nullable(),
+    sold: z.array(soldSchema()),
+    etsyBestsellers: z.array(soldSchema().omit({ bought: true })),
+    searches: z.array(
+      z.strictObject({
+        phrase: z.string(),
+        monthly: z.number().int().positive(),
+        theme: themeSchema(),
+        personal: z.boolean(),
+      })
+    ),
+    searchesByMonth: januaryToDecember().nullable(),
+  })
+);
+export type ProductEvidence = z.output<ReturnType<typeof productEvidenceSchema>>;
 
-const marketEvidenceSchema = z.strictObject({
-  products: z.array(productEvidenceSchema),
-  searchesBySeason: z.record(z.enum(GIFT_SEASON_KEYS), januaryToDecember),
-});
-export type MarketEvidence = z.output<typeof marketEvidenceSchema>;
+const marketEvidenceSchema = once(() =>
+  z.strictObject({
+    products: z.array(productEvidenceSchema()),
+    searchesBySeason: z.record(z.enum(GIFT_SEASON_KEYS), januaryToDecember()),
+  })
+);
+export type MarketEvidence = z.output<ReturnType<typeof marketEvidenceSchema>>;
 
-export const whatSellsSchema = z.strictObject({
-  month: z.string().regex(/^\d{4}-\d{2}$/),
-  checkedAt: z.iso.date(),
-  markets: z.record(z.enum(TARGET_DESTINATIONS), marketEvidenceSchema),
-});
+export const whatSellsSchema = /* @__PURE__ */ deferredSchema(() =>
+  z.strictObject({
+    month: z.string().regex(/^\d{4}-\d{2}$/),
+    checkedAt: z.iso.date(),
+    markets: z.record(z.enum(TARGET_DESTINATIONS), marketEvidenceSchema()),
+  })
+);
 export type WhatSells = z.output<typeof whatSellsSchema>;

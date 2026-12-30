@@ -280,8 +280,6 @@ const lookupColorWordFamily = createClosedStringLookup<ColorFamily | null>(
   COLOR_WORD_FAMILIES
 );
 
-const DOMINANT_COLOR_WORDS = ["navy", "midnight", "black"] as const;
-
 const WEAK_COLOR_WORDS = new Set([
   "smoke",
   "storm",
@@ -318,14 +316,50 @@ const lookupReviewedColorClass = createClosedStringLookup<
   Partial<PickerColorClass>
 >(REVIEWED_COLOR_CLASSES);
 
+const DIACRITICS_RE = /[\u0300-\u036f]/g;
+const SEP_RE = /[_-]+/g;
+const NON_ALLOWED_COLOR_CHAR_RE = /[^a-z0-9/&+ ]+/g;
+const MULTI_SPACE_RE = /\s+/g;
+const SIDE_SPLIT_RE = /\s*(?:\/|&|\+|\band\b)\s*/;
+const HAS_SIDE_DELIMITER_RE = /[/&+]|\band\b/;
+const SOLID_BLEND_DYED_RE = /\b(?:solid|blend|dyed)\b/;
+
 function normalizePickerColorName(label: string): string {
-  return label
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[_-]+/g, " ")
-    .replace(/[^a-z0-9/&+ ]+/g, " ")
-    .replace(/\s+/g, " ")
+  const len = label.length;
+  let hasNonAscii = false;
+  let needsRewrite = false;
+  let prevSpace = true;
+  for (let i = 0; i < len; i += 1) {
+    const code = label.charCodeAt(i);
+    if (code >= 128) {
+      hasNonAscii = true;
+      needsRewrite = true;
+      break;
+    }
+    if (code === 32) {
+      if (prevSpace || i === len - 1) needsRewrite = true;
+      prevSpace = true;
+    } else if (
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      code === 47 ||
+      code === 38 ||
+      code === 43
+    ) {
+      prevSpace = false;
+    } else {
+      needsRewrite = true;
+      prevSpace = false;
+    }
+  }
+  if (!needsRewrite) return label;
+  const lowered = hasNonAscii
+    ? label.toLowerCase().normalize("NFKD").replace(DIACRITICS_RE, "")
+    : label.toLowerCase();
+  return lowered
+    .replace(SEP_RE, " ")
+    .replace(NON_ALLOWED_COLOR_CHAR_RE, " ")
+    .replace(MULTI_SPACE_RE, " ")
     .trim();
 }
 
@@ -340,7 +374,14 @@ export function classifyPickerColor(input: {
 }): PickerColorClass {
   const name = normalizePickerColorName(input.label);
   const reviewed = lookupReviewedColorClass(name);
-  const detected = detectTextureAndFamily(name, input.hexes);
+  if (reviewed?.family !== undefined && reviewed.texture !== undefined) {
+    return { family: reviewed.family, texture: reviewed.texture };
+  }
+  const detected = detectTextureAndFamily(
+    name,
+    input.hexes,
+    reviewed?.family === undefined
+  );
   return {
     family:
       reviewed?.family !== undefined ? reviewed.family : detected.family,
@@ -348,25 +389,66 @@ export function classifyPickerColor(input: {
   };
 }
 
+function detectTwoTonePattern(
+  name: string,
+  needFamily: boolean
+): PickerColorClass | null {
+  if (!HAS_SIDE_DELIMITER_RE.test(name)) return null;
+  const rawSides = name.split(SIDE_SPLIT_RE);
+  let firstNonEmpty: string | null = null;
+  let twoTone = false;
+  for (let i = 0; i < rawSides.length; i += 1) {
+    const side = rawSides[i];
+    if (!side) continue;
+    if (firstNonEmpty === null) {
+      firstNonEmpty = side;
+    } else if (side !== firstNonEmpty) {
+      twoTone = true;
+      break;
+    }
+  }
+  if (!twoTone) return null;
+  if (!needFamily) return { family: null, texture: "pattern" };
+  let main: ColorFamily | null | undefined;
+  for (let i = 0; i < rawSides.length; i += 1) {
+    const side = rawSides[i];
+    if (!side) continue;
+    const f = wordFamily(stripTexture(side));
+    if (f !== undefined) {
+      main = f;
+      break;
+    }
+  }
+  return { family: main ?? "multicolor", texture: "pattern" };
+}
+
 function detectTextureAndFamily(
   name: string,
-  hexes: readonly string[]
+  hexes: readonly string[],
+  needFamily: boolean
 ): PickerColorClass {
-  const sides = name.split(/\s*(?:\/|&|\+|\band\b)\s*/).filter(Boolean);
-  const sideFamilies = sides.map(side => wordFamily(stripTexture(side)));
-  const twoTone = new Set(sides).size > 1;
-  if (twoTone || PATTERN.test(name)) {
-    const main = twoTone
-      ? sideFamilies.find(family => family !== undefined)
-      : wordFamily(stripTexture(name.replace(PATTERN, " ")));
+  const twoTone = detectTwoTonePattern(name, needFamily);
+  if (twoTone) return twoTone;
+  if (PATTERN.test(name)) {
+    if (!needFamily) return { family: null, texture: "pattern" };
+    const main = wordFamily(stripTexture(name.replace(PATTERN, " ")));
     return { family: main ?? "multicolor", texture: "pattern" };
   }
-  const texture: PickerColorTexture = HEATHER.test(name)
+  const isHeather = HEATHER.test(name);
+  const isWashed = !isHeather && WASHED.test(name);
+  const texture: PickerColorTexture = isHeather
     ? "heather"
-    : WASHED.test(name)
+    : isWashed
       ? "washed"
       : "solid";
-  const family = wordFamily(stripTexture(name));
+  if (!needFamily) {
+    return { family: null, texture };
+  }
+  const stripped =
+    isHeather || isWashed || SOLID_BLEND_DYED_RE.test(name)
+      ? stripTexture(name)
+      : name;
+  const family = wordFamily(stripped);
   return {
     family: family === undefined ? familyFromHexes(hexes) : family,
     texture,
@@ -374,70 +456,119 @@ function detectTextureAndFamily(
 }
 
 function stripTexture(name: string): string {
-  return name.replace(TEXTURE_WORDS, " ").replace(/\s+/g, " ").trim();
+  return name.replace(TEXTURE_WORDS, " ").replace(MULTI_SPACE_RE, " ").trim();
+}
+
+function isWordSep(code: number): boolean {
+  return (
+    code === 32 ||
+    code === 47 ||
+    code === 38 ||
+    code === 43 ||
+    code === 9 ||
+    code === 10 ||
+    code === 13
+  );
 }
 
 function wordFamily(name: string): ColorFamily | null | undefined {
-  const words = name.split(/[\s/&+]+/).filter(Boolean);
-  const dominant = DOMINANT_COLOR_WORDS.find(word => words.includes(word));
-  if (dominant) return lookupColorWordFamily(dominant);
-  const strong: (ColorFamily | null)[] = [];
-  const weak: (ColorFamily | null)[] = [];
-  for (const word of words) {
+  const len = name.length;
+  let hasNavyOrMidnight = false;
+  let hasBlack = false;
+  let lastStrong: ColorFamily | null | undefined;
+  let lastWeak: ColorFamily | null | undefined;
+  let start = 0;
+
+  while (start < len) {
+    while (start < len && isWordSep(name.charCodeAt(start))) start += 1;
+    if (start >= len) break;
+    let end = start + 1;
+    while (end < len && !isWordSep(name.charCodeAt(end))) end += 1;
+    const word = start === 0 && end === len ? name : name.slice(start, end);
+    start = end + 1;
+
+    if (word === "navy" || word === "midnight") {
+      hasNavyOrMidnight = true;
+      break;
+    }
+    if (word === "black") {
+      hasBlack = true;
+      continue;
+    }
     const family = lookupColorWordFamily(word);
     if (family === undefined) continue;
-    (WEAK_COLOR_WORDS.has(word) ? weak : strong).push(family);
+    if (WEAK_COLOR_WORDS.has(word)) {
+      lastWeak = family;
+    } else {
+      lastStrong = family;
+    }
   }
-  if (strong.length > 0) return strong.at(-1);
-  return weak.at(-1);
+
+  if (hasNavyOrMidnight) return "navy";
+  if (hasBlack) return "black";
+  return lastStrong !== undefined ? lastStrong : lastWeak;
+}
+
+function medianOf(values: number[]): number {
+  values.sort((left, right) => left - right);
+  return values[values.length >> 1] ?? 0;
 }
 
 function familyFromHexes(hexes: readonly string[]): ColorFamily | null {
-  const colors = hexes.flatMap(hex => {
+  const len = hexes.length;
+  if (len === 0) return null;
+  if (len === 1) {
+    const firstHex = hexes[0];
+    if (firstHex === undefined) return null;
+    const lab = srgbHexToOklab(firstHex);
+    if (!lab) return null;
+    return familyFromOklch(
+      lab.lightness,
+      Math.hypot(lab.a, lab.b),
+      ((Math.atan2(lab.b, lab.a) * 180) / Math.PI + 360) % 360
+    );
+  }
+  const lightnesses: number[] = [];
+  const as: number[] = [];
+  const bs: number[] = [];
+  for (let i = 0; i < len; i += 1) {
+    const hex = hexes[i];
+    if (hex === undefined) continue;
     const lab = srgbHexToOklab(hex);
-    return lab ? [lab] : [];
-  });
-  if (colors.length === 0) return null;
-  const median = (values: number[]) => {
-    const sorted = [...values].sort((left, right) => left - right);
-    return sorted[Math.floor(sorted.length / 2)] ?? 0;
-  };
-  const lightness = median(colors.map(color => color.lightness));
-  const a = median(colors.map(color => color.a));
-  const b = median(colors.map(color => color.b));
-  return familyFromOklch({
+    if (!lab) continue;
+    lightnesses.push(lab.lightness);
+    as.push(lab.a);
+    bs.push(lab.b);
+  }
+  if (lightnesses.length === 0) return null;
+  const lightness = medianOf(lightnesses);
+  const a = medianOf(as);
+  const b = medianOf(bs);
+  return familyFromOklch(
     lightness,
-    chroma: Math.hypot(a, b),
-    hue: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360,
-  });
+    Math.hypot(a, b),
+    ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
+  );
 }
 
-type HueBand = {
-  below: number;
-  family: ColorFamily;
-  light?: { above: number; family: ColorFamily };
-  dark?: { below: number; family: ColorFamily };
-};
+function familyFromHueBand(lightness: number, hue: number): ColorFamily {
+  if (hue < 20) return lightness > 0.75 ? "pink" : "red";
+  if (hue < 45) return lightness > 0.68 ? "orange" : "red";
+  if (hue < 80) return "orange";
+  if (hue < 115) return "yellow";
+  if (hue < 180) return "green";
+  if (hue < 230) return "blue";
+  if (hue < 290) return lightness < 0.4 ? "navy" : "blue";
+  if (hue < 330) return lightness > 0.72 ? "pink" : "purple";
+  if (hue < 350) return lightness > 0.6 ? "pink" : "purple";
+  return lightness > 0.75 ? "pink" : "red";
+}
 
-const HUE_BANDS: readonly [HueBand, ...HueBand[]] = [
-  { below: 20, family: "red", light: { above: 0.75, family: "pink" } },
-  { below: 45, family: "red", light: { above: 0.68, family: "orange" } },
-  { below: 80, family: "orange" },
-  { below: 115, family: "yellow" },
-  { below: 180, family: "green" },
-  { below: 230, family: "blue" },
-  { below: 290, family: "blue", dark: { below: 0.4, family: "navy" } },
-  { below: 330, family: "purple", light: { above: 0.72, family: "pink" } },
-  { below: 350, family: "purple", light: { above: 0.6, family: "pink" } },
-  { below: 361, family: "red", light: { above: 0.75, family: "pink" } },
-];
-
-function familyFromOklch(color: {
-  lightness: number;
-  chroma: number;
-  hue: number;
-}): ColorFamily {
-  const { lightness, chroma, hue } = color;
+function familyFromOklch(
+  lightness: number,
+  chroma: number,
+  hue: number
+): ColorFamily {
   if (chroma < 0.03) {
     if (lightness > 0.95) return "white";
     return lightness < 0.3 ? "black" : "gray";
@@ -448,8 +579,5 @@ function familyFromOklch(color: {
   if (hue >= 20 && hue < 100 && lightness < 0.55 && chroma < 0.16) {
     return "brown";
   }
-  const band = HUE_BANDS.find(candidate => hue < candidate.below) ?? HUE_BANDS[0];
-  if (band.light && lightness > band.light.above) return band.light.family;
-  if (band.dark && lightness < band.dark.below) return band.dark.family;
-  return band.family;
+  return familyFromHueBand(lightness, hue);
 }

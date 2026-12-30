@@ -1,7 +1,7 @@
 import { isSupplierUnspecifiedColorIdentity } from "../../suppliers/supplier-color-identity";
 import { readPickerValueFamily } from "../picker-value-families";
 import { compareUtf8Bytes } from "../../kernel/canonical-order";
-import { readUnknownRecord } from "../../schemas/record";
+import { readUnknownRecord, type UnknownRecord } from "../../schemas/record";
 import { isNonBlankString, isTextValue, readNonBlankString } from "../../kernel/text";
 import { isObjectValue } from "../../kernel/primitives";
 import {
@@ -30,6 +30,8 @@ import {
   assertSelectedSourceVariantFactsSignatureValid,
   buildSelectedSourceVariantFactsSignature,
   createSelectedSourceFactSignatureCache,
+  isTrustedSelectedSourceFact,
+  restatesSelectedSourceFact,
   selectedSourceVariantFactSignature,
   factState,
   inferFactState,
@@ -151,6 +153,83 @@ function identityPairKey(sourceIdentity: number, targetIdentity: number): number
     : `${sourceIdentity}:${targetIdentity}`;
 }
 
+const signedFactByValueJson = new WeakMap<
+  object,
+  { fact: SelectedSourceVariantProfileFact; signature: string }
+>();
+
+function readSharedFactSignature(
+  fact: SelectedSourceVariantProfileFact,
+  cache: ReturnType<typeof createSelectedSourceFactSignatureCache>
+): string {
+  const { valueJson } = fact;
+  if (!isObjectValue(valueJson)) {
+    return selectedSourceVariantFactSignature(fact, cache);
+  }
+  const signed = signedFactByValueJson.get(valueJson);
+  if (signed && restatesSelectedSourceFact(signed.fact, fact)) {
+    return signed.signature;
+  }
+  const signature = selectedSourceVariantFactSignature(fact, cache);
+  signedFactByValueJson.set(valueJson, { fact, signature });
+  return signature;
+}
+
+type IdentifiedFact = {
+  fact: SelectedSourceVariantProfileFact;
+  identity: SelectedSourceFactIdentity;
+};
+
+function restatesFlatValue(left: UnknownRecord, right: UnknownRecord): boolean {
+  let keyCount = 0;
+  for (const key in left) {
+    const value = left[key];
+    if (value === undefined || isObjectValue(value) || right[key] !== value) {
+      return false;
+    }
+    keyCount += 1;
+  }
+  for (const _key in right) keyCount -= 1;
+  return keyCount === 0;
+}
+
+function createRestatedFactIndex(): {
+  find: (fact: SelectedSourceVariantProfileFact) => SelectedSourceFactIdentity | null;
+  add: (
+    fact: SelectedSourceVariantProfileFact,
+    identity: SelectedSourceFactIdentity
+  ) => void;
+} {
+  const byNormalizedValue = new Map<
+    SelectedSourceVariantProfileFact["normalizedValue"],
+    Map<unknown, IdentifiedFact>
+  >();
+  return {
+    find: fact => {
+      if (!isTrustedSelectedSourceFact(fact)) return null;
+      const value = readUnknownRecord(fact.valueJson);
+      if (!value) return null;
+      const known = byNormalizedValue.get(fact.normalizedValue)?.get(value.raw);
+      if (!known || !restatesSelectedSourceFact(known.fact, fact)) return null;
+      const knownValue = readUnknownRecord(known.fact.valueJson);
+      return knownValue && restatesFlatValue(knownValue, value)
+        ? known.identity
+        : null;
+    },
+    add: (fact, identity) => {
+      if (!isTrustedSelectedSourceFact(fact)) return;
+      const value = readUnknownRecord(fact.valueJson);
+      if (!value) return;
+      let byRaw = byNormalizedValue.get(fact.normalizedValue);
+      if (!byRaw) {
+        byRaw = new Map();
+        byNormalizedValue.set(fact.normalizedValue, byRaw);
+      }
+      byRaw.set(value.raw, { fact, identity });
+    },
+  };
+}
+
 function readOrCreatePolicyEvaluationMap(
   cache: SelectedSourceEvaluationCache,
   policy: SelectedSourceVariantMatchingPolicy
@@ -181,6 +260,9 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
   const factSignatureCache = createSelectedSourceFactSignatureCache();
   const factIdentityCache = new WeakMap<SelectedSourceVariantProfileFact, SelectedSourceFactIdentity>();
   const factIdentityBySignature = new Map<string, SelectedSourceFactIdentity>();
+  const restatedFacts = options.cacheEquivalentFacts
+    ? createRestatedFactIndex()
+    : null;
   const factsOnlyIdentityCache = new WeakMap<
     readonly SelectedSourceVariantProfileFact[],
     FactsOnlyIdentity
@@ -213,7 +295,14 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
   const getFactIdentity = (fact: SelectedSourceVariantProfileFact): SelectedSourceFactIdentity => {
     const cached = factIdentityCache.get(fact);
     if (cached) return cached;
-    const signature = selectedSourceVariantFactSignature(fact, factSignatureCache);
+    const restated = restatedFacts?.find(fact);
+    if (restated) {
+      factIdentityCache.set(fact, restated);
+      return restated;
+    }
+    const signature = options.cacheEquivalentFacts
+      ? readSharedFactSignature(fact, factSignatureCache)
+      : selectedSourceVariantFactSignature(fact, factSignatureCache);
     let entry = factIdentityBySignature.get(signature);
     if (!entry) {
       entry = {
@@ -225,6 +314,7 @@ export function createSelectedSourceTargetVariantEvaluator(options: {
       factIdentityBySignature.set(signature, entry);
     }
     factIdentityCache.set(fact, entry);
+    restatedFacts?.add(fact, entry);
     return entry;
   };
   const getFactSignature: SelectedSourceFactSignature = fact => getFactIdentity(fact).signature;
@@ -437,28 +527,21 @@ function nextProfileScopeMask(
   return maxRank >= rank ? mask | (1 << rank) : -1;
 }
 
-function resolveProfileScopeTargetFact(
+const SCANNED_TARGET_FACT_COUNT = 8;
+
+function buildOrReadTargetFact(
   targetFactList: readonly SelectedSourceVariantProfileFact[],
   targetFacts: SelectedSourceFactLookup | undefined,
   field: string,
-  index: number,
-  factLookupCache: SelectedSourceFactLookupCache,
-  getFactSignature: SelectedSourceFactSignature
-): {
-  targetFact: SelectedSourceVariantProfileFact | null;
-  targetFacts: SelectedSourceFactLookup | undefined;
-} {
+  index: number
+): SelectedSourceVariantProfileFact | null | undefined {
   if (targetFacts !== undefined) {
-    return { targetFact: targetFacts.get(field) ?? null, targetFacts };
+    return targetFacts.get(field) ?? null;
   }
-  if (index === 0) {
-    const direct = findUniqueFieldFact(targetFactList, field);
-    if (direct !== undefined) {
-      return { targetFact: direct, targetFacts: undefined };
-    }
+  if (index === 0 || targetFactList.length <= SCANNED_TARGET_FACT_COUNT) {
+    return findUniqueFieldFact(targetFactList, field);
   }
-  const built = cachedFactsByField(targetFactList, factLookupCache, getFactSignature);
-  return { targetFact: built.get(field) ?? null, targetFacts: built };
+  return undefined;
 }
 
 function runProfileScopeEvaluation(input: {
@@ -501,15 +584,20 @@ function runProfileScopeEvaluation(input: {
     const fieldPolicy = policyFields[index];
     const bucket = buckets[index];
     if (!fieldPolicy || !bucket) continue;
-    const resolvedTarget = resolveProfileScopeTargetFact(
+    let targetFact = buildOrReadTargetFact(
       targetFactList,
       targetFacts,
       fieldPolicy.field,
-      index,
-      factLookupCache,
-      getFactSignature
+      index
     );
-    targetFacts = resolvedTarget.targetFacts;
+    if (targetFact === undefined) {
+      targetFacts = cachedFactsByField(
+        targetFactList,
+        factLookupCache,
+        getFactSignature
+      );
+      targetFact = targetFacts.get(fieldPolicy.field) ?? null;
+    }
     const sourceFact = preResolvedSourceFacts
       ? (preResolvedSourceFacts[index] ?? null)
       : (sourceFacts?.get(fieldPolicy.field) ?? null);
@@ -517,7 +605,7 @@ function runProfileScopeEvaluation(input: {
       bucket,
       fieldPolicy,
       sourceFact,
-      resolvedTarget.targetFact,
+      targetFact,
       categorySlug,
       scopeInput.sourceProfile,
       scopeInput.target,
@@ -1255,6 +1343,22 @@ function pickerEvidence(
   };
 }
 
+function isReadyFixedSizeHeadwear(
+  categorySlug: string | null,
+  fact: SelectedSourceVariantProfileFact,
+  owner: VariantPickerProfileOwner
+): boolean {
+  return (
+    fact.field === "size" &&
+    fact.originScope === "product" &&
+    isFixedSizeHeadwearPickerEvidenceReady(
+      pickerEvidence(fact),
+      owner,
+      categorySlug
+    )
+  );
+}
+
 function selectedSourceFactState(
   input: {
     categorySlug: string | null;
@@ -1267,17 +1371,9 @@ function selectedSourceFactState(
   if (state !== "ready" || !fact) return state;
   if (input.fieldPolicy.field === "trimConfiguration" && (fact.originScope !== "variant" || fact.normalizationStatus !== "exact" || readRecordConflictPresence(readUnknownRecord(fact.valueJson)))) return "unnormalized";
   if (isWallArtPrintSurfaceColor(input, fact)) return "missing";
-  const evidence = pickerEvidence(fact);
-  if (
-    isFixedSizeHeadwearPickerEvidenceReady(evidence, owner, input.categorySlug)
-  ) {
-    return "ready";
-  }
-  if (
-    input.fieldPolicy.field === "size" &&
-    fact.normalizedValue?.startsWith("supplier-size:")
-  ) {
-    return isTShirtPickerProfileEvidenceReady(evidence, owner)
+  if (isReadyFixedSizeHeadwear(input.categorySlug, fact, owner)) return "ready";
+  if (input.fieldPolicy.field === "size" && hasSupplierSizeIdentity(fact)) {
+    return isTShirtPickerProfileEvidenceReady(pickerEvidence(fact), owner)
       ? "ready"
       : "unnormalized";
   }
@@ -1288,7 +1384,9 @@ function selectedSourceFactState(
     return state;
   }
 
-  if (isTShirtPickerProfileEvidenceReady(evidence, owner)) return "ready";
+  if (isTShirtPickerProfileEvidenceReady(pickerEvidence(fact), owner)) {
+    return "ready";
+  }
   if (fact.originScope !== "variant" || fact.normalizationStatus !== "exact") {
     return "unnormalized";
   }
@@ -1310,11 +1408,23 @@ function isWallArtPrintSurfaceColor(
   return colorMeta?.owner === "print-substrate";
 }
 
+function hasSupplierSizeIdentity(
+  fact: SelectedSourceVariantProfileFact | null
+): boolean {
+  return fact?.normalizedValue?.startsWith("supplier-size:") ?? false;
+}
+
 function compareSupplierProductSizes(
   input: SelectedSourceFieldComparisonInput,
   context: SelectedSourceFieldComparisonContext
 ): SelectedSourceVariantFieldComparison | null {
   if (input.fieldPolicy.field !== "size") return null;
+  if (
+    !hasSupplierSizeIdentity(input.sourceFact) &&
+    !hasSupplierSizeIdentity(input.targetFact)
+  ) {
+    return null;
+  }
   const source = input.sourceFact && readValidatedSupplierProductSize(
     pickerEvidence(input.sourceFact),
     input.sourceOwner
@@ -1444,23 +1554,30 @@ function isSourceLocalNormalizedValueComparison(context: {
   );
 }
 
+function isSourceLocalOriginScopeValue(
+  value: string | null | undefined
+): boolean {
+  const normalized = normalizeSourceLocalScopeValue(value);
+  return normalized === "metadata" || normalized === "sourcelocal";
+}
+
 function isSourceLocalOriginScopeComparison(input: {
   sourceFact: SelectedSourceVariantProfileFact | null;
   targetFact: SelectedSourceVariantProfileFact | null;
 }): boolean {
-  return [input.sourceFact?.originScope, input.targetFact?.originScope].some(
-    originScope => {
-      const normalized = normalizeSourceLocalScopeValue(originScope);
-      return normalized === "metadata" || normalized === "sourcelocal";
-    }
+  return (
+    isSourceLocalOriginScopeValue(input.sourceFact?.originScope) ||
+    isSourceLocalOriginScopeValue(input.targetFact?.originScope)
   );
 }
+
+const NON_ALNUM_SCOPE_RE = /[^a-z0-9]+/g;
 
 function normalizeSourceLocalScopeValue(
   value: string | null | undefined
 ): string | null {
   const normalized = readNonBlankString(value);
-  return normalized ? normalized.toLowerCase().replace(/[^a-z0-9]+/g, "") : null;
+  return normalized ? normalized.toLowerCase().replace(NON_ALNUM_SCOPE_RE, "") : null;
 }
 
 function isCapacityLikeSizeComparison(
@@ -1484,6 +1601,14 @@ function isCapacityLikeSizeComparison(
   );
 }
 
+const APPAREL_LIKE_SIZE_TERMS = [
+  "shirt",
+  "hoodie",
+  "apparel",
+  "shoe",
+  "sock",
+] as const;
+
 function isApparelLikeSizeComparison(
   input: {
     fieldPolicy: SelectedSourceVariantFieldPolicy;
@@ -1495,14 +1620,18 @@ function isApparelLikeSizeComparison(
   }
 ): boolean {
   if (input.fieldPolicy.field !== "size") return false;
-  const categorySlug = input.categorySlug?.toLowerCase() ?? "";
-  return Boolean(
+  if (
     context.sourceValue?.startsWith("apparel:") ||
-      context.targetValue?.startsWith("apparel:") ||
-      ["shirt", "hoodie", "apparel", "shoe", "sock"].some(term =>
-        categorySlug.includes(term)
-      )
-  );
+    context.targetValue?.startsWith("apparel:")
+  ) {
+    return true;
+  }
+  const categorySlug = input.categorySlug?.toLowerCase() ?? "";
+  for (let i = 0; i < APPAREL_LIKE_SIZE_TERMS.length; i += 1) {
+    const term = APPAREL_LIKE_SIZE_TERMS[i];
+    if (term && categorySlug.includes(term)) return true;
+  }
+  return false;
 }
 
 function targetMatchesDefaultablePolicyValue(
@@ -1811,19 +1940,21 @@ function selectedSourceFactConflictSummary(
 
 type ConflictInspectableFactValue = SelectedSourceVariantProfileFact["valueJson"];
 
+const CONFLICT_TEXT_RE = /conflict/i;
+
 function valueJsonContainsConflict(
   value: ConflictInspectableFactValue,
   depth: number
 ): boolean {
   if (value === null || value === undefined) return false;
-  if (isTextValue(value)) return value.toLowerCase().includes("conflict");
+  if (isTextValue(value)) return CONFLICT_TEXT_RE.test(value);
   if (!isObjectValue(value)) return false;
   if (depth > 32) {
     return normalizeCanonicalJsonText(value).toLowerCase().includes("conflict");
   }
   if (Array.isArray(value)) {
-    for (const item of value) {
-      if (valueJsonContainsConflict(item, depth + 1)) return true;
+    for (let i = 0; i < value.length; i += 1) {
+      if (valueJsonContainsConflict(value[i], depth + 1)) return true;
     }
     return false;
   }
@@ -1831,9 +1962,12 @@ function valueJsonContainsConflict(
   if (prototype !== Object.prototype && prototype !== null) {
     return normalizeCanonicalJsonText(value).toLowerCase().includes("conflict");
   }
-  for (const [key, entry] of Object.entries(value)) {
-    if (key.toLowerCase().includes("conflict")) return true;
-    if (valueJsonContainsConflict(entry, depth + 1)) return true;
+  const record = readUnknownRecord(value);
+  if (!record) return false;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    if (CONFLICT_TEXT_RE.test(key)) return true;
+    if (valueJsonContainsConflict(record[key], depth + 1)) return true;
   }
   return false;
 }

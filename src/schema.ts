@@ -5,7 +5,9 @@ import {
   isPublicToolName,
   type PublicToolName,
 } from "shared/public-api/tools";
+import { machineOutput, usageFailure } from "./failure";
 import { flagName } from "./input";
+import { readTerminal } from "./terminal";
 
 const COMMAND_TOOLS = {
   alerts: "prepare_price_alert",
@@ -176,7 +178,33 @@ function describeTool(name: PublicToolName) {
 export type SchemaAnswer =
   | { kind: "none" }
   | { kind: "print"; text: string }
-  | { kind: "unsupported"; command: string };
+  | {
+      kind: "unsupported" | "unknown";
+      command: string;
+      message: string;
+      text: string | null;
+    };
+
+function schemaError(
+  argv: readonly string[],
+  command: string,
+  kind: "unsupported" | "unknown"
+): SchemaAnswer {
+  const failure = usageFailure(
+    kind === "unknown"
+      ? `Unknown command ${JSON.stringify(command)}.`
+      : `${command} has no input schema; it does not call the API.`
+  );
+  const terminal = readTerminal(process.env, process.stdout, process.stderr);
+  return {
+    kind,
+    command,
+    message: failure.message,
+    text: machineOutput(argv, terminal)
+      ? JSON.stringify(failure.body, null, 2)
+      : null,
+  };
+}
 
 const isCommandWithTool = (name: string): name is keyof typeof COMMAND_TOOLS =>
   Object.hasOwn(COMMAND_TOOLS, name);
@@ -190,10 +218,7 @@ const isCommandWithTool = (name: string): name is keyof typeof COMMAND_TOOLS =>
 export function answerSchemaRequest(argv: readonly string[]): SchemaAnswer {
   if (!argv.includes("--schema")) return { kind: "none" };
   const full = argv.includes("--full");
-  const command = argv.find(isCommandWithTool);
-  const toolless = argv.find(token => token === "config" || token === "skills");
-  if (command === undefined && toolless !== undefined)
-    return { kind: "unsupported", command: toolless };
+  const command = argv.find(token => !token.startsWith("-"));
   if (command === undefined) {
     const all = Object.fromEntries(
       Object.entries(COMMAND_TOOLS).map(([name, tool]) => [
@@ -203,11 +228,17 @@ export function answerSchemaRequest(argv: readonly string[]): SchemaAnswer {
     );
     return { kind: "print", text: JSON.stringify(all, null, 2) };
   }
+  if (!isCommandWithTool(command))
+    return schemaError(
+      argv,
+      command,
+      command === "config" || command === "skills" ? "unsupported" : "unknown"
+    );
   const tool =
     command === "supplier" && argv.includes("--prices")
       ? "get_supplier_prices"
       : COMMAND_TOOLS[command];
-  if (!isPublicToolName(tool)) return { kind: "unsupported", command };
+  if (!isPublicToolName(tool)) return schemaError(argv, command, "unsupported");
   return {
     kind: "print",
     text: JSON.stringify(

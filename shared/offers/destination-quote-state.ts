@@ -1,4 +1,3 @@
-import { deriveOfferAvailability } from "./offer-availability";
 import type { PriceAuthority } from "../pricing/authority";
 
 export const DESTINATION_QUOTE_STATES = [
@@ -108,98 +107,122 @@ type DeriveDestinationQuoteOutcomeInput = {
 export function deriveDestinationQuoteOutcome(
   input: DeriveDestinationQuoteOutcomeInput
 ): DestinationQuoteOutcome {
-  const base = {
-    observedAt: input.observedAt,
-    authority: input.authority,
-    provenance: null,
-    requestedDestination: input.requestedDestination,
-    sourceDestination: input.sourceDestination,
-  };
-
-  if (deriveOfferAvailability(input.lifecycleStatus, null, null).reason === "retired") {
+  if (input.lifecycleStatus === "retired") {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: null,
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "confirmed-unavailable",
       reasonCode: "product-inactive",
       source: "product-lifecycle",
     };
   }
 
-  if (input.lifecycleStatus !== "active") return {
-    ...base, state: "unknown", reasonCode: "product-inactive", source: "product-lifecycle",
-  };
+  if (input.lifecycleStatus !== "active") {
+    return {
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: null,
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
+      state: "unknown",
+      reasonCode: "product-inactive",
+      source: "product-lifecycle",
+    };
+  }
 
   if (!input.hasQuoteRow) {
-    return input.pricingComplete
-      ? {
-          ...base,
-          state: "unknown",
-          reasonCode: "destination-quote-missing",
-          source: "product-pricing",
-        }
-      : {
-          ...base,
-          state: "incomplete",
-          reasonCode: "pricing-incomplete",
-          source: "product-pricing",
-        };
+    return {
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: null,
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
+      state: input.pricingComplete ? "unknown" : "incomplete",
+      reasonCode: input.pricingComplete
+        ? "destination-quote-missing"
+        : "pricing-incomplete",
+      source: "product-pricing",
+    };
   }
+
+  const defaultSource = input.source ?? "product-summary";
 
   if (input.basePrice === null) {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: "legacy-summary",
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "incomplete",
       reasonCode: "base-price-missing",
-      source: input.source ?? "product-summary",
-      provenance: "legacy-summary",
+      source: defaultSource,
     };
   }
 
   if (input.suspiciousShipping) {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: "legacy-summary",
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "incomplete",
       reasonCode: "suspicious-shipping",
-      source: input.source ?? "product-summary",
-      provenance: "legacy-summary",
+      source: defaultSource,
     };
   }
 
   if (input.shippingPrice === null) {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: "legacy-summary",
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "incomplete",
       reasonCode: "shipping-price-missing",
-      source: input.source ?? "product-summary",
-      provenance: "legacy-summary",
+      source: defaultSource,
     };
   }
 
   if (input.currency === null) {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: "legacy-summary",
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "incomplete",
       reasonCode: "currency-missing",
-      source: input.source ?? "product-summary",
-      provenance: "legacy-summary",
+      source: defaultSource,
     };
   }
 
   if (input.isDestinationFallback) {
     return {
-      ...base,
+      observedAt: input.observedAt,
+      authority: input.authority,
+      provenance: "fallback-estimate",
+      requestedDestination: input.requestedDestination,
+      sourceDestination: input.sourceDestination,
       state: "quoted",
       reasonCode: "destination-fallback-estimate",
       source: "destination-fallback",
-      provenance: "fallback-estimate",
     };
   }
 
   return {
-    ...base,
+    observedAt: input.observedAt,
+    authority: input.authority,
+    provenance: "legacy-summary",
+    requestedDestination: input.requestedDestination,
+    sourceDestination: input.sourceDestination,
     state: "quoted",
     reasonCode: "direct-quote",
-    source: input.source ?? "product-summary",
-    provenance: "legacy-summary",
+    source: defaultSource,
   };
 }

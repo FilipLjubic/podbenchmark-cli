@@ -10,8 +10,6 @@ const PAGE_COUNT_RE = new RegExp(
 
 const PREFIXED_PAGE_COUNT_RE =
 	/\bpages?\s*:\s*(\d{2,4})\b(?!\s*(?:lb|lbs|gsm|g\s*\/\s*m[²2]?|pt)\b)/gi;
-const PREFIXED_SHEET_COUNT_RE =
-	/\bpages?\s*:\s*(\d{2,4})\s+[^.]*?\bsheets?\b/gi;
 const HYPHENATED_PAGE_RANGE_RE =
 	/\b\d{1,4}\s*[-–]\s*\d{1,4}(?:\s+pages?|-page(?![/-]))\b/gi;
 
@@ -34,7 +32,6 @@ export function parseExplicitPageCountsFromText(value: unknown): number[] {
 	const counts = new Set<number>();
 	collectMatches(text, PAGE_COUNT_RE, counts);
 	collectMatches(text, PREFIXED_PAGE_COUNT_RE, counts);
-	collectMatches(text, PREFIXED_SHEET_COUNT_RE, counts);
 	return [...counts].sort((left, right) => left - right);
 }
 

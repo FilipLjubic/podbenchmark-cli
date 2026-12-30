@@ -37,47 +37,89 @@ export function resolveComparisonOffer(input: {
   readonly offers: readonly DestinationOffer[];
 }): ResolvedComparisonOffer {
   const pickedFields = pickedFieldsOf(input.requestedOption);
-  const orderedOffers = input.offers.toSorted(
-    (left, right) => compareDestinationOffers(left, right, pickedFields).order
-  );
-  const [selectedOffer, runnerUp] = orderedOffers;
+  const ranked = input.offers
+    .map(offer => rankDestinationOffer(offer, pickedFields))
+    .sort((left, right) => compareRankedOffers(left, right).order);
+  const [selected, runnerUp] = ranked;
   return {
     requestedOption: input.requestedOption,
-    selectedOffer: selectedOffer ?? null,
-    orderedOffers,
-    decidingFactor: !selectedOffer
+    selectedOffer: selected?.offer ?? null,
+    orderedOffers: ranked.map(({ offer }) => offer),
+    decidingFactor: !selected
       ? "none"
       : !runnerUp
         ? "only-offer"
-        : compareDestinationOffers(selectedOffer, runnerUp, pickedFields).factor,
+        : compareRankedOffers(selected, runnerUp).factor,
   };
 }
 
-function pickedFieldsOf(requestedOption: RequestedOption): ReadonlySet<string> {
-  if (requestedOption.kind !== "selected") return new Set();
-  const values = readCanonicalQuickCompareVariantPickerOptionKeyValues(
-    requestedOption.optionKey
-  );
-  return new Set(values?.map(value => value.field) ?? []);
+/** The entries behind `orderedOffers`, in that order. */
+export function orderByResolvedOffers<
+  T extends { readonly offer: DestinationOffer },
+>(entries: readonly T[], orderedOffers: readonly DestinationOffer[]): T[] {
+  const entryByOffer = new Map<DestinationOffer, T>();
+  for (const entry of entries) {
+    if (!entryByOffer.has(entry.offer)) entryByOffer.set(entry.offer, entry);
+  }
+  return orderedOffers.flatMap(offer => {
+    const entry = entryByOffer.get(offer);
+    return entry ? [entry] : [];
+  });
 }
 
-function compareDestinationOffers(
-  left: DestinationOffer,
-  right: DestinationOffer,
+type RankedDestinationOffer = {
+  readonly offer: DestinationOffer;
+  readonly gaps: readonly SelectedSourceVariantFieldFit[];
+  readonly fitPriority: number;
+  readonly listingRank: 0 | 1 | 2;
+};
+
+function rankDestinationOffer(
+  offer: DestinationOffer,
   pickedFields: ReadonlySet<string>
+): RankedDestinationOffer {
+  const gaps = pickedOptionGaps(offer, pickedFields);
+  return {
+    offer,
+    gaps,
+    fitPriority: optionFitPriority(offer, gaps),
+    listingRank: selectedOptionListingRank(offer, pickedFields),
+  };
+}
+
+const NO_PICKED_FIELDS: ReadonlySet<string> = new Set();
+let lastPicked = { optionKey: "", fields: NO_PICKED_FIELDS };
+
+function pickedFieldsOf(requestedOption: RequestedOption): ReadonlySet<string> {
+  if (requestedOption.kind !== "selected") return NO_PICKED_FIELDS;
+  const { optionKey } = requestedOption;
+  if (lastPicked.optionKey !== optionKey) {
+    const values =
+      readCanonicalQuickCompareVariantPickerOptionKeyValues(optionKey);
+    lastPicked = {
+      optionKey,
+      fields: new Set(values?.map(value => value.field)),
+    };
+  }
+  return lastPicked.fields;
+}
+
+function compareRankedOffers(
+  leftRanked: RankedDestinationOffer,
+  rightRanked: RankedDestinationOffer
 ): { order: number; factor: ResolutionDecidingFactor } {
-  const leftGaps = pickedOptionGaps(left, pickedFields);
-  const rightGaps = pickedOptionGaps(right, pickedFields);
-  const fit =
-    optionFitPriority(left, leftGaps) - optionFitPriority(right, rightGaps);
+  const { offer: left } = leftRanked;
+  const { offer: right } = rightRanked;
+  const fit = leftRanked.fitPriority - rightRanked.fitPriority;
   if (fit !== 0) return { order: fit, factor: "option-fit" };
 
-  const selected =
-    selectedOptionListingRank(right, pickedFields) -
-    selectedOptionListingRank(left, pickedFields);
+  const selected = rightRanked.listingRank - leftRanked.listingRank;
   if (selected !== 0) return { order: selected, factor: "selected-variant" };
 
-  const alignment = compareSelectedSourceVariantOptionFit(leftGaps, rightGaps);
+  const alignment =
+    leftRanked.gaps.length === 0 && rightRanked.gaps.length === 0
+      ? 0
+      : compareSelectedSourceVariantOptionFit(leftRanked.gaps, rightRanked.gaps);
   if (alignment !== 0) return { order: alignment, factor: "option-fit-factor" };
 
   const leftQuoted = hasCurrentComparableQuote(left);
@@ -193,11 +235,13 @@ export function canSetCurrentComparisonPriceClaim(
   if (!hasCurrentComparableQuote(offer)) return false;
   return (
     requestedOption.kind === "summary" ||
-    offer.optionFit.kind === "exact" ||
-    offer.optionFit.kind === "equivalent" ||
-    offer.optionFit.kind === "defaulted" ||
-    offer.optionFit.kind === "closest"
+    isComparableOptionFit(offer.optionFit.kind)
   );
+}
+
+/** Whether the offer holds the picked option or its closest stand-in. */
+export function isComparableOptionFit(kind: OptionFitKind): boolean {
+  return kind !== "unresolved" && kind !== "incompatible";
 }
 
 type QuickCompareDecisionOptionFit =

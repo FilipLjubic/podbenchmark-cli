@@ -650,9 +650,8 @@ describe("command --schema", () => {
       input: Record<string, string>;
       output: Record<string, string>;
     };
-    expect(input["currency"]).toStartWith(
-      "--currency; required; USD|EUR|GBP|AUD|CAD."
-    );
+    expect(input["destination"]).toStartWith("--to; required;");
+    expect(input["currency"]).toStartWith("--currency; USD|EUR|GBP|AUD|CAD.");
     expect(output["decision"]).toStartWith("{ answer, start, backup }.");
     expect(JSON.parse(full.stdout)).toMatchObject({
       input: { type: "object", required: expect.any(Array) },
@@ -704,6 +703,7 @@ describe("printify-providers", () => {
     const received: Array<{ path: string; body: unknown }> = [];
     const payload = {
       ok: true,
+      answer: "On Printify, pick Monster Digital.",
       destination: "US",
       checkedAt: "2026-12-19T12:00:00Z",
       addedAfterThisVersion: true,
@@ -810,6 +810,7 @@ describe("printify-providers", () => {
         { PODBENCHMARK_API_URL: origin }
       );
       expect(table.exitCode).toBe(0);
+      expect(table.stdout).toContain("On Printify, pick Monster Digital.");
       expect(table.stdout).toContain("Printify Choice");
       expect(table.stdout).toContain("routing");
       expect(table.stdout).toContain("9.1/10");
@@ -1063,6 +1064,7 @@ describe("plan-breakeven", () => {
         { PODBENCHMARK_API_URL: origin }
       );
       expect(table.exitCode).toBe(0);
+      expect(table.stdout).toContain("Take Printify Premium.");
       expect(table.stdout).toContain("Printify Premium");
       expect(table.stdout).toContain("$24.99");
       expect(table.stdout).toContain("$2.15");

@@ -104,6 +104,13 @@ export const NOTEBOOK_SELECTED_SOURCE_MATCHING_POLICY = {
   ],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
 
+const PHOTO_BOOK_SELECTED_SOURCE_MATCHING_POLICY = {
+  id: "photo-book-size-selected-source",
+  version: "2026-12-29.1",
+  categorySlugs: ["photo-books"],
+  fields: [{ field: "size", role: "required", fallback: "none" }],
+} as const satisfies SelectedSourceVariantMatchingPolicy;
+
 const PROTECTED_PAPER_STANDARD_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "protected-paper-standard-selected-source",
   version: "2026-11-02.1",
@@ -164,7 +171,7 @@ const STICKER_SELECTED_SOURCE_MATCHING_POLICY = {
 
 const DRINKWARE_CAPACITY_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "drinkware-capacity-selected-source",
-  version: "2026-11-07.1",
+  version: "2026-12-24.1",
   categorySlugs: [
     "drinkware",
     "glassware",
@@ -179,7 +186,7 @@ const DRINKWARE_CAPACITY_SELECTED_SOURCE_MATCHING_POLICY = {
     { field: "quantity", role: "defaultable", defaultValue: SINGLE_ITEM_QUANTITIES, standardOnly: true },
     { field: "color", role: "conditional", fallback: "color-family-nearest" },
     { field: "finish", role: "conditional" },
-    { field: "lidIncluded", role: "conditional" },
+    { field: "lidIncluded", role: "conditional", onlyWhenPicked: true },
     { field: "materialOption", role: "conditional" },
   ],
 } as const satisfies SelectedSourceVariantMatchingPolicy;
@@ -276,8 +283,8 @@ const DEVICE_FIT_SELECTED_SOURCE_MATCHING_POLICY = {
 
 const DIMENSIONAL_HOME_SELECTED_SOURCE_MATCHING_POLICY = {
   id: "dimensional-home-selected-source",
-  version: "2026-11-19.1",
-  categorySlugs: ["bedding", "blankets", "pillows", "rugs", "towels"],
+  version: "2026-12-24.1",
+  categorySlugs: ["bedding", "pillows", "rugs", "towels"],
   fields: [
     { field: "tasselColor", role: "conditional", fallback: "none" },
     { field: "borderColor", role: "conditional", fallback: "none" },
@@ -290,8 +297,17 @@ const DIMENSIONAL_HOME_SELECTED_SOURCE_MATCHING_POLICY = {
     { field: "materialOption", role: "conditional" },
     { field: "liningOption", role: "conditional" },
     { field: "quantity", role: "conditional" },
-    { field: "printSides", role: "conditional" },
+    { field: "printSides", role: "conditional", onlyWhenPicked: true },
   ],
+} as const satisfies SelectedSourceVariantMatchingPolicy;
+
+const BLANKET_SELECTED_SOURCE_MATCHING_POLICY = {
+  id: "blanket-selected-source",
+  version: "2026-12-24.1",
+  categorySlugs: ["blankets"],
+  fields: DIMENSIONAL_HOME_SELECTED_SOURCE_MATCHING_POLICY.fields.map(field =>
+    field.field === "closure" ? { ...field, onlyWhenPicked: true } : field
+  ),
 } as const satisfies SelectedSourceVariantMatchingPolicy;
 
 const FLEXIBLE_HOME_SELECTED_SOURCE_MATCHING_POLICY = {
@@ -383,6 +399,7 @@ export const SELECTED_SOURCE_VARIANT_MATCHING_POLICIES = [
   WALL_ART_SELECTED_SOURCE_MATCHING_POLICY,
   ORDERED_QUANTITY_SELECTED_SOURCE_MATCHING_POLICY,
   NOTEBOOK_SELECTED_SOURCE_MATCHING_POLICY,
+  PHOTO_BOOK_SELECTED_SOURCE_MATCHING_POLICY,
   PROTECTED_PAPER_STANDARD_SELECTED_SOURCE_MATCHING_POLICY,
   WRAPPING_PAPER_SELECTED_SOURCE_MATCHING_POLICY,
   PRINT_RUN_SELECTED_SOURCE_MATCHING_POLICY,
@@ -396,6 +413,7 @@ export const SELECTED_SOURCE_VARIANT_MATCHING_POLICIES = [
   SLEEPWEAR_SELECTED_SOURCE_MATCHING_POLICY,
   DEVICE_FIT_SELECTED_SOURCE_MATCHING_POLICY,
   DIMENSIONAL_HOME_SELECTED_SOURCE_MATCHING_POLICY,
+  BLANKET_SELECTED_SOURCE_MATCHING_POLICY,
   FLEXIBLE_HOME_SELECTED_SOURCE_MATCHING_POLICY,
   ORNAMENT_SELECTED_SOURCE_MATCHING_POLICY,
   DISPLAY_SELECTED_SOURCE_MATCHING_POLICY,

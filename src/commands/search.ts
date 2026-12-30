@@ -17,7 +17,11 @@ const some = (name: string, description: string) =>
 export function parseWeightRange(text: string) {
   const match = /^\s*(\d+(?:\.\d+)?)?\s*(-)?\s*(\d+(?:\.\d+)?)?\s*$/.exec(text);
   const [, low, dash, high] = match ?? [];
-  if (!match || (low === undefined && high === undefined)) {
+  if (
+    !match ||
+    (low === undefined && high === undefined) ||
+    (dash === undefined && high !== undefined)
+  ) {
     return Effect.fail(
       usageFailure(
         `--weight ${JSON.stringify(text)} is not a range in ounces.`,

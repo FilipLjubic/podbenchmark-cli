@@ -13,23 +13,28 @@ const ROUND_CONSTANTS = new Int32Array([
 ]);
 
 const UTF8 = new TextEncoder();
+const BLOCK_BYTES = 64;
+const LENGTH_BYTES = 8;
 const schedule = new Int32Array(64);
 const state = new Int32Array(8);
+const tail = new Uint8Array(BLOCK_BYTES * 2);
+const tailView = new DataView(tail.buffer);
 
-function padMessage(bytes: Uint8Array): Uint8Array {
-  const blockCount = Math.ceil((bytes.length + 9) / 64);
-  const padded = new Uint8Array(blockCount * 64);
-  padded.set(bytes);
-  padded[bytes.length] = 0x80;
-  const bitLength = bytes.length * 8;
-  const view = new DataView(padded.buffer);
-  view.setUint32(padded.length - 8, Math.floor(bitLength / 0x1_0000_0000));
-  view.setUint32(padded.length - 4, bitLength >>> 0);
-  return padded;
-}
+const nativeCrypto = globalThis.process?.getBuiltinModule?.("node:crypto");
 
 function word(words: Int32Array, index: number): number {
   return words[index] ?? 0;
+}
+
+function resetState(): void {
+  state[0] = 0x6a09e667;
+  state[1] = 0xbb67ae85;
+  state[2] = 0x3c6ef372;
+  state[3] = 0xa54ff53a;
+  state[4] = 0x510e527f;
+  state[5] = 0x9b05688c;
+  state[6] = 0x1f83d9ab;
+  state[7] = 0x5be0cd19;
 }
 
 function compressBlock(message: DataView, offset: number): void {
@@ -61,7 +66,11 @@ function compressBlock(message: DataView, offset: number): void {
       ((e >>> 25) | (e << 7));
     const choice = (e & f) ^ (~e & g);
     const temp1 =
-      (h + sum1 + choice + word(ROUND_CONSTANTS, index) + word(schedule, index)) |
+      (h +
+        sum1 +
+        choice +
+        word(ROUND_CONSTANTS, index) +
+        word(schedule, index)) |
       0;
     const sum0 =
       ((a >>> 2) | (a << 30)) ^
@@ -88,24 +97,43 @@ function compressBlock(message: DataView, offset: number): void {
 }
 
 /**
- * SHA-256 (FIPS 180-4) of a string's UTF-8 bytes, or of raw bytes, as 64
- * lowercase hexadecimal digits. Synchronous and free of runtime APIs beyond
- * `TextEncoder`, so the browser, the Worker and Bun scripts compute the same
- * digest.
+ * SHA-256 in plain JavaScript, for runtimes without a synchronous native hash.
+ * Prefer `sha256Hex`, which picks the native one where it exists.
  */
-export function sha256Hex(input: string | Uint8Array): string {
-  const padded = padMessage(
-    typeof input === "string" ? UTF8.encode(input) : input
+export function portableSha256Hex(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? UTF8.encode(input) : input;
+  const remainder = bytes.length % BLOCK_BYTES;
+  const wholeBytes = bytes.length - remainder;
+  const tailBytes =
+    remainder + 1 + LENGTH_BYTES > BLOCK_BYTES ? BLOCK_BYTES * 2 : BLOCK_BYTES;
+  tail.fill(0);
+  tail.set(bytes.subarray(wholeBytes));
+  tail[remainder] = 0x80;
+  tailView.setUint32(
+    tailBytes - LENGTH_BYTES,
+    Math.floor(bytes.length / 0x2000_0000)
   );
-  const message = new DataView(padded.buffer);
-  state.set([
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
-    0x1f83d9ab, 0x5be0cd19,
-  ]);
-  for (let offset = 0; offset < padded.length; offset += 64) {
+  tailView.setUint32(tailBytes - 4, (bytes.length * 8) >>> 0);
+
+  resetState();
+  const message = new DataView(bytes.buffer, bytes.byteOffset, wholeBytes);
+  for (let offset = 0; offset < wholeBytes; offset += BLOCK_BYTES) {
     compressBlock(message, offset);
+  }
+  for (let offset = 0; offset < tailBytes; offset += BLOCK_BYTES) {
+    compressBlock(tailView, offset);
   }
   let hex = "";
   for (const word of state) hex += (word >>> 0).toString(16).padStart(8, "0");
   return hex;
+}
+
+/**
+ * SHA-256 (FIPS 180-4) of a string's UTF-8 bytes, or of raw bytes, as 64
+ * lowercase hexadecimal digits. Synchronous everywhere: Bun, Node and the
+ * Worker hash natively, the browser in JavaScript, and all compute the same
+ * digest.
+ */
+export function sha256Hex(input: string | Uint8Array): string {
+  return nativeCrypto?.hash?.("sha256", input, "hex") ?? portableSha256Hex(input);
 }

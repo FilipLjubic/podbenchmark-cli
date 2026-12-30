@@ -109,33 +109,60 @@ function readOwnMember(
   return descriptor.value;
 }
 
-function encodeArray(
+const UNESCAPED_TEXT = /^[ !#-[\]-~]*$/;
+
+function encodeText(value: string): string {
+  return UNESCAPED_TEXT.test(value) ? `"${value}"` : JSON.stringify(value);
+}
+
+function encodeNative(value: StrictJsonValue): string {
+  return isTextValue(value) ? encodeText(value) : JSON.stringify(value);
+}
+
+function encodeArrayUnlessNative(
   value: StrictJsonArray,
-  ancestors: Set<StrictJsonArray | StrictJsonObject>,
+  ancestors: (StrictJsonArray | StrictJsonObject)[],
   path: PathSegment[]
-): string {
+): string | null {
   if (Object.getPrototypeOf(value) !== Array.prototype) {
     rejectAt(path, describeInstance(value));
   }
   if (Reflect.ownKeys(value).length !== value.length + 1) {
     rejectAt(path, "a sparse array or an array with extra properties");
   }
-  let encoded = "[";
+  let encoded = "";
   for (let index = 0; index < value.length; index += 1) {
-    if (index > 0) encoded += ",";
     const element = readOwnMember(value, index, path);
-    path.push(index);
-    encoded += encodeValue(element, ancestors, path);
-    path.pop();
+    let reordered: string | null = null;
+    if (!isTextValue(element)) {
+      path.push(index);
+      reordered = encodeValueUnlessNative(element, ancestors, path);
+      path.pop();
+    }
+    if (encoded !== "") {
+      encoded += `,${reordered ?? encodeNative(element)}`;
+    } else if (reordered !== null) {
+      const before = JSON.stringify(value.slice(0, index)).slice(0, -1);
+      encoded = `${before}${index > 0 ? "," : ""}${reordered}`;
+    }
   }
-  return `${encoded}]`;
+  return encoded === "" ? null : `${encoded}]`;
 }
 
-function encodeObject(
+function isUtf8Ordered(keys: readonly string[]): boolean {
+  let previous = "";
+  for (const key of keys) {
+    if (compareUtf8Bytes(previous, key) > 0) return false;
+    previous = key;
+  }
+  return true;
+}
+
+function encodeObjectUnlessNative(
   value: StrictJsonObject,
-  ancestors: Set<StrictJsonArray | StrictJsonObject>,
+  ancestors: (StrictJsonArray | StrictJsonObject)[],
   path: PathSegment[]
-): string {
+): string | null {
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
     rejectAt(path, describeInstance(value));
@@ -145,38 +172,45 @@ function encodeObject(
     if (!isTextValue(key)) rejectAt(path, "a symbol-keyed property");
     keys.push(key);
   }
-  keys.sort(compareUtf8Bytes);
-  let encoded = "{";
-  for (const [index, key] of keys.entries()) {
-    if (index > 0) encoded += ",";
+  let isNative = isUtf8Ordered(keys);
+  if (!isNative) keys.sort(compareUtf8Bytes);
+  const members: [string, StrictJsonValue, string | null][] = [];
+  for (const key of keys) {
     const member = readOwnMember(value, key, path);
     path.push(key);
-    encoded += `${JSON.stringify(key)}:${encodeValue(member, ancestors, path)}`;
+    const reordered = encodeValueUnlessNative(member, ancestors, path);
     path.pop();
+    if (reordered !== null) isNative = false;
+    members.push([key, member, reordered]);
+  }
+  if (isNative) return null;
+  let encoded = "{";
+  let separator = "";
+  for (const [key, member, reordered] of members) {
+    encoded += `${separator}${encodeText(key)}:${reordered ?? encodeNative(member)}`;
+    separator = ",";
   }
   return `${encoded}}`;
 }
 
-function encodeValue(
+function encodeValueUnlessNative(
   value: StrictJsonValue,
-  ancestors: Set<StrictJsonArray | StrictJsonObject>,
+  ancestors: (StrictJsonArray | StrictJsonObject)[],
   path: PathSegment[]
-): string {
-  if (value === null) return "null";
-  if (isTextValue(value)) return JSON.stringify(value);
-  if (isBooleanValue(value)) return value ? "true" : "false";
+): string | null {
+  if (value === null || isTextValue(value) || isBooleanValue(value)) return null;
   if (isNumberValue(value)) {
     if (!Number.isFinite(value)) rejectAt(path, `the number ${value}`);
-    return JSON.stringify(value);
+    return null;
   }
   if (!isObjectValue(value)) return rejectAt(path, describeNonJson(value));
-  if (ancestors.has(value)) rejectAt(path, "a cycle");
-  ancestors.add(value);
-  const encoded = isStrictJsonArray(value)
-    ? encodeArray(value, ancestors, path)
-    : encodeObject(value, ancestors, path);
-  ancestors.delete(value);
-  return encoded;
+  if (ancestors.includes(value)) rejectAt(path, "a cycle");
+  ancestors.push(value);
+  const reordered = isStrictJsonArray(value)
+    ? encodeArrayUnlessNative(value, ancestors, path)
+    : encodeObjectUnlessNative(value, ancestors, path);
+  ancestors.pop();
+  return reordered;
 }
 
 /**
@@ -190,7 +224,7 @@ function encodeValue(
  * Sort set-like collections before passing them; arrays are ordered data.
  */
 export function strictCanonicalJson(value: StrictJsonValue): string {
-  return encodeValue(value, new Set(), []);
+  return encodeValueUnlessNative(value, [], []) ?? encodeNative(value);
 }
 
 function contractHeader(contract: FingerprintContract): string {
@@ -230,7 +264,25 @@ export function authorityFingerprint(
   contract: FingerprintContract,
   value: StrictJsonValue
 ): string {
-  return `${contractHeader(contract)}:sha256:${authorityDigest(contract, value)}`;
+  const header = contractHeader(contract);
+  return fingerprintToken(header, strictCanonicalJson(value));
+}
+
+/**
+ * The token `authorityFingerprint` gives the value whose strict canonical JSON
+ * is `canonicalJson`. The text is trusted, not checked: pass only output of
+ * `strictCanonicalJson`, or `JSON.stringify` of plain data the caller has just
+ * built with its keys in UTF-8 byte order and every leaf already checked.
+ */
+export function authorityFingerprintOfCanonicalJson(
+  contract: FingerprintContract,
+  canonicalJson: string
+): string {
+  return fingerprintToken(contractHeader(contract), canonicalJson);
+}
+
+function fingerprintToken(header: string, canonicalJson: string): string {
+  return `${header}:sha256:${sha256Hex(`${header}\n${canonicalJson}`)}`;
 }
 
 /**

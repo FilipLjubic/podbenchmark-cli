@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   canonicalProductIdSchema,
+  canonicalProductInputSchema,
   currencySchema,
   destinationSchema,
   optionalCurrencySchema,
@@ -9,20 +10,22 @@ import {
   publicIdSchema,
   publicResult,
   supplierIdSchema,
+  supplierInputSchema,
 } from "./common";
 import { exportFileSchema } from "./export-file";
+import { deferredSchema, once } from "./deferred";
 
-const length = z.number().positive();
-const rectangle = z.strictObject({ width: length, height: length });
-const print = z.strictObject({
-  method: publicIdSchema,
-  placement: publicIdSchema,
-});
+const length = once(() => z.number().positive());
+const rectangle = once(() => z.strictObject({ width: length(), height: length() }));
+const print = once(() => z.strictObject({
+  method: publicIdSchema(),
+  placement: publicIdSchema(),
+}));
 const UNITS = "Use mm, cm, in or px.";
 /** A seller's file in pixels, or a printed size, for every tool that checks artwork. */
-export const designShape = {
-  width: length.optional(),
-  height: length.optional(),
+export const designShape = once(() => ({
+  width: length().optional(),
+  height: length().optional(),
   unit: z
     .enum(["mm", "cm", "in", "px"])
     .optional()
@@ -33,8 +36,8 @@ export const designShape = {
     .describe(
       "The file's width and height in pixels. Enough on its own. Do not send an image or URL."
     ),
-};
-type Design = z.output<z.ZodObject<typeof designShape>>;
+}));
+type Design = z.output<z.ZodObject<ReturnType<typeof designShape>>>;
 
 export function checkDesign(value: Design, context: z.RefinementCtx) {
   const sized = value.width !== undefined || value.height !== undefined;
@@ -48,8 +51,8 @@ export function checkDesign(value: Design, context: z.RefinementCtx) {
     problem(["height"], "Send the height too.");
   if (sized && !value.unit) problem(["unit"], `Say which unit. ${UNITS}`);
 }
-const design = z.strictObject(designShape).superRefine(checkDesign);
-const quote = z.strictObject({
+const design = once(() => z.strictObject(designShape()).superRefine(checkDesign));
+const quote = once(() => z.strictObject({
   product: z.number(),
   shipping: z.number().nullable(),
   deliveredTotal: z.number().nullable(),
@@ -57,13 +60,13 @@ const quote = z.strictObject({
   fulfillmentRegion: z.string().nullable(),
   deliveryDaysMin: z.number().nullable(),
   deliveryDaysMax: z.number().nullable(),
-});
-const option = z.strictObject({
+}));
+const option = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   provider: z.string().nullable(),
   productName: z.string(),
   size: z.string(),
-  areaMm: rectangle.nullable(),
+  areaMm: rectangle().nullable(),
   areaConflict: z.boolean(),
   room: z.enum(["enough", "too-small", "unknown", "conflict"]).nullable(),
   shortfallMm: z
@@ -72,13 +75,13 @@ const option = z.strictObject({
       height: z.number().nonnegative(),
     })
     .nullable(),
-  minimumDpi: length.nullable(),
-  recommendedDpi: length.nullable(),
+  minimumDpi: length().nullable(),
+  recommendedDpi: length().nullable(),
   file: z
     .enum(["meets-minimum", "below-minimum", "different-shape", "unknown"])
     .nullable(),
   effectiveDpi: z.number().nullable(),
-  exportFile: exportFileSchema
+  exportFile: exportFileSchema()
     .nullable()
     .optional()
     .describe("The file to export; null when the supplier's size is not confirmed."),
@@ -122,14 +125,14 @@ const option = z.strictObject({
     "stock-exception",
     "route-restricted",
   ]),
-  quote: quote
+  quote: quote()
     .nullable()
     .describe(
       "One standard item, product plus shipping before duty and tax. No price for combined placements."
     ),
-});
+}));
 
-const recommended = z.strictObject({
+const recommended = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   supplier: z.string(),
   provider: z.string().nullable(),
@@ -138,58 +141,56 @@ const recommended = z.strictObject({
   deliveredTotal: z
     .number()
     .describe("The lowest total of these sizes, before duty and tax."),
-  exportFile: exportFileSchema
+  exportFile: exportFileSchema()
     .nullable()
     .optional()
     .describe("One file that covers these sizes; null when not confirmed."),
   link: z
     .url()
     .describe("The supplier's site or sign-up page. Give it to the seller."),
-});
+}));
 
 export const checkDesignFit = {
   title: "Check design fit",
   description:
     "Get the file size to export for one product at each supplier, in pixels and inches, and whether the seller's own file is big enough. Send the file's pixels alone, or the printed size wanted. Works for clothing, posters, canvas and mugs.",
-  inputSchema: z.strictObject({
-    canonicalProductId: canonicalProductIdSchema,
+  inputSchema: deferredSchema(() => z.strictObject({
+    canonicalProductId: canonicalProductInputSchema,
     destination: destinationSchema,
-    currency: optionalCurrencySchema,
-    color: publicIdSchema
+    currency: optionalCurrencySchema(),
+    color: publicIdSchema()
       .optional()
       .describe("Exact color name. Defaults to Black when available."),
-    print: print
+    print: print()
       .optional()
       .describe(
         "Use a method and placement from choices. Defaults to front DTG when available."
       ),
-    design: design
+    design: design()
       .optional()
       .describe(
         "The seller's file in pixels, or the printed size wanted, upright and unscaled."
       ),
     sizes: z
-      .array(publicIdSchema)
+      .array(publicIdSchema())
       .optional()
       .describe("Exact size labels, for example M and L, or 18x24 in."),
-    supplierId: supplierIdSchema.optional(),
-    provider: publicIdSchema
+    supplierId: supplierInputSchema.optional(),
+    provider: publicIdSchema()
       .optional()
       .describe("Exact print provider name, such as Marco Fine Arts."),
     additionalPlacements: z
-      .array(publicIdSchema)
+      .array(publicIdSchema())
       .default([])
-      .describe(
-        "Other placements to check for conflicts. Prices are for single placements only."
-      ),
-    ...pageInputShape,
-  }),
-  outputSchema: publicResult({
+      .describe("Extra placements for conflict check (unpriced)."),
+    ...pageInputShape(),
+  })),
+  outputSchema: deferredSchema(() => publicResult({
     canonicalProductId: canonicalProductIdSchema,
     answer: z
       .string()
       .describe("Which supplier to use for this design, in words."),
-    recommended: recommended
+    recommended: recommended()
       .nullable()
       .describe(
         "The supplier compare_product starts with when its size is confirmed, else the cheapest with enough good reviews; among sizes asked for, one covering the most. The answer says when its print area is unknown. Null when no size is known."
@@ -202,15 +203,15 @@ export const checkDesignFit = {
       ),
     url: z.url(),
     destination: destinationSchema,
-    currency: currencySchema,
+    currency: currencySchema(),
     color: z.string(),
     colors: z.array(z.string()),
-    print: print
+    print: print()
       .nullable()
       .describe("Null for wall art and mugs, which have one print."),
-    choices: z.array(print),
+    choices: z.array(print()),
     sizes: z.array(z.string()),
-    designMm: rectangle.nullable(),
+    designMm: rectangle().nullable(),
     additionalPlacements: z.array(z.string()),
     bySize: z
       .array(
@@ -234,8 +235,8 @@ export const checkDesignFit = {
         })
       )
       .describe("Known stock warnings, including sizes with no offer."),
-    rows: z.array(option),
-    ...pageOutputShape,
-  }),
+    rows: z.array(option()),
+    ...pageOutputShape(),
+  })),
   cacheSeconds: 600,
 };

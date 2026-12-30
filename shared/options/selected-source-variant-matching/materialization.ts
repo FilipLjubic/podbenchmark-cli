@@ -1,6 +1,10 @@
 import { compareNullableNumbers, compareUtf8Bytes } from "../../kernel/canonical-order.ts";
+import { getOrCreate } from "../../kernel/get-or-create.ts";
 import { createSelectedSourceTargetVariantEvaluator } from "./comparison";
-import type { evaluateSelectedSourceTargetVariant } from "./comparison";
+import type {
+  SelectedSourceTargetVariantEvaluation,
+  SelectedSourceTargetVariantEvaluator,
+} from "./comparison";
 import {
   buildSelectedSourceVariantFactsSignature,
   createSelectedSourceFactSignatureCache,
@@ -17,6 +21,7 @@ import type {
   SelectedSourceVariantMatchClassification,
   SelectedSourceVariantMatchingPolicy,
   SelectedSourceVariantMaterializationExpectation,
+  SelectedSourceVariantProfileFact,
   SelectedSourceVariantProfileInput,
   SelectedSourceVariantRowMatch,
   SelectedSourceVariantVisibleRow,
@@ -28,13 +33,74 @@ type CandidateWithSortMetrics = MaterializedSelectedSourceVariantMatchCandidate 
 
 type TargetEvaluationCacheEntry = {
   targetFactsSignature: string;
-  evaluation: ReturnType<typeof evaluateSelectedSourceTargetVariant>;
+  evaluation: SelectedSourceTargetVariantEvaluation;
 };
 
+/** Target evaluations by source facts and any owner they are scoped to, then target profile id. */
 export type SelectedSourceVariantEvaluationCache = Map<
   string,
-  TargetEvaluationCacheEntry
+  Map<string, TargetEvaluationCacheEntry>
 >;
+
+type ProfileFactsIdentity = {
+  signature: string;
+  signatureId: number;
+  ownerScoped: boolean;
+};
+
+type SourceIndependentMatchState = {
+  evaluateTargetVariant: SelectedSourceTargetVariantEvaluator;
+  readFactsIdentity: (
+    facts: readonly SelectedSourceVariantProfileFact[]
+  ) => ProfileFactsIdentity;
+};
+
+const matchStateByEvaluationCache = new WeakMap<
+  SelectedSourceVariantEvaluationCache,
+  SourceIndependentMatchState
+>();
+
+function readSourceIndependentMatchState(
+  evaluationCache: SelectedSourceVariantEvaluationCache | undefined
+): SourceIndependentMatchState {
+  if (!evaluationCache) return createSourceIndependentMatchState();
+  const known = matchStateByEvaluationCache.get(evaluationCache);
+  if (known) return known;
+  const created = createSourceIndependentMatchState();
+  matchStateByEvaluationCache.set(evaluationCache, created);
+  return created;
+}
+
+function createSourceIndependentMatchState(): SourceIndependentMatchState {
+  const signatureCache = createSelectedSourceFactSignatureCache();
+  const identityByFacts = new WeakMap<
+    readonly SelectedSourceVariantProfileFact[],
+    ProfileFactsIdentity
+  >();
+  const idBySignature = new Map<string, number>();
+  return {
+    evaluateTargetVariant: createSelectedSourceTargetVariantEvaluator(),
+    readFactsIdentity: facts => {
+      const known = identityByFacts.get(facts);
+      if (known) return known;
+      const signature = buildSelectedSourceVariantFactsSignature(
+        facts,
+        signatureCache
+      );
+      const identity = {
+        signature,
+        signatureId: getOrCreate(
+          idBySignature,
+          signature,
+          () => idBySignature.size
+        ),
+        ownerScoped: facts.some(isOwnerScopedFact),
+      };
+      identityByFacts.set(facts, identity);
+      return identity;
+    },
+  };
+}
 
 const MATCH_CLASSIFICATION_PRIORITY: Record<
   SelectedSourceVariantMatchClassification,
@@ -56,17 +122,25 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
   evaluationCache?: SelectedSourceVariantEvaluationCache;
 }): MaterializedSelectedSourceVariantMatchCandidate[] {
   const materializedAt = input.materializedAt ?? new Date().toISOString();
-  const evaluateTargetVariant = createSelectedSourceTargetVariantEvaluator();
-  const signatureCache = createSelectedSourceFactSignatureCache();
-  const evaluationByTargetFacts = new Map<string, TargetEvaluationCacheEntry>();
-  const sourceFactsSignature = buildSelectedSourceVariantFactsSignature(
-    input.sourceProfile.facts,
-    signatureCache
-  );
-  const targetEvaluationByProfileId = new Map<
-    string,
+  const { evaluateTargetVariant, readFactsIdentity } =
+    readSourceIndependentMatchState(input.evaluationCache);
+  const evaluationByTargetFacts = new Map<
+    number | string,
     TargetEvaluationCacheEntry
   >();
+  const { signature: sourceFactsSignature, ownerScoped: sourceOwnerScoped } =
+    readFactsIdentity(input.sourceProfile.facts);
+  const sourceKey = sourceOwnerScoped
+    ? ownerScopedKey(input.sourceProfile, sourceFactsSignature)
+    : sourceFactsSignature;
+  const targetEvaluationByProfileId: Map<string, TargetEvaluationCacheEntry> =
+    input.evaluationCache
+      ? getOrCreate(
+          input.evaluationCache,
+          `${input.policy.id}\u0000${input.policy.version}\u0000${sourceKey}`,
+          () => new Map()
+        )
+      : new Map();
 
   const targetVariantsByProduct = new Map<
     string,
@@ -87,38 +161,27 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
 
   for (const productTargets of targetProductGroups) {
     const productCandidates = productTargets.map(target => {
-      const cachedEvaluation = targetEvaluationByProfileId.get(
+      let targetEvaluation = targetEvaluationByProfileId.get(
         target.variantProfileId
       );
-      let targetEvaluation = cachedEvaluation;
       if (!targetEvaluation) {
-        const sharedEvaluationCacheKey = selectedSourceEvaluationCacheKey({
-          sourceFactsSignature,
-          targetVariantProfileId: target.variantProfileId,
-        });
-        targetEvaluation = input.evaluationCache?.get(sharedEvaluationCacheKey);
-        if (!targetEvaluation) {
-          const targetFactsSignature = buildSelectedSourceVariantFactsSignature(
-            target.facts,
-            signatureCache
-          );
-          const factsKey = hasOwnerScopedSize(target)
-            ? `${target.supplierId}\u0000${target.productId}\u0000${targetFactsSignature}`
-            : `\u0000\u0000${targetFactsSignature}`;
-          targetEvaluation = evaluationByTargetFacts.get(factsKey);
-          if (!targetEvaluation) {
-            targetEvaluation = {
-              targetFactsSignature,
-              evaluation: evaluateTargetVariant({
-                sourceProfile: input.sourceProfile,
-                target,
-                policy: input.policy,
-              }),
-            };
-            evaluationByTargetFacts.set(factsKey, targetEvaluation);
-          }
-          input.evaluationCache?.set(sharedEvaluationCacheKey, targetEvaluation);
-        }
+        const { signature, signatureId, ownerScoped } = readFactsIdentity(
+          target.facts
+        );
+        targetEvaluation = getOrCreate(
+          evaluationByTargetFacts,
+          ownerScoped
+            ? ownerScopedKey(target, signatureId)
+            : signatureId,
+          () => ({
+            targetFactsSignature: signature,
+            evaluation: evaluateTargetVariant({
+              sourceProfile: input.sourceProfile,
+              target,
+              policy: input.policy,
+            }),
+          })
+        );
         targetEvaluationByProfileId.set(target.variantProfileId, targetEvaluation);
       }
       const { targetFactsSignature, evaluation } = targetEvaluation;
@@ -159,17 +222,18 @@ export function materializeSelectedSourceVariantMatchCandidates(input: {
   return rankedCandidates;
 }
 
-function hasOwnerScopedSize(target: SelectedSourceTargetVariantInput): boolean {
-  return target.facts.some(
-    fact => fact.field === "size" && (fact.normalizedValue ?? "").startsWith("supplier-size:")
-  );
+function ownerScopedKey(
+  owner: Pick<SelectedSourceVariantProfileInput, "supplierId" | "productId">,
+  factsKey: string | number
+): string {
+  return `${owner.supplierId ?? ""}\u0000${owner.productId}\u0000${factsKey}`;
 }
 
-function selectedSourceEvaluationCacheKey(input: {
-  sourceFactsSignature: string;
-  targetVariantProfileId: string;
-}): string {
-  return [input.sourceFactsSignature, input.targetVariantProfileId].join("\u0000");
+function isOwnerScopedFact(fact: SelectedSourceVariantProfileFact): boolean {
+  return (
+    (fact.normalizedValue ?? "").startsWith("supplier-") ||
+    (fact.field === "size" && fact.originScope === "product")
+  );
 }
 
 export function resolveSelectedSourceVariantRowMatches(input: {

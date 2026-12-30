@@ -168,6 +168,8 @@ export type SupplierPriceAnalysisCohort = {
   suppliers: { id: string; name: string; logo: string | null }[];
   categories: SupplierPriceAnalysisCategory[];
   products: SupplierPriceAnalysisProduct[];
+  /** Set on a supplier's slice, whose own offers no longer carry `checkedAt`. */
+  checkedAtBySupplier?: Readonly<Record<string, string>>;
 };
 
 export type SupplierPriceComparison = {

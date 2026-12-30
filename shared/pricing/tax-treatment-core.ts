@@ -284,29 +284,34 @@ export function withCandidateOrigins(
     : {};
 }
 
+const UNKNOWN_ROUTE: OfferRoute = { origin: null, crossesCustomsBorder: null };
+
 function resolveCandidateRoute(
   candidates: readonly string[],
   destination: Destination
 ): OfferRoute {
-  const regions = candidates.map(normalizeFulfillmentRegion);
-  const known = regions.filter(region => region !== null);
-  if (known.length === 0 || known.length !== regions.length) {
-    return { origin: null, crossesCustomsBorder: null };
+  const destinationArea = CUSTOMS_AREA_BY_DESTINATION[destination];
+  let origin: string | null = null;
+  let area: string | null = null;
+  let crosses: boolean | null = null;
+  for (const candidate of candidates) {
+    const region = normalizeFulfillmentRegion(candidate);
+    if (region === null) return UNKNOWN_ROUTE;
+    const regionArea = customsAreaOf(region);
+    const regionCrosses = regionArea !== destinationArea;
+    if (crosses === null) {
+      origin = region;
+      area = regionArea;
+      crosses = regionCrosses;
+      continue;
+    }
+    if (regionCrosses !== crosses) return UNKNOWN_ROUTE;
+    if (regionArea !== area) area = null;
+    if (region !== origin) origin = area === "EU" ? "EU" : null;
   }
-  const crossings = new Set(
-    known.map(
-      region => customsAreaOf(region) !== CUSTOMS_AREA_BY_DESTINATION[destination]
-    )
-  );
-  if (crossings.size !== 1) return { origin: null, crossesCustomsBorder: null };
-  const countries = new Set(known);
-  const origin =
-    countries.size === 1
-      ? (known[0] ?? null)
-      : known.every(region => customsAreaOf(region) === "EU")
-        ? "EU"
-        : null;
-  return { origin, crossesCustomsBorder: crossings.has(true) };
+  return crosses === null
+    ? UNKNOWN_ROUTE
+    : { origin, crossesCustomsBorder: crosses };
 }
 
 export function resolveOfferRouteWithPolicy(
@@ -320,17 +325,30 @@ export function resolveOfferRouteWithPolicy(
   >,
   policyFor: (supplierId: string) => SupplierTaxPolicy
 ): OfferRoute {
-  const fixedOrigin = policyFor(input.supplierId).singleOrigin ?? null;
-  const stored = normalizeFulfillmentRegion(input.fulfillmentRegion);
+  return resolveRouteFrom(input, policyFor(input.supplierId).singleOrigin);
+}
+
+function resolveRouteFrom(
+  input: Pick<
+    OfferTaxTreatmentInput,
+    | "destination"
+    | "fulfillmentRegion"
+    | "shippingType"
+    | "candidateOrigins"
+  >,
+  fixedOrigin: string | undefined
+): OfferRoute {
   const origin =
     fixedOrigin ??
     (input.shippingType === "local"
-      ? (stored ?? input.destination)
+      ? (normalizeFulfillmentRegion(input.fulfillmentRegion) ?? input.destination)
       : input.shippingType === "international"
-        ? stored
+        ? normalizeFulfillmentRegion(input.fulfillmentRegion)
         : null);
   if (origin === null) {
-    return resolveCandidateRoute(input.candidateOrigins ?? [], input.destination);
+    return input.candidateOrigins
+      ? resolveCandidateRoute(input.candidateOrigins, input.destination)
+      : UNKNOWN_ROUTE;
   }
   return {
     origin,
@@ -385,15 +403,14 @@ function resolveDocumentedDuty(
   );
 }
 
-export function resolveDutyWithPolicy(
+function resolveDuty(
   input: OfferTaxTreatmentInput,
   route: OfferRoute,
-  policyFor: (supplierId: string) => SupplierTaxPolicy,
+  policy: SupplierTaxPolicy,
   lowValueReliefFacts: Readonly<Partial<Record<Destination, TaxFact>>>
 ): TaxFact {
   const { dutyPrice } = input;
   if (route.crossesCustomsBorder === false) return NOT_AN_IMPORT;
-  const policy = policyFor(input.supplierId);
   const ruleDuty = policy.ruleDuty?.(input, route) ?? null;
   if (ruleDuty) return ruleDuty;
   if (dutyPrice === null) return resolveStoredUnknownDuty(input, route, policy);
@@ -407,28 +424,28 @@ export function resolveDutyWithPolicy(
   return resolveDocumentedDuty(input, route, policy, lowValueReliefFacts);
 }
 
+const US_SALES_TAX = fact(
+  "sales tax",
+  "unknown",
+  "Catalog and shipping quotes do not establish state-specific sales tax or account exemptions."
+);
+const NO_SALES_TAX = fact("sales tax", "none", null);
+
 export function resolveOfferTaxTreatmentWithPolicy(
   input: OfferTaxTreatmentInput,
   policyFor: (supplierId: string) => SupplierTaxPolicy,
   lowValueReliefFacts: Readonly<Partial<Record<Destination, TaxFact>>>
 ): OfferTaxTreatment {
-  const route = resolveOfferRouteWithPolicy(input, policyFor);
   const policy = policyFor(input.supplierId);
+  const route = resolveRouteFrom(input, policy.singleOrigin);
   return {
     route,
     vat: namedForDestination(
       policy.vat(input.destination, route),
       input.destination
     ),
-    salesTax:
-      input.destination === "US"
-        ? fact(
-            "sales tax",
-            "unknown",
-            "Catalog and shipping quotes do not establish state-specific sales tax or account exemptions."
-          )
-        : fact("sales tax", "none", null),
-    duty: resolveDutyWithPolicy(input, route, policyFor, lowValueReliefFacts),
+    salesTax: input.destination === "US" ? US_SALES_TAX : NO_SALES_TAX,
+    duty: resolveDuty(input, route, policy, lowValueReliefFacts),
     buyerImport: policy.buyerImport(input, route),
   };
 }
@@ -446,6 +463,14 @@ export function leavesImportBill(
     ? buyerImport.exposure === "possible"
     : buyerImport.exposure !== "none";
 }
+
+/**
+ * Whether we can't confirm the buyer has nothing to pay on import. Wider than
+ * `leavesImportBill`: a parcel of unknown origin counts here.
+ */
+export const importCostIsOpen = (
+  treatment: Pick<OfferTaxTreatment, "buyerImport"> | null | undefined
+): boolean => treatment?.buyerImport.exposure !== "none";
 
 /**
  * Only established facts: what the total includes or leaves out, plus a

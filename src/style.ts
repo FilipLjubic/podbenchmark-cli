@@ -21,6 +21,15 @@ export const makeStyle = (on: boolean): Style => ({
 });
 
 const ANSI = /\u001b\[[0-9;]*m/g;
-export const stripAnsi = (text: string) => text.replace(ANSI, "");
+export const stripAnsi = (text: string) =>
+  text.includes("\u001b") ? text.replace(ANSI, "") : text;
 /** Width on screen: ANSI codes take no room. */
-export const visibleWidth = (text: string) => [...stripAnsi(text)].length;
+export function visibleWidth(text: string): number {
+  const plain = stripAnsi(text);
+  const len = plain.length;
+  for (let i = 0; i < len; i++) {
+    const c = plain.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdfff) return [...plain].length;
+  }
+  return len;
+}

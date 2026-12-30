@@ -117,7 +117,7 @@ export const withSession = <R>(
         : readConfigFile(configFile);
       const singleTo =
         options.multiTo && globals.to !== undefined
-          ? globals.to.split(",")[0]?.trim() || globals.to
+          ? globals.to.split(",").find(part => part.trim())?.trim() ?? globals.to
           : globals.to;
       const resolve = (
         flags: Partial<Record<SettingKey, string | undefined>>

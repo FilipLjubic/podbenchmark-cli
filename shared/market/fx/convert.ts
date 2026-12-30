@@ -52,34 +52,43 @@ function buildProvenance(
   };
 }
 
+/** A converted amount and the rate behind it, without the per-offer provenance. */
+export type ConvertedAmount = {
+  amount: number;
+  effectiveRate: number;
+};
+
+/** `convertPrice` for callers that keep only the amount or the rate. */
+export function convertAmount(
+  amount: number,
+  from: Currency,
+  to: Currency,
+  context: FxContext
+): ConvertedAmount {
+  assertCurrency(from);
+  assertCurrency(to);
+
+  if (from === to) return { amount, effectiveRate: 1 };
+
+  const fromRate = getEurRate(from, context);
+  const toRate = getEurRate(to, context);
+  const crossRate = toRate / fromRate;
+
+  return {
+    amount: Math.round(amount * crossRate * 100) / 100,
+    effectiveRate: Math.round(crossRate * 10000) / 10000,
+  };
+}
+
 export function convertPrice(
   amount: number,
   from: Currency,
   to: Currency,
   context: FxContext
 ): ConvertedPriceResult {
-  assertCurrency(from);
-  assertCurrency(to);
-
-  if (from === to) {
-    return {
-      amount,
-      provenance: buildProvenance(1, from, to, context),
-    };
-  }
-
-  const fromRate = getEurRate(from, context);
-  const toRate = getEurRate(to, context);
-  const crossRate = toRate / fromRate;
-  const converted = Math.round(amount * crossRate * 100) / 100;
-
+  const converted = convertAmount(amount, from, to, context);
   return {
-    amount: converted,
-    provenance: buildProvenance(
-      Math.round(crossRate * 10000) / 10000,
-      from,
-      to,
-      context
-    ),
+    amount: converted.amount,
+    provenance: buildProvenance(converted.effectiveRate, from, to, context),
   };
 }

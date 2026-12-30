@@ -21,9 +21,14 @@ const REVIEWED_SELECTED_SOURCE_SIZE_EQUIVALENCE_KEYS = new Map<
 export function buildQuickCompareVariantPickerOptionKey(
   values: readonly QuickCompareVariantPickerOptionIdentityValue[]
 ): string {
-  return values
-    .map(value => `${value.field}=${encodeURIComponent(value.valueKey)}`)
-    .join("&");
+  return values.map(buildQuickCompareVariantPickerOptionKeySegment).join("&");
+}
+
+/** One value's part of an option key; the parts join with `&`. */
+export function buildQuickCompareVariantPickerOptionKeySegment(
+  value: QuickCompareVariantPickerOptionIdentityValue
+): string {
+  return `${value.field}=${encodeURIComponent(value.valueKey)}`;
 }
 
 /**

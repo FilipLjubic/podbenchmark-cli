@@ -1,5 +1,5 @@
 import { compareUtf8Bytes, utf8ByteLength } from "../../kernel/canonical-order.ts";
-import { readUnknownRecord } from "../../schemas/record";
+import { readUnknownRecord, type UnknownRecord } from "../../schemas/record";
 import { required } from "../../kernel/required.ts";
 import { isBooleanValue, isNumberValue } from "../../kernel/primitives";
 import { isTextValue, readNonBlankString } from "../../kernel/text";
@@ -26,6 +26,8 @@ type SelectedSourceProfileBudgetRow = {
   confidence: number | null;
 };
 
+const ROW_BUDGET_TEXT_ENCODER = new TextEncoder();
+
 /** Exact consumer-side row projection used by runtime and QA byte budgets. */
 export function selectedSourceProfileValueRowBudgetBytes(
   row: SelectedSourceProfileBudgetRow
@@ -43,7 +45,7 @@ export function selectedSourceProfileValueRowBudgetBytes(
     evidencePath: row.evidencePath,
     confidence: row.confidence,
   });
-  return new TextEncoder().encode(serialized).byteLength;
+  return ROW_BUDGET_TEXT_ENCODER.encode(serialized).byteLength;
 }
 
 const SELECTED_SOURCE_PROFILE_FACT_FIELD_ALIASES = [
@@ -146,7 +148,7 @@ function tryValidateCachedFactsFast(
     }
     const fact = facts[index];
     if (!fact) return false;
-    const entry = cache.byFact.get(fact);
+    const entry = readRetainedFactMetrics(fact, cache);
     if (!entry) return false;
     for (const container of entry.containers) {
       if (container === firstContainer || container === secondContainer) {
@@ -227,6 +229,12 @@ function markSelectedSourceProfileFactJsonTrusted<T extends SelectedSourceVarian
   return fact;
 }
 
+export function isTrustedSelectedSourceFact(
+  fact: SelectedSourceVariantProfileFact
+): boolean {
+  return jsonTrustedFacts.has(fact);
+}
+
 /**
  * Per-evaluator memo for immutable fact snapshots. Callers without such a
  * contract pass no cache, so a mutated fact is always re-rendered.
@@ -236,12 +244,18 @@ type SelectedSourceFactSignatureCache = {
     SelectedSourceVariantProfileFact,
     SelectedSourceFactSignatureMetrics
   >;
+  /** The latest trusted fact rendered for each shared value object. */
+  byValueJson: WeakMap<object, SelectedSourceFactSignatureMetrics>;
   /** Equal trusted evidence rendered once, however many profiles carry it. */
   byContent: Map<string, SelectedSourceFactSignatureMetrics>;
 };
 
 export function createSelectedSourceFactSignatureCache(): SelectedSourceFactSignatureCache {
-  return { byFact: new WeakMap(), byContent: new Map() };
+  return {
+    byFact: new WeakMap(),
+    byValueJson: new WeakMap(),
+    byContent: new Map(),
+  };
 }
 
 /** Canonical signature for one fact, rendered once per cache and fact object. */
@@ -252,18 +266,69 @@ export function selectedSourceVariantFactSignature(
   return selectedSourceVariantFactMetrics(fact, cache).signature;
 }
 
+/** Whether two facts sharing one value object state the same evidence. */
+export function restatesSelectedSourceFact(
+  left: SelectedSourceVariantProfileFact,
+  right: SelectedSourceVariantProfileFact
+): boolean {
+  return (
+    left.normalizedValue === right.normalizedValue &&
+    left.evidencePath === right.evidencePath &&
+    left.field === right.field &&
+    left.rawValue === right.rawValue &&
+    left.state === right.state &&
+    left.originScope === right.originScope &&
+    left.normalizationStatus === right.normalizationStatus &&
+    left.sourceAxisKey === right.sourceAxisKey &&
+    left.numericValue === right.numericValue &&
+    left.source === right.source &&
+    left.confidence === right.confidence
+  );
+}
+
+function readRetainedFactMetrics(
+  fact: SelectedSourceVariantProfileFact,
+  cache: SelectedSourceFactSignatureCache | undefined
+): SelectedSourceFactSignatureMetrics | undefined {
+  if (!cache) return undefined;
+  const cached = cache.byFact.get(fact);
+  if (cached) return cached;
+  const { valueJson } = fact;
+  if (!isCanonicalJsonContainer(valueJson) || !jsonTrustedFacts.has(fact)) {
+    return undefined;
+  }
+  const restated = cache.byValueJson.get(valueJson);
+  if (!restated || !restatesSelectedSourceFact(restated.ownerFact, fact)) {
+    return undefined;
+  }
+  cache.byFact.set(fact, restated);
+  return restated;
+}
+
+function retainFactMetrics(
+  fact: SelectedSourceVariantProfileFact,
+  metrics: SelectedSourceFactSignatureMetrics,
+  cache: SelectedSourceFactSignatureCache | undefined
+): void {
+  if (!cache) return;
+  cache.byFact.set(fact, metrics);
+  if (isCanonicalJsonContainer(fact.valueJson) && jsonTrustedFacts.has(fact)) {
+    cache.byValueJson.set(fact.valueJson, metrics);
+  }
+}
+
 function selectedSourceVariantFactMetrics(
   fact: SelectedSourceVariantProfileFact,
   cache: SelectedSourceFactSignatureCache | undefined
 ): SelectedSourceFactSignatureMetrics {
-  const cached = cache?.byFact.get(fact);
+  const cached = readRetainedFactMetrics(fact, cache);
   if (cached) return cached;
   const metrics = selectedSourceVariantFactMetricsForProjection(
     fact,
     selectedSourceVariantFactSignatureProjection(fact),
     cache
   );
-  cache?.byFact.set(fact, metrics);
+  retainFactMetrics(fact, metrics, cache);
   return metrics;
 }
 
@@ -381,20 +446,27 @@ function selectedSourceVariantFactMetricsForProjection(
   return renderSelectedSourceVariantFact(projection, fact);
 }
 
+function isDenseArray(value: readonly unknown[]): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    if (!(i in value)) return false;
+  }
+  return true;
+}
+
 function readSelectedSourceVariantFactMetrics(
   facts: readonly SelectedSourceVariantProfileFact[],
   cache: SelectedSourceFactSignatureCache | undefined
 ): SelectedSourceFactSignatureMetrics[] {
   if (
     facts.length > CANONICAL_JSON_MAX_CONTAINER_ENTRIES ||
-    Object.keys(facts).length !== facts.length
+    !isDenseArray(facts)
   ) {
     throw new Error(
       "Selected-source canonical JSON exceeds the bounded array limit."
     );
   }
   const projections = facts.map(fact =>
-    cache?.byFact.has(fact)
+    readRetainedFactMetrics(fact, cache)
       ? null
       : selectedSourceVariantFactSignatureProjection(fact)
   );
@@ -452,7 +524,7 @@ function selectedSourceVariantFactMetricsFromProjection(
     required(projection, "a signature projection for an uncached fact"),
     cache
   );
-  cache?.byFact.set(fact, metrics);
+  retainFactMetrics(fact, metrics, cache);
   return metrics;
 }
 
@@ -480,37 +552,79 @@ function renderSelectedSourceVariantFact(
   projection: SignatureFactProjection,
   ownerFact: SelectedSourceVariantProfileFact
 ): SelectedSourceFactSignatureMetrics {
-  const chunks: string[] = [];
+  const prefix =
+    `{"confidence":${readCanonicalScalarToken(projection.confidence)}` +
+    `,"evidencePath":${readCanonicalScalarToken(projection.evidencePath)}` +
+    `,"field":${readCanonicalScalarToken(projection.field)}` +
+    `,"normalizationStatus":${readCanonicalScalarToken(projection.normalizationStatus)}` +
+    `,"normalizedValue":${readCanonicalScalarToken(projection.normalizedValue)}` +
+    `,"numericValue":${readCanonicalScalarToken(projection.numericValue)}` +
+    `,"originScope":${readCanonicalScalarToken(projection.originScope)}` +
+    `,"rawValue":${readCanonicalScalarToken(projection.rawValue)}` +
+    `,"source":${readCanonicalScalarToken(projection.source)}` +
+    `,"sourceAxisKey":${readCanonicalScalarToken(projection.sourceAxisKey)}` +
+    `,"state":${readCanonicalScalarToken(projection.state)}` +
+    `,"valueJson":`;
+  const chunks: string[] = [prefix];
   const containers: object[] = [];
   const seen = new Set<object>();
   const state: CanonicalFactRenderState = {
-    nodes: 1,
+    nodes: 12,
     keys: SIGNATURE_FACT_LAYOUT.length,
-    chars: 0,
+    chars: prefix.length,
   };
-  pushCanonicalFactChunk(state, chunks, "{");
-  for (const [index, layout] of SIGNATURE_FACT_LAYOUT.entries()) {
-    if (index > 0) chunks.push(",");
-    chunks.push(layout.token, ":");
-    readCanonicalJsonValueChunks(
-      projection[layout.key],
-      2,
-      state,
-      chunks,
-      seen,
-      containers
+  if (state.chars > CANONICAL_JSON_MAX_BYTES) {
+    throw new Error(
+      "Selected-source canonical JSON exceeds the bounded byte limit."
     );
   }
+  readCanonicalJsonValueChunks(
+    projection.valueJson,
+    2,
+    state,
+    chunks,
+    seen,
+    containers
+  );
   pushCanonicalFactChunk(state, chunks, "}");
   const signature = chunks.join("");
   return {
     signature,
     nodes: state.nodes,
     keys: state.keys,
-    bytes: utf8ByteLength(signature),
+    bytes: ROW_BUDGET_TEXT_ENCODER.encode(signature).byteLength,
     containers,
     ownerFact,
   };
+}
+
+function readPlainObjectOwnValues(
+  value: UnknownRecord,
+  state: CanonicalFactRenderState
+): { readonly entries: string[]; readonly values: unknown[] } {
+  const entries = Object.getOwnPropertyNames(value);
+  if (entries.length > 1) entries.sort(compareUtf8Bytes);
+  state.keys += entries.length;
+  if (
+    entries.length > CANONICAL_JSON_MAX_CONTAINER_ENTRIES ||
+    state.keys > CANONICAL_JSON_MAX_KEYS
+  ) {
+    throw new Error(
+      "Selected-source canonical JSON exceeds the bounded key limit."
+    );
+  }
+  const values = new Array<unknown>(entries.length);
+  for (let i = 0; i < entries.length; i += 1) {
+    const key = required(entries[i], "an entry below the entry count");
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !("value" in descriptor)) {
+      throw new Error(
+        "Selected-source canonical JSON cannot evaluate accessors."
+      );
+    }
+    values[i] = descriptor.value;
+  }
+  return { entries, values };
 }
 
 function readCanonicalJsonValueChunks(
@@ -521,22 +635,6 @@ function readCanonicalJsonValueChunks(
   seen: Set<object>,
   containers: object[]
 ): void {
-  if (!isCanonicalJsonContainer(value)) {
-    const token = readCanonicalScalarToken(value);
-    state.nodes += 1;
-    if (state.nodes > CANONICAL_JSON_MAX_NODES) {
-      throw new Error(
-        "Selected-source canonical JSON exceeds the bounded node limit."
-      );
-    }
-    if (depth > CANONICAL_JSON_MAX_DEPTH) {
-      throw new Error(
-        "Selected-source canonical JSON exceeds the bounded depth limit."
-      );
-    }
-    pushCanonicalFactChunk(state, chunks, token);
-    return;
-  }
   state.nodes += 1;
   if (state.nodes > CANONICAL_JSON_MAX_NODES) {
     throw new Error(
@@ -548,6 +646,10 @@ function readCanonicalJsonValueChunks(
       "Selected-source canonical JSON exceeds the bounded depth limit."
     );
   }
+  if (!isCanonicalJsonContainer(value)) {
+    pushCanonicalFactChunk(state, chunks, readCanonicalScalarToken(value));
+    return;
+  }
   if (seen.has(value)) {
     throw new Error(
       "Selected-source canonical JSON contains a cycle or shared object."
@@ -558,7 +660,7 @@ function readCanonicalJsonValueChunks(
   if (Array.isArray(value)) {
     if (
       value.length > CANONICAL_JSON_MAX_CONTAINER_ENTRIES ||
-      Object.keys(value).length !== value.length
+      !isDenseArray(value)
     ) {
       throw new Error(
         "Selected-source canonical JSON exceeds the bounded array limit."
@@ -579,39 +681,21 @@ function readCanonicalJsonValueChunks(
     pushCanonicalFactChunk(state, chunks, "]");
     return;
   }
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
+  const record = readUnknownRecord(value);
+  if (!record) {
     throw new Error(
       "Selected-source canonical JSON contains a non-plain object."
     );
   }
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const entries = Object.keys(descriptors).sort(compareUtf8Bytes);
-  state.keys += entries.length;
-  if (
-    entries.length > CANONICAL_JSON_MAX_CONTAINER_ENTRIES ||
-    state.keys > CANONICAL_JSON_MAX_KEYS
-  ) {
-    throw new Error(
-      "Selected-source canonical JSON exceeds the bounded key limit."
-    );
-  }
-  const descriptorOf = (key: string) =>
-    required(descriptors[key], "a property descriptor for an own key");
-  for (const key of entries) {
-    if (!("value" in descriptorOf(key))) {
-      throw new Error(
-        "Selected-source canonical JSON cannot evaluate accessors."
-      );
-    }
-  }
+  const { entries, values } = readPlainObjectOwnValues(record, state);
   pushCanonicalFactChunk(state, chunks, "{");
-  for (const [index, key] of entries.entries()) {
+  for (let index = 0; index < entries.length; index += 1) {
+    const key = required(entries[index], "an entry below the entry count");
     if (index > 0) chunks.push(",");
     pushCanonicalFactChunk(state, chunks, JSON.stringify(key));
     chunks.push(":");
     readCanonicalJsonValueChunks(
-      descriptorOf(key).value,
+      values[index],
       depth + 1,
       state,
       chunks,

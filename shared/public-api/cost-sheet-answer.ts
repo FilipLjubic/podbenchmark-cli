@@ -41,11 +41,19 @@ function keepText(
     .join("");
 }
 
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+function moneyFormat(currency: string): Intl.NumberFormat {
+  let format = moneyFormats.get(currency);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", { style: "currency", currency });
+    moneyFormats.set(currency, format);
+  }
+  return format;
+}
+
 function lineText(line: SheetLine, currency: string): string {
-  const format = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  });
+  const format = moneyFormat(currency);
   const money = (value: number) => format.format(value);
   const { price, shipping, duty, total } = line;
   const parts = [
@@ -134,27 +142,151 @@ function withoutIds(sheet: CostSheet): CostSheet {
   };
 }
 
-/** A price list as an assistant reads it: every price once, then what is missing. */
+const NAMES_SHOWN = 3;
+const LONG_LIST = 12;
+
+function shortOptions(options: string): string {
+  const [, listed = "", tail = ""] =
+    /^(.*?)((?:, where sold)?(?: \(except .*)?)$/su.exec(options) ?? [];
+  const names = listed.split(", ");
+  return names.length > LONG_LIST
+    ? `${names.slice(0, NAMES_SHOWN).join(", ")}, and ${names.length - NAMES_SHOWN} more${tail}`
+    : options;
+}
+
+const withShortLists = (sheet: CostSheet): CostSheet => ({
+  ...sheet,
+  lines: sheet.lines.map(line => ({
+    ...line,
+    options: shortOptions(line.options),
+  })),
+});
+
+function withFirstLines(sheet: CostSheet, count: number): CostSheet {
+  const left = sheet.lines.length - count;
+  return left > 0
+    ? {
+        ...sheet,
+        lines: sheet.lines.slice(0, count),
+        leftOut: [
+          ...sheet.leftOut,
+          `${left} more ${left === 1 ? "price" : "prices"} left out to fit.`,
+        ],
+      }
+    : sheet;
+}
+
+const countryOf = (sheet: CostSheet) => sheet.country ?? sheet.destination;
+
+function mostThatFits<Built>(
+  max: number,
+  build: (count: number) => Built,
+  fits: (built: Built) => boolean
+): Built {
+  let best = build(1);
+  let low = 2;
+  let high = max;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const built = build(middle);
+    if (fits(built)) {
+      best = built;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return best;
+}
+
+function shortenedNotice(all: readonly CostSheet[], kept: readonly CostSheet[]) {
+  const keyOf = (sheet: CostSheet) => `${countryOf(sheet)} ${sheet.supplierId}`;
+  const keptKeys = new Set(kept.map(keyOf));
+  const cut = new Set(
+    all
+      .filter(sheet => !keptKeys.has(keyOf(sheet)))
+      .map(({ supplier }) => supplier)
+  );
+  const linesIn = (sheets: readonly CostSheet[]) =>
+    sheets.reduce((sum, { lines }) => sum + lines.length, 0);
+  const somewhere =
+    new Set(all.map(countryOf)).size > 1 ? " in at least one country" : "";
+  const [example] = kept;
+  return [
+    linesIn(kept) === linesIn(all)
+      ? `Shortened to fit: every price is here, but long lists of colors stop after ${NAMES_SHOWN}.`
+      : "Shortened to fit: each supplier's lowest prices are here, and long lists of colors are cut.",
+    cut.size > 0 &&
+      `Suppliers left out${somewhere} to fit: ${[...cut].join(", ")}.`,
+    `For the rest, ask again with \`sizes\`, \`colors\` or \`suppliers\`${example ? `, such as suppliers: ["${example.supplierId}"]` : ""}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function answerText(result: PriceList, withIds: boolean, notice?: string) {
+  const { sheets, product, affiliateDisclosure } = result;
+  return [
+    `${product.name}: ${notice ? "prices" : "every price once"}, with the sizes and colors ${notice ? "each" : "it"} covers.`,
+    notice,
+    ...sheets.map(sheet => sheetText(sheet, withIds)),
+    ...new Set(sheets.map(sheet => sheet.importWarning)),
+    ...new Set(sheets.map(sheet => sheet.profitBasis)),
+    sheets.length > 1 ? product.url : sheets[0]?.url,
+    affiliateDisclosure,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * A price list as an assistant reads it: every price once, then what is
+ * missing. One too long for `maxBytes` loses its ids, then the ends of its
+ * color lists, then each supplier's higher prices, then the last suppliers of
+ * each country, and says what to ask for to get them.
+ */
 export function costSheetAnswer(result: PriceList, maxBytes: number) {
-  const text = (withIds: boolean) =>
-    [
-      `${result.product.name}: every price once, with the sizes and colors it covers.`,
-      ...result.sheets.map(sheet => sheetText(sheet, withIds)),
-      ...new Set(result.sheets.map(sheet => sheet.importWarning)),
-      ...new Set(result.sheets.map(sheet => sheet.profitBasis)),
-      result.sheets.length > 1 ? null : result.sheets[0]?.url,
-      result.sheets.length > 1 ? result.product.url : null,
-      result.affiliateDisclosure,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-  const full = text(true);
-  return byteLength(full) <= maxBytes
-    ? { structured: result, text: full }
-    : {
-        structured: { ...result, sheets: result.sheets.map(withoutIds) },
-        text: text(false),
-      };
+  const { countryNote, sheets } = result;
+  const room =
+    maxBytes - (countryNote ? byteLength(`${countryNote.note}\n\n`) : 0);
+  const fits = ({ text }: { text: string }) => byteLength(text) <= room;
+
+  const full = { structured: result, text: answerText(result, true) };
+  if (fits(full)) return full;
+  const plain = sheets.map(withoutIds);
+  const noIds = {
+    structured: { ...result, sheets: plain },
+    text: answerText(result, false),
+  };
+  if (fits(noIds)) return noIds;
+
+  const shortened = (kept: CostSheet[]) => {
+    const notice = shortenedNotice(plain, kept);
+    const structured = {
+      ...result,
+      sheets: kept,
+      priceContext: `${result.priceContext} ${notice}`,
+    };
+    return { structured, text: answerText(structured, false, notice) };
+  };
+  const short = plain.map(withShortLists);
+  const everyPrice = shortened(short);
+  if (fits(everyPrice)) return everyPrice;
+  const byLines = mostThatFits(
+    Math.max(...short.map(({ lines }) => lines.length)),
+    count => shortened(short.map(sheet => withFirstLines(sheet, count))),
+    fits
+  );
+  if (fits(byLines)) return byLines;
+  const countries = [...Map.groupBy(short, countryOf).values()];
+  return mostThatFits(
+    Math.max(...countries.map(ofCountry => ofCountry.length)),
+    count =>
+      shortened(
+        countries.flatMap(ofCountry =>
+          ofCountry.slice(0, count).map(sheet => withFirstLines(sheet, 1))
+        )
+      ),
+    fits
+  );
 }
 
 export const isPriceList = (

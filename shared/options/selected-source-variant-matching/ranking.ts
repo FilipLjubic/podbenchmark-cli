@@ -149,39 +149,99 @@ export function failsRequiredSelectedSourceField(
 
 const alignedFieldOrders = new Map<string, readonly number[] | null>();
 
-function getAlignedHardFieldOrder(
+function isHardRole(role: string): boolean {
+  return role === "required" || role === "conditional" || role === "defaultable";
+}
+
+let lastAlignedFields: readonly string[] | null = null;
+let lastAlignedRoles: readonly string[] | null = null;
+let lastAlignedOrder: readonly number[] | null = null;
+
+function matchesLastAlignedSchema(
+  left: readonly SelectedSourceVariantFieldFit[],
+  right: readonly SelectedSourceVariantFieldFit[]
+): boolean {
+  if (
+    lastAlignedFields === null ||
+    lastAlignedRoles === null ||
+    lastAlignedFields.length !== left.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < left.length; i += 1) {
+    const l = left[i];
+    const r = right[i];
+    if (
+      !l ||
+      !r ||
+      l.field !== lastAlignedFields[i] ||
+      r.field !== lastAlignedFields[i] ||
+      l.role !== lastAlignedRoles[i] ||
+      r.role !== lastAlignedRoles[i]
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const ORDER_0: readonly number[] = [0];
+const ORDER_1: readonly number[] = [1];
+const ORDER_0_1: readonly number[] = [0, 1];
+const ORDER_1_0: readonly number[] = [1, 0];
+const ORDER_EMPTY: readonly number[] = [];
+
+function getAlignedPairHardFieldOrder(
   left: readonly SelectedSourceVariantFieldFit[],
   right: readonly SelectedSourceVariantFieldFit[]
 ): readonly number[] | null {
-  const length = left.length;
-  if (length === 0 || length !== right.length) return null;
-  let key = "";
-  for (let index = 0; index < length; index += 1) {
-    const l = left[index];
-    const r = right[index];
-    if (!l || !r || l.field !== r.field || l.role !== r.role) return null;
-    if (index > 0) key += "\u0000";
-    key += l.field;
-    key += "\u0001";
-    key += l.role;
+  const l0 = left[0];
+  const l1 = left[1];
+  const r0 = right[0];
+  const r1 = right[1];
+  if (
+    !l0 ||
+    !l1 ||
+    !r0 ||
+    !r1 ||
+    l0.field !== r0.field ||
+    l1.field !== r1.field ||
+    l0.role !== r0.role ||
+    l1.role !== r1.role
+  ) {
+    return null;
   }
-  const cached = alignedFieldOrders.get(key);
-  if (cached !== undefined) return cached;
+  const hard0 = isHardRole(l0.role);
+  const hard1 = isHardRole(l1.role);
+  if (hard0 && hard1) {
+    if (l0.field === l1.field) return null;
+    return compareFieldPrecedence(l0.field, l1.field) <= 0
+      ? ORDER_0_1
+      : ORDER_1_0;
+  }
+  if (hard0) return ORDER_0;
+  if (hard1) return ORDER_1;
+  return ORDER_EMPTY;
+}
 
+function buildAlignedHardFieldOrder(
+  left: readonly SelectedSourceVariantFieldFit[],
+  key: string,
+  fields: readonly string[],
+  roles: readonly string[]
+): readonly number[] | null {
   const seen = new Set<string>();
   const hardIndices: number[] = [];
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0; index < left.length; index += 1) {
     const item = left[index];
-    if (
-      !item ||
-      (item.role !== "required" &&
-        item.role !== "conditional" &&
-        item.role !== "defaultable")
-    ) {
+    if (!item || !isHardRole(item.role)) {
       continue;
     }
     if (seen.has(item.field)) {
       if (alignedFieldOrders.size < 1024) alignedFieldOrders.set(key, null);
+      lastAlignedFields = fields;
+      lastAlignedRoles = roles;
+      lastAlignedOrder = null;
       return null;
     }
     seen.add(item.field);
@@ -191,7 +251,57 @@ function getAlignedHardFieldOrder(
     compareFieldPrecedence(left[a]?.field ?? "", left[b]?.field ?? "")
   );
   if (alignedFieldOrders.size < 1024) alignedFieldOrders.set(key, hardIndices);
+  lastAlignedFields = fields;
+  lastAlignedRoles = roles;
+  lastAlignedOrder = hardIndices;
   return hardIndices;
+}
+
+function getAlignedHardFieldOrder(
+  left: readonly SelectedSourceVariantFieldFit[],
+  right: readonly SelectedSourceVariantFieldFit[]
+): readonly number[] | null {
+  const length = left.length;
+  if (length === 0 || length !== right.length) return null;
+
+  if (length === 1) {
+    const l0 = left[0];
+    const r0 = right[0];
+    if (!l0 || !r0 || l0.field !== r0.field || l0.role !== r0.role) return null;
+    return isHardRole(l0.role) ? ORDER_0 : ORDER_EMPTY;
+  }
+
+  if (length === 2) {
+    return getAlignedPairHardFieldOrder(left, right);
+  }
+
+  if (matchesLastAlignedSchema(left, right)) {
+    return lastAlignedOrder;
+  }
+
+  let key = "";
+  const fields = new Array<string>(length);
+  const roles = new Array<string>(length);
+  for (let index = 0; index < length; index += 1) {
+    const l = left[index];
+    const r = right[index];
+    if (!l || !r || l.field !== r.field || l.role !== r.role) return null;
+    fields[index] = l.field;
+    roles[index] = l.role;
+    if (index > 0) key += "\u0000";
+    key += l.field;
+    key += "\u0001";
+    key += l.role;
+  }
+  const cached = alignedFieldOrders.get(key);
+  if (cached !== undefined) {
+    lastAlignedFields = fields;
+    lastAlignedRoles = roles;
+    lastAlignedOrder = cached;
+    return cached;
+  }
+
+  return buildAlignedHardFieldOrder(left, key, fields, roles);
 }
 
 /**
@@ -279,9 +389,9 @@ function compareFieldLocalFactor(
       if (leftNamed && rightNamed) return 0;
       return other.kind === "perceptual-color" ? (leftNamed ? 1 : -1) : 0;
     }
-    const leftKey = `${leftFactor.kind}:${leftFactor.unit}`;
-    const rightKey = `${rightFactor.kind}:${rightFactor.unit}`;
-    if (leftKey !== rightKey) return 0;
+    if (leftFactor.kind !== rightFactor.kind || leftFactor.unit !== rightFactor.unit) {
+      return 0;
+    }
     return (
       compareColorFamilyLook(leftFactor, rightFactor) ||
       compareFiniteNumbers(leftFactor.value, rightFactor.value)

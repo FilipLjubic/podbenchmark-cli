@@ -21,8 +21,9 @@ const some = (name: string, description: string) =>
 
 /** A price typed as 24, 24.50 or $24.50. */
 export function parseAmount(flag: string, text: string) {
-  const value = Number(text.replace(/^[^\d.-]+/, "").replaceAll(",", ""));
-  return Number.isFinite(value)
+  const cleaned = text.replace(/^[^\d.-]+/, "").replaceAll(",", "").trim();
+  const value = Number(cleaned);
+  return cleaned !== "" && Number.isFinite(value)
     ? Effect.succeed(value)
     : Effect.fail(
         usageFailure(`${flag} ${JSON.stringify(text)} is not a number.`)

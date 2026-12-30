@@ -60,14 +60,20 @@ const REVIEWED_PAPER_FAMILY_SIGNAL_RE = new RegExp(
 	"i",
 );
 
+const POLICY_MULT_RE = /[×]/g;
+const POLICY_SPACE_RE = /\s+/g;
+const POLICY_CAPACITY_UNIT_RE = /(\d+(?:\.\d+)?)\s+(ml|oz)\b/gi;
+const POLICY_SLASH_RE = /\s*\/\s*/g;
+
 function normalizePolicyExample(value: string): string {
-	return value
-		.trim()
-		.replace(/[×]/g, "x")
-		.replace(/\s+/g, " ")
-		.replace(/(\d+(?:\.\d+)?)\s+(ml|oz)\b/gi, "$1$2")
-		.replace(/\s*\/\s*/g, " / ")
-		.toLowerCase();
+	let out = value.trim();
+	if (out.includes("×")) out = out.replace(POLICY_MULT_RE, "x");
+	if (out.includes(" ") || out.includes("\t") || out.includes("\n")) {
+		out = out.replace(POLICY_SPACE_RE, " ");
+		out = out.replace(POLICY_CAPACITY_UNIT_RE, "$1$2");
+	}
+	if (out.includes("/")) out = out.replace(POLICY_SLASH_RE, " / ");
+	return out.toLowerCase();
 }
 
 function createPolicyLookupKey(slice: ReviewedSizeEquivalencePolicySlice, rawSize: string): string {

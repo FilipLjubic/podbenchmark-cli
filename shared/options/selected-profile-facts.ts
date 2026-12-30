@@ -1,3 +1,4 @@
+import type { JsonTraversalValue } from "../schemas/json";
 import { readUnknownRecord } from "../schemas/record";
 import { getProfileFactCardinalityPolicy } from "./profile-fact-cardinality";
 import type { SelectedSourceVariantProfileFact } from "./selected-source-variant-matching";
@@ -37,42 +38,44 @@ export function resolveSelectedProfileFact(input: {
     return { state: "incomplete", value: undefined, fact: null };
   }
 
-  const matchingFacts = input.facts.filter(fact => fact.field === input.field);
-  if (matchingFacts.length === 0) {
-    return { state: "missing", value: undefined, fact: null };
-  }
+  let matchedAny = false;
+  let firstReadyFact: SelectedSourceVariantProfileFact | null = null;
+  let firstReadyValue: unknown = undefined;
+  let firstReadyKey: string | null = null;
 
-  const readyFacts = matchingFacts.filter(
-    fact =>
-      (fact.state ?? (fact.normalizedValue ? "ready" : "unnormalized")) ===
-      "ready"
-  );
-  if (readyFacts.length === 0) {
-    return { state: "incomplete", value: undefined, fact: null };
-  }
-
-  const distinctValues = new Map<string, SelectedSourceVariantProfileFact>();
-  for (const fact of readyFacts) {
+  for (let i = 0; i < input.facts.length; i += 1) {
+    const fact = input.facts[i];
+    if (!fact || fact.field !== input.field) continue;
+    matchedAny = true;
+    const state = fact.state ?? (fact.normalizedValue ? "ready" : "unnormalized");
+    if (state !== "ready") continue;
     const value = selectedProfileFactValue(fact);
     if (value === undefined) continue;
-    distinctValues.set(readStableFactValue(value), fact);
-  }
-  if (distinctValues.size === 0) {
-    return { state: "incomplete", value: undefined, fact: null };
-  }
-  if (distinctValues.size > 1) {
-    return { state: "conflicting", value: undefined, fact: null };
+    if (firstReadyFact === null) {
+      firstReadyFact = fact;
+      firstReadyValue = value;
+      continue;
+    }
+    if (value === firstReadyValue && isSelectedProfileFactScalar(value)) {
+      firstReadyFact = fact;
+      continue;
+    }
+    firstReadyKey ??= readStableFactValue(firstReadyValue);
+    const key = readStableFactValue(value);
+    if (key !== firstReadyKey) {
+      return { state: "conflicting", value: undefined, fact: null };
+    }
+    firstReadyFact = fact;
+    firstReadyValue = value;
   }
 
-  const fact = distinctValues.values().next().value;
-  if (!fact) {
+  if (!matchedAny) {
+    return { state: "missing", value: undefined, fact: null };
+  }
+  if (firstReadyFact === null) {
     return { state: "incomplete", value: undefined, fact: null };
   }
-  const value = selectedProfileFactValue(fact);
-  if (value === undefined) {
-    return { state: "incomplete", value: undefined, fact: null };
-  }
-  return { state: "resolved", value, fact };
+  return { state: "resolved", value: firstReadyValue, fact: firstReadyFact };
 }
 
 function isSelectedProfileFactScalar(
@@ -104,17 +107,17 @@ function selectedProfileFactValue(
   return fact.normalizedValue ?? fact.rawValue ?? undefined;
 }
 
-function readStableFactValue(value: unknown): string {
+export function readStableFactValue(value: unknown): string {
   if (value === null) return "null";
   if (isSelectedProfileFactScalar(value)) {
     return JSON.stringify(value) ?? "null";
   }
-  if (Array.isArray(value)) {
-    return JSON.stringify(value, Object.keys(value).sort()) ?? "null";
-  }
-  const record = readUnknownRecord(value);
-  if (record !== null) {
-    return JSON.stringify(value, Object.keys(record).sort()) ?? "null";
-  }
-  return "unsupported";
+  if (!Array.isArray(value) && !readUnknownRecord(value)) return "unsupported";
+  return JSON.stringify(value, (_key, item: JsonTraversalValue) => {
+    const record = readUnknownRecord(item);
+    if (!record) return item;
+    return Object.fromEntries(
+      Object.keys(record).sort().map(key => [key, record[key]])
+    );
+  });
 }

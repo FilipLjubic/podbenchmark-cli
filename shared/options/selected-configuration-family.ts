@@ -313,7 +313,7 @@ const FAMILIES: readonly Family[] = [
   {"id": "catalog-sleepwear-345b1a71", "category": "sleepwear", "type": "apparel", "subtypes": ["sleep-sack", "nightgown", "pajamas", "pajama-pants", "pajama-shorts"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-socks-6ae2d5bf", "version": "2026-11-03.1", "category": "socks", "type": "apparel", "subtypes": ["socks"], "dimensions": ["size", "color", "trimConfiguration"], "required": ["size"]},
   {"id": "catalog-sports-accessories-1d883919", "category": "sports-accessories", "type": "accessories", "subtypes": ["basketball"], "dimensions": ["size"], "required": ["size"]},
-  {"id": "catalog-sports-accessories-aed89869", "category": "sports-accessories", "type": "accessories", "subtypes": ["pickleball-paddle"], "dimensions": ["size", "color"], "required": ["size"]},
+  {"id": "catalog-sports-accessories-aed89869", "category": "sports-accessories", "type": "accessories", "subtypes": ["pickleball-paddle"], "version": "2026-12-29.1", "dimensions": ["size", "bundleOption", "color"], "required": ["size", "bundleOption"]},
   {"id": "catalog-sports-accessories-fc8fd7b3", "category": "sports-accessories", "type": "apparel", "subtypes": ["arm-sleeve"], "dimensions": ["size"], "required": ["size"]},
   {"id": "catalog-sports-accessories-b1e805c8", "category": "sports-accessories", "type": "bags", "subtypes": ["faux-leather-golf-ball-pouch"], "dimensions": ["size", "color"], "required": ["size"]},
   {"id": "catalog-sports-accessories-22a88d18", "category": "sports-accessories", "type": "home-decor", "subtypes": ["fiberglass-pickleball-paddle-set"], "dimensions": ["size", "color"], "required": ["size"]},
@@ -373,18 +373,71 @@ const BUNDLES = FAMILIES.map(family => ({
   } satisfies SelectedSourceVariantMatchingPolicy,
 }));
 
+type SelectedConfigurationBundle = (typeof BUNDLES)[number];
+
+const BUNDLES_BY_CATEGORY_TYPE_SUBTYPE = (() => {
+  const byCategory = new Map<
+    string,
+    Map<string, Map<string, SelectedConfigurationBundle>>
+  >();
+  for (const bundle of BUNDLES) {
+    let byType = byCategory.get(bundle.family.category);
+    if (!byType) {
+      byType = new Map();
+      byCategory.set(bundle.family.category, byType);
+    }
+    let bySubtype = byType.get(bundle.family.type);
+    if (!bySubtype) {
+      bySubtype = new Map();
+      byType.set(bundle.family.type, bySubtype);
+    }
+    for (const subtype of bundle.family.subtypes) {
+      if (!bySubtype.has(subtype)) {
+        bySubtype.set(subtype, bundle);
+      }
+    }
+  }
+  return byCategory;
+})();
+
+const BUNDLES_BY_CATEGORY = (() => {
+  const map = new Map<string, SelectedConfigurationBundle[]>();
+  for (const bundle of BUNDLES) {
+    const existing = map.get(bundle.family.category);
+    if (existing) existing.push(bundle);
+    else map.set(bundle.family.category, [bundle]);
+  }
+  return map;
+})();
+
+const BUNDLES_BY_REP_POLICY_KEY = (() => {
+  const map = new Map<string, SelectedConfigurationBundle>();
+  for (const bundle of BUNDLES) {
+    const key = `${bundle.family.category}\u0000${bundle.representative.id}`;
+    if (!map.has(key)) map.set(key, bundle);
+  }
+  return map;
+})();
+
+const MATCHING_POLICY_BY_ID = (() => {
+  const map = new Map<string, SelectedSourceVariantMatchingPolicy>();
+  for (const bundle of BUNDLES) {
+    if (!map.has(bundle.matching.id)) {
+      map.set(bundle.matching.id, bundle.matching);
+    }
+  }
+  return map;
+})();
+
 export function resolveSelectedConfigurationFamily(
   categorySlug: string,
   specs: SelectedConfigurationClass | null | undefined
-): (typeof BUNDLES)[number] | null {
-  const record = specs;
+): SelectedConfigurationBundle | null {
+  if (!specs || !specs.type || !specs.subtype) return null;
   return (
-    BUNDLES.find(
-      ({ family }) =>
-        family.category === categorySlug &&
-        family.type === record?.type &&
-        family.subtypes.some(subtype => subtype === record?.subtype)
-    ) ?? null
+    BUNDLES_BY_CATEGORY_TYPE_SUBTYPE.get(categorySlug)
+      ?.get(specs.type)
+      ?.get(specs.subtype) ?? null
   );
 }
 
@@ -394,11 +447,8 @@ export function getRecordedFamilyRepresentativePolicy(
   policyId: string
 ): RepresentativeOptionCategoryPolicy | null {
   return (
-    BUNDLES.find(
-      bundle =>
-        bundle.family.category === categorySlug &&
-        bundle.representative.id === policyId
-    )?.representative ?? null
+    BUNDLES_BY_REP_POLICY_KEY.get(`${categorySlug}\u0000${policyId}`)
+      ?.representative ?? null
   );
 }
 
@@ -407,10 +457,8 @@ export function getRecordedSelectedConfigurationFamily(
   representativePolicyId: string
 ) {
   return (
-    BUNDLES.find(
-      bundle =>
-        bundle.family.category === categorySlug &&
-        bundle.representative.id === representativePolicyId
+    BUNDLES_BY_REP_POLICY_KEY.get(
+      `${categorySlug}\u0000${representativePolicyId}`
     ) ?? null
   );
 }
@@ -418,13 +466,12 @@ export function getRecordedSelectedConfigurationFamily(
 export function getRecordedSelectedConfigurationFamiliesForCategory(
   categorySlug: string
 ) {
-  return BUNDLES.filter(bundle => bundle.family.category === categorySlug);
+  const list = BUNDLES_BY_CATEGORY.get(categorySlug);
+  return list ? [...list] : [];
 }
 
 export function getRecordedFamilyMatchingPolicy(
   policyId: string
 ): SelectedSourceVariantMatchingPolicy | null {
-  return (
-    BUNDLES.find(bundle => bundle.matching.id === policyId)?.matching ?? null
-  );
+  return MATCHING_POLICY_BY_ID.get(policyId) ?? null;
 }

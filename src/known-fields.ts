@@ -22,21 +22,42 @@ function unknownFields(issues: readonly Issue[]): [PropertyKey[], string][] {
   });
 }
 
-function without(
-  value: JsonValue,
-  path: readonly PropertyKey[],
-  field: string
-): JsonValue {
-  const [head, ...rest] = path;
+interface Unwanted {
+  fields: Set<string>;
+  children: Map<PropertyKey, Unwanted>;
+}
+
+const unwanted = (): Unwanted => ({ fields: new Set(), children: new Map() });
+
+function unwantedTree(extra: readonly [PropertyKey[], string][]): Unwanted {
+  const tree = unwanted();
+  for (const [path, field] of extra) {
+    let node = tree;
+    for (const step of path) {
+      let child = node.children.get(step);
+      if (child === undefined) {
+        child = unwanted();
+        node.children.set(step, child);
+      }
+      node = child;
+    }
+    node.fields.add(field);
+  }
+  return tree;
+}
+
+function without(value: JsonValue, { fields, children }: Unwanted): JsonValue {
   if (Array.isArray(value))
-    return value.map((entry, index) =>
-      index === head ? without(entry, rest, field) : entry
-    );
+    return value.map((entry, index) => {
+      const child = children.get(index);
+      return child ? without(entry, child) : entry;
+    });
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, entry]) => {
-      if (head === undefined) return key === field ? [] : [[key, entry]];
-      return [[key, key === head ? without(entry, rest, field) : entry]];
+      if (fields.has(key)) return [];
+      const child = children.get(key);
+      return [[key, child ? without(entry, child) : entry]];
     })
   );
 }
@@ -51,7 +72,7 @@ export function parseKnown<S extends z.ZodType>(schema: S, reply: JsonValue) {
   while (!parsed.success) {
     const extra = unknownFields(parsed.error.issues);
     if (extra.length === 0) break;
-    known = extra.reduce((value, [path, key]) => without(value, path, key), known);
+    known = without(known, unwantedTree(extra));
     parsed = schema.safeParse(known);
   }
   return parsed;

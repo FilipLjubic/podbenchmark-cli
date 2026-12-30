@@ -5,7 +5,6 @@ import {
   formatQuickComparePricedSizeLabel,
 } from "./quick-compare-picker-labels";
 import { NO_BLANK_COLOR_OPTION_KIND } from "../options/absent-color-choice";
-import { soleMember } from "../kernel/sole-member";
 import { readWallArtLayoutToken } from "../sizing/wall-art-layout";
 
 const QUANTITY_FALLBACK_COMPLETION_FIELD =
@@ -118,16 +117,19 @@ function readSingleValue(
   facts: readonly PricedBasisFact[],
   field: string
 ): string | null {
-  const values = new Set(
-    facts.flatMap(fact =>
-      fact.field === field &&
-      (fact.state === undefined || fact.state === "ready") &&
-      fact.normalizedValue?.trim()
-        ? [fact.normalizedValue.trim()]
-        : []
+  let single: string | null = null;
+  for (const fact of facts) {
+    if (
+      fact.field !== field ||
+      (fact.state !== undefined && fact.state !== "ready")
     )
-  );
-  return values.size === 1 ? ([...values][0] ?? null) : null;
+      continue;
+    const value = fact.normalizedValue?.trim();
+    if (!value || value === single) continue;
+    if (single !== null) return null;
+    single = value;
+  }
+  return single;
 }
 
 function readWeightLabel(
@@ -202,40 +204,43 @@ export function pluralizeQuickCompareUnit(unit: string, count: number): string {
   return count === 1 ? unit : `${unit}s`;
 }
 
+const PAGE_COUNT_CANONICAL_IDS = new Set([
+  "perfect-bound-brochure",
+  "saddle-stitch-brochure",
+  "wire-o-bound-brochure",
+  "hardcover-photo-book",
+  "softcover-photo-book",
+  "layflat-photo-book",
+  "magazine",
+  "softcover-journal",
+]);
+
 /** Reviewed bound-product classes owe a page basis even when source evidence is missing. */
 export function quickCompareCanonicalRequiresPageCount(
   canonicalId: string
 ): boolean {
-  return [
-    "perfect-bound-brochure",
-    "saddle-stitch-brochure",
-    "wire-o-bound-brochure",
-    "hardcover-photo-book",
-    "softcover-photo-book",
-    "layflat-photo-book",
-    "magazine",
-    "softcover-journal",
-  ].includes(canonicalId);
+  return PAGE_COUNT_CANONICAL_IDS.has(canonicalId);
 }
 
 function readPageCount(
   source: PricedBasisSource
 ): QuickComparePricedBasis["pageCount"] {
-  const facts = source.facts.filter(
-    fact => fact.field === "pageCount" || fact.field === "pages"
-  );
-  const counts = new Set(
-    facts.flatMap(fact => {
-      if (fact.state !== undefined && fact.state !== "ready") return [];
-      const value = fact.normalizedValue?.trim();
-      if (!value || !/^(?:page-count:|pages:)?\d+$/.test(value)) return [];
-      const count = readQuickCompareQuantityCount(value);
-      return count === null ? [] : [count];
-    })
-  );
-  const count = soleMember(counts);
-  if (count !== undefined) return { state: "count", count };
-  return facts.length > 0 ||
+  let hasPageFact = false;
+  let hasConflict = false;
+  let count: number | null = null;
+  for (const fact of source.facts) {
+    if (fact.field !== "pageCount" && fact.field !== "pages") continue;
+    hasPageFact = true;
+    if (fact.state !== undefined && fact.state !== "ready") continue;
+    const value = fact.normalizedValue?.trim();
+    if (!value || !/^(?:page-count:|pages:)?\d+$/.test(value)) continue;
+    const pages = readQuickCompareQuantityCount(value);
+    if (pages === null || pages === count) continue;
+    if (count !== null) hasConflict = true;
+    count = pages;
+  }
+  if (count !== null && !hasConflict) return { state: "count", count };
+  return hasPageFact ||
     quickCompareCanonicalRequiresPageCount(source.canonicalId ?? "") ||
     (source.specs?.type === "stationery" && source.specs.pageRange)
     ? { state: "unavailable" }

@@ -35,7 +35,37 @@ type ReviewedProductSizeAliasRule = {
 	readonly requiresSupplierMatch?: boolean;
 };
 
+const youthLabels = {
+	"XS / 3-4": "YXS", "S / 5-6": "YS", "M / 7-8": "YM", "L / 9-11": "YL", "XL / 12-13": "YXL",
+};
+
+function dualYouthSizes(
+	supplierId: "inkthreadable" | "twofifteen",
+	model: string,
+	categorySlug: string,
+	includeXs: boolean,
+): ReviewedProductSizeAliasRule {
+	const labels = Object.entries(youthLabels).filter(([label]) => includeXs || !label.startsWith("XS "));
+	return {
+		sizeClass: "apparel", supplierId, model, categorySlug, requiresSupplierMatch: true,
+		evidence: "ProductVariant.size on the exact youth blank, docs/research/2026-12-29-supplier-default-price-gaps.md",
+		supportedLabels: labels.map(([label]) => label),
+		aliases: Object.fromEntries(labels.map(([label, letter]) => [label.toLowerCase(), letter])),
+	};
+}
+
+function latCurvySizes(model: string): ReviewedProductSizeAliasRule {
+	return {
+		sizeClass: "apparel", supplierId: "printmelon", model, requiresSupplierMatch: true,
+		evidence:
+			"LAT Curvy 1-4 (14/16-26/28) in Print Melon's spec sheets measures 28.5/29.5/30.5/31.5 in long and 23/24/25/27 in wide, the lengths printify:1751 (LAT 3816) publishes for XL/2XL/3XL/4XL",
+		supportedLabels: ["1 - 14/16", "2 - 18/20", "3 - 22/24", "4 - 26/28"],
+		aliases: { "1 - 14/16": "XL", "2 - 18/20": "2XL", "3 - 22/24": "3XL", "4 - 26/28": "4XL" },
+	};
+}
+
 export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
+	"printmelon:427": latCurvySizes("3816"),
 	"inkthreadable:50260185": {
 		sizeClass: "apparel",
 		supplierId: "inkthreadable",
@@ -58,6 +88,13 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		categorySlug: "shorts",
 		requiresSupplierMatch: true,
 	},
+	"inkthreadable:2296290": dualYouthSizes("inkthreadable", "JH001J", "hoodies", true),
+	"inkthreadable:2301293": dualYouthSizes("inkthreadable", "64000B", "t-shirts", true),
+	"inkthreadable:44191886": dualYouthSizes("inkthreadable", "5000B", "t-shirts", true),
+	"twofifteen:2296289": dualYouthSizes("twofifteen", "JH030J", "sweatshirts", true),
+	"twofifteen:2296290": dualYouthSizes("twofifteen", "JH001J", "hoodies", false),
+	"twofifteen:2301293": dualYouthSizes("twofifteen", "64000B", "t-shirts", true),
+	"twofifteen:44312146": dualYouthSizes("twofifteen", "5000B", "t-shirts", false),
 	"inkthreadable:15078803": {
 		sizeClass: "apparel",
 		supplierId: "inkthreadable",
@@ -78,6 +115,16 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		supportedLabels: ["XL", "2XL", "3XL"],
 		aliases: { xl: "XLT", "2xl": "2XLT", "3xl": "3XLT" },
 	},
+	"printify:1617": {
+		sizeClass: "apparel",
+		supplierId: "printify",
+		model: "3036",
+		evidence:
+			"https://ascolour.com/kids-relax-hood-3036/ size guide lists only 2, 4 and 6; its size 6 (16.5 in wide, 18.5 in long) is the Printify guide's 6T (419.1 x 469.9 mm)",
+		supportedLabels: ["2T", "4T", "6T"],
+		aliases: { "6t": "6Y" },
+		requiresSupplierMatch: true,
+	},
 	"printify:4196": {
 		sizeClass: "apparel",
 		supplierId: "printify",
@@ -87,6 +134,17 @@ export const REVIEWED_PRODUCT_SIZE_ALIAS_RULES = {
 		supportedLabels: ["2/3X", "4/5X"],
 		aliases: { "2/3x": "2XL/3XL", "4/5x": "4XL/5XL" },
 		categorySlug: "jackets",
+	},
+	"prodigi:lat-apparel-6101": {
+		sizeClass: "apparel",
+		supplierId: "prodigi",
+		model: "6101",
+		evidence:
+			"https://www.prodigi.com/products/kids-clothing/kids-t-shirts/lat-apparel-6101/, sizing table prints S (6-8Y), M (9-10Y), L (11-12Y); widths 381/432/457 mm match LAT 6101 S/M/L",
+		supportedLabels: ["6-8 Years", "9-10 Years", "11-12 Years"],
+		aliases: { "6-8 years": "YS", "9-10 years": "YM", "11-12 years": "YL" },
+		categorySlug: "t-shirts",
+		requiresSupplierMatch: true,
 	},
 	"printful:181": {
 		sizeClass: "device-fit",

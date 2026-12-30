@@ -44,7 +44,8 @@ type Alternative = {
  * colour's family, bounded size or capacity drift) by at least a noticeable
  * margin over the next, or its only such value.
  * Null when no SKU differs in just that one field, when the nearest isn't
- * unique, or when sources disagree. Callers ask only about products with no
+ * unique, when sources disagree, or when the policy has an unsupported field,
+ * which never agrees. Callers ask only about products with no
  * compatible SKU.
  */
 export function selectNearestAvailableValue(input: {
@@ -53,6 +54,7 @@ export function selectNearestAvailableValue(input: {
   policy: SelectedSourceVariantMatchingPolicy;
   evaluateTargetVariant?: SelectedSourceTargetVariantEvaluator;
 }): SelectedSourceNearestValue | null {
+  if (input.policy.fields.some(field => field.role === "unsupported")) return null;
   const evaluate =
     input.evaluateTargetVariant ??
     createSelectedSourceTargetVariantEvaluator({ cacheEquivalentFacts: true });

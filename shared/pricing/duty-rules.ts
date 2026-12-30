@@ -1,4 +1,4 @@
-import { convertPrice } from "../market/fx/convert";
+import { convertAmount } from "../market/fx/convert";
 import { SUPPORTED_CURRENCIES } from "../market/fx/types";
 import { readUnknownRecord } from "../schemas/record";
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
@@ -32,10 +32,12 @@ export type SupplierDutyEstimateAmounts = {
 	converted: { min: number; max: number; currency: Currency } | null;
 };
 
+const DUTY_CURRENCIES: ReadonlySet<string> = new Set(SUPPORTED_CURRENCIES);
+
 function isDutyCurrency(value: unknown): value is Currency {
 	return (
 		typeof value === "string" &&
-		SUPPORTED_CURRENCIES.some((currency) => currency === value)
+		DUTY_CURRENCIES.has(value)
 	);
 }
 
@@ -56,7 +58,10 @@ function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]):
 function readDutyRange(value: unknown): { min: number; max: number; currency: Currency } | null {
 	const record = readUnknownRecord(value);
 	if (!record || !hasExactKeys(record, ["min", "max", "currency"])) return null;
-	const { min, max, currency } = record;
+	return readDutyBounds(record);
+}
+
+function readDutyBounds({ min, max, currency }: Record<string, unknown>): { min: number; max: number; currency: Currency } | null {
 	if (!isMinorUnitAmount(min) || !isMinorUnitAmount(max) || !isDutyCurrency(currency) || min > max) return null;
 	return { min, max, currency };
 }
@@ -65,7 +70,7 @@ export function readSupplierDutyEstimate(value: unknown): SupplierDutyEstimate |
 	const record = readUnknownRecord(value);
 	if (!record || !hasExactKeys(record, ["min", "max", "currency", "basis"])) return null;
 	if (record.basis !== "line_net_x_compatible_product_rate") return null;
-	const range = readDutyRange({ min: record.min, max: record.max, currency: record.currency });
+	const range = readDutyBounds(record);
 	return range && range.min < range.max ? { ...range, basis: "line_net_x_compatible_product_rate" } : null;
 }
 
@@ -100,14 +105,21 @@ export function projectSupplierDutyEstimate(
 	const fromRate = native.currency === "EUR" ? 1 : fxContext.rates[native.currency];
 	const toRate = targetCurrency === "EUR" ? 1 : fxContext.rates[targetCurrency];
 	if (!Number.isFinite(fromRate) || !Number.isFinite(toRate) || fromRate <= 0 || toRate <= 0) return result;
-	const min = convertPrice(native.min, native.currency, targetCurrency, fxContext).amount;
-	const max = convertPrice(native.max, native.currency, targetCurrency, fxContext).amount;
-	result.converted = readDutyRange({ min, max, currency: targetCurrency });
+	const min = convertAmount(native.min, native.currency, targetCurrency, fxContext).amount;
+	const max = convertAmount(native.max, native.currency, targetCurrency, fxContext).amount;
+	result.converted = readDutyBounds({ min, max, currency: targetCurrency });
 	return result;
 }
 
+const dutyFormats = new Map<Currency, Intl.NumberFormat>();
+
 export function formatDutyAmount(amount: number, currency: Currency): string {
-	return new Intl.NumberFormat(currency === "USD" ? "en-US" : "en-GB", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+	let format = dutyFormats.get(currency);
+	if (!format) {
+		format = new Intl.NumberFormat(currency === "USD" ? "en-US" : "en-GB", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+		dutyFormats.set(currency, format);
+	}
+	return format.format(amount);
 }
 
 /** Show one estimate matching the amount used for profit; keep bounds in evidence. */
@@ -236,13 +248,13 @@ function convertDuty(
 	if (from === to) return { amount, conversion: null };
 	if (!fx) return null;
 	try {
-		const result = convertPrice(amount, from, to, fx.context);
+		const result = convertAmount(amount, from, to, fx.context);
 		return {
 			amount: result.amount,
 			conversion: {
 				from,
 				to,
-				rate: result.provenance.fxRateUsed,
+				rate: result.effectiveRate,
 				rateDate: fx.context.rateDate,
 				fxPolicyVersion: fx.context.policyVersion,
 				fxProvider: fx.context.providerName,

@@ -1,34 +1,36 @@
 import { z } from "zod";
 import {
-  canonicalProductIdSchema,
+  canonicalProductInputSchema,
   currencySchema,
   destinationSchema,
   optionalCurrencySchema,
   publicResult,
   publicSellerFeedbackSummarySchema,
   supplierIdSchema,
+  supplierInputSchema,
 } from "./common";
+import { deferredSchema, once } from "./deferred";
 
-const planChoicesSchema = z
+const planChoicesSchema = once(() => z
   .record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(100))
-  .refine(value => Object.keys(value).length <= 10, "At most 10 choices.");
+  .refine(value => Object.keys(value).length <= 10, "At most 10 choices."));
 
-const planBreakevenItemSchema = z.strictObject({
-  canonicalProductId: canonicalProductIdSchema.optional(),
+const planBreakevenItemSchema = once(() => z.strictObject({
+  canonicalProductId: canonicalProductInputSchema.optional(),
   query: z.string().trim().min(1).max(160).optional(),
-  choices: planChoicesSchema.optional(),
+  choices: planChoicesSchema().optional(),
   optionKey: z.string().min(1).max(2048).optional(),
   monthlyOrders: z.number().int().min(1).max(1_000_000),
-});
+}));
 
-const spendUnlockThresholdSchema = z.strictObject({
+const spendUnlockThresholdSchema = once(() => z.strictObject({
   amount: z.number().positive(),
   currency: z.string(),
   period: z.enum(["annual", "monthly"]),
   note: z.string(),
-});
+}));
 
-const planEvaluationSchema = z.strictObject({
+const planEvaluationSchema = once(() => z.strictObject({
   planId: z.string(),
   planName: z.string(),
   tier: z.enum(["tier1", "tier2"]),
@@ -36,7 +38,7 @@ const planEvaluationSchema = z.strictObject({
   feeCurrency: z.string().nullable(),
   feeSource: z.string().nullable(),
   feeVerifiedAt: z.string().nullable(),
-  spendUnlockThreshold: spendUnlockThresholdSchema.nullable(),
+  spendUnlockThreshold: spendUnlockThresholdSchema().nullable(),
   totalMonthlyOrders: z.number().int().nonnegative(),
   comparableMonthlyOrders: z.number().int().nonnegative(),
   unpricedItems: z.number().int().nonnegative(),
@@ -53,16 +55,16 @@ const planEvaluationSchema = z.strictObject({
   breakevenOrdersPerMonth: z.number().int().positive().nullable(),
   recommendation: z.enum(["worth_it", "not_yet", "unknown"]),
   note: z.string(),
-});
+}));
 
-const dutyOutcomeSchema = z.enum([
+const dutyOutcomeSchema = once(() => z.enum([
   "charged",
   "not_applicable",
   "estimated",
   "unknown",
-]);
+]));
 
-const itemBreakdownSchema = z.strictObject({
+const itemBreakdownSchema = once(() => z.strictObject({
   query: z.string().nullable(),
   canonicalProductId: z.string().nullable(),
   productName: z.string().nullable(),
@@ -74,25 +76,25 @@ const itemBreakdownSchema = z.strictObject({
   tier2BilledTotal: z.number().nonnegative().nullable(),
   tier1SavingsPerOrder: z.number().nullable(),
   tier2SavingsPerOrder: z.number().nullable(),
-  dutyOutcome: dutyOutcomeSchema.nullable(),
+  dutyOutcome: dutyOutcomeSchema().nullable(),
   comparable: z.boolean(),
   note: z.string().nullable(),
-});
+}));
 
-export const calculatePlanBreakevenInputSchema = z.strictObject({
-  supplierId: supplierIdSchema,
+export const calculatePlanBreakevenInputSchema = deferredSchema(() => z.strictObject({
+  supplierId: supplierInputSchema,
   destination: destinationSchema.default("US"),
-  currency: optionalCurrencySchema,
-  items: z.array(planBreakevenItemSchema).min(1).max(15),
+  currency: optionalCurrencySchema(),
+  items: z.array(planBreakevenItemSchema()).min(1).max(15),
   billingCycle: z.enum(["monthly", "annual"]).default("monthly"),
-  customMonthlyFee: z.number().positive().max(100_000).optional(),
-});
+  customMonthlyFee: z.number().nonnegative().max(100_000).optional(),
+}));
 
-export const calculatePlanBreakevenOutputSchema = publicResult({
+export const calculatePlanBreakevenOutputSchema = deferredSchema(() => publicResult({
   supplierId: supplierIdSchema,
   supplierName: z.string(),
   destination: destinationSchema,
-  currency: currencySchema,
+  currency: currencySchema(),
   billingCycle: z.enum(["monthly", "annual"]),
   answer: z
     .string()
@@ -107,13 +109,13 @@ export const calculatePlanBreakevenOutputSchema = publicResult({
     .string()
     .nullable()
     .describe("Say this beside the link; null when the link earns nothing."),
-  sellerFeedback: publicSellerFeedbackSummarySchema.nullable(),
-  plans: z.array(planEvaluationSchema),
-  itemBreakdown: z.array(itemBreakdownSchema),
+  sellerFeedback: publicSellerFeedbackSummarySchema().nullable(),
+  plans: z.array(planEvaluationSchema()),
+  itemBreakdown: z.array(itemBreakdownSchema()),
   url: z.url(),
   checkedAt: z.string(),
   caveats: z.array(z.string()),
-});
+}));
 
 export const calculatePlanBreakevenTool = {
   title: "Calculate plan break-even",
@@ -134,8 +136,8 @@ export type CalculatePlanBreakevenSuccess = Extract<
   CalculatePlanBreakevenOutput,
   { ok: true }
 >;
-export type PlanBreakevenEvaluation = z.output<typeof planEvaluationSchema>;
-export type PlanBreakevenItemBreakdown = z.output<typeof itemBreakdownSchema>;
+export type PlanBreakevenEvaluation = z.output<ReturnType<typeof planEvaluationSchema>>;
+export type PlanBreakevenItemBreakdown = z.output<ReturnType<typeof itemBreakdownSchema>>;
 export type PlanSpendUnlockThreshold = z.output<
-  typeof spendUnlockThresholdSchema
+  ReturnType<typeof spendUnlockThresholdSchema>
 >;

@@ -1,5 +1,7 @@
-import { z } from "zod";
+import type { z } from "zod";
 import { TARGET_DESTINATIONS, type Destination } from "../kernel/enums";
+import { isObjectValue } from "../kernel/primitives";
+import { isTextValue } from "../kernel/text";
 
 /** EU member countries. Germany is the one we collect prices for. */
 export const EU_COUNTRIES = [
@@ -19,6 +21,7 @@ export const PUBLIC_COUNTRIES = [
 
 const isTarget = (code: string): code is Destination =>
   TARGET_DESTINATIONS.some(target => target === code);
+export const isCoveredMarket = isTarget;
 export function isNeighborCountry(code: string): code is NeighborCountry {
   return code !== "DE" && EU_COUNTRIES.some(country => country === code);
 }
@@ -36,31 +39,88 @@ const ALIASES = {
   "republic of ireland": "IE",
 } as const satisfies Record<string, PublicCountry>;
 
-const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+let regionNames: Intl.DisplayNames | undefined;
+function regionName(code: string): string | undefined {
+  regionNames ??= new Intl.DisplayNames(["en"], { type: "region" });
+  return regionNames.of(code);
+}
 export const countryName = (code: PublicCountry): string =>
-  regionNames.of(code) ?? code;
+  regionName(code) ?? code;
 
 /** A country as it reads mid-sentence: "the United States", "Canada". */
 export const countryInSentence = (code: PublicCountry): string =>
   `${["US", "GB", "NL"].includes(code) ? "the " : ""}${countryName(code)}`;
 
+/** Any world country code as it reads mid-sentence, such as "Turkey" or "the United States". */
+export function worldCountryInSentence(code: string): string {
+  const covered = readCountry(code);
+  if (covered) return countryInSentence(covered);
+  const name = regionName(code) ?? code;
+  return `${["AE", "BS", "DO", "PH"].includes(code) ? "the " : ""}${name}`;
+}
+
+const countryKey = (value: string) => value
+  .normalize("NFD")
+  .replace(/\p{M}/gu, "")
+  .toLowerCase()
+  .replace(/[\s.,’'&_-]+/g, "");
+
 let codesByName: Map<string, PublicCountry> | null = null;
 function codeForName(name: string): PublicCountry | null {
   codesByName ??= new Map([
     ...PUBLIC_COUNTRIES.map(
-      code => [countryName(code).toLowerCase(), code] as const
+      code => [countryKey(countryName(code)), code] as const
     ),
-    ...Object.entries(ALIASES),
+    ...Object.entries(ALIASES).map(([name, code]) => [countryKey(name), code] as const),
   ]);
   return codesByName.get(name) ?? null;
 }
 
 /** A two-letter code or an English country name, as the country we answer for. */
 export function readCountry(value: string): PublicCountry | null {
-  const text = value.trim();
+  const text = countryKey(value);
   const code = text.toUpperCase();
   if (isTarget(code) || isNeighborCountry(code)) return code;
-  return codeForName(text.toLowerCase());
+  return codeForName(text);
+}
+
+const WITHDRAWN_OR_NOT_ONE_COUNTRY = new Set(
+  "AN BU CS DD DY EU EZ FX HV NH QO RH SU TP UK UN VD XA XB YD YU ZR ZZ".split(
+    " "
+  )
+);
+const WORLD_ALIASES = {
+  china: "CN",
+  turkey: "TR",
+  turkiye: "TR",
+  myanmar: "MM",
+  burma: "MM",
+} as const;
+
+let worldCodesByName: Map<string, string> | null = null;
+function worldCodes(): Map<string, string> {
+  if (worldCodesByName) return worldCodesByName;
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  worldCodesByName = new Map([
+    ...letters.flatMap(first =>
+      letters.flatMap(second => {
+        const code = first + second;
+        const name = regionName(code);
+        return name && name !== code && !WITHDRAWN_OR_NOT_ONE_COUNTRY.has(code)
+          ? [[countryKey(name), code] as const, [code.toLowerCase(), code] as const]
+          : [];
+      })
+    ),
+    ...Object.entries(WORLD_ALIASES),
+  ]);
+  return worldCodesByName;
+}
+
+/** Any country's two-letter code, from its code or English name. */
+export function readWorldCountry(value: string): string {
+  const known = readCountry(value);
+  if (known) return known;
+  return worldCodes().get(countryKey(value)) ?? "";
 }
 
 /** The market whose collected prices answer for a country. */
@@ -73,41 +133,37 @@ export type AskedCountries = {
   shopLocation: PublicCountry | null;
 };
 
-const askedCountrySchema = z
-  .string()
-  .transform(readCountry)
-  .nullable()
-  .catch(null);
-const askedCountriesSchema = z.preprocess(
-  (body, context) => {
-    try {
-      return JSON.parse(String(body));
-    } catch {
-      context.addIssue({ code: "custom", message: "Not JSON." });
-      return z.NEVER;
-    }
-  },
-  z.object({
-    destination: askedCountrySchema,
-    shopLocation: askedCountrySchema,
-    destinations: z.array(askedCountrySchema).catch([]),
-    selections: z
-      .array(z.object({ destination: askedCountrySchema }))
-      .catch([]),
-  })
-);
+type JsonValue = z.core.util.JSONType;
+type SentFields = { [field: string]: JsonValue };
+
+const isSentFields = (value: JsonValue): value is SentFields =>
+  isObjectValue(value) && !Array.isArray(value);
+
+function readSentBody(body: string): SentFields {
+  try {
+    const sent: JsonValue = JSON.parse(body);
+    return isSentFields(sent) ? sent : {};
+  } catch {
+    return {};
+  }
+}
+
+const askedCountry = (value: JsonValue | undefined): PublicCountry | null =>
+  isTextValue(value) ? readCountry(value) : null;
 
 /** The countries in a tool's JSON body, which parsing maps to the market that prices them. */
 export function readAskedCountries(body: string): AskedCountries {
-  const asked = askedCountriesSchema.safeParse(body).data;
-  if (!asked) return { destinations: [], shopLocation: null };
+  const { destination, destinations, selections, shopLocation } =
+    readSentBody(body);
   const named = [
-    asked.destination,
-    ...asked.destinations,
-    ...asked.selections.map(selection => selection.destination),
+    destination,
+    ...(Array.isArray(destinations) ? destinations : []),
+    ...(Array.isArray(selections) && selections.every(isSentFields)
+      ? selections.map(selection => selection.destination)
+      : []),
   ];
   return {
-    destinations: [...new Set(named.flatMap(country => country ?? []))],
-    shopLocation: asked.shopLocation,
+    destinations: [...new Set(named.flatMap(sent => askedCountry(sent) ?? []))],
+    shopLocation: askedCountry(shopLocation),
   };
 }

@@ -2,19 +2,9 @@ import { CliOutput } from "effect/cli";
 import type { Terminal } from "./terminal";
 import { makeStyle } from "./style";
 import { bodyForExit, EXIT, machineOutput } from "./failure";
+import { agentBlock } from "./root-help";
 
-const AGENT_NOTES = [
-  "Use --json (it is on automatically here) and read the fields; null means unknown, never 0.",
-  "Flow: search → options → compare. Take option values from `options`; never guess a size or color.",
-  "`--schema` lists the fields of any command; `--schema --full` is the complete JSON Schema.",
-  "`skills add` installs these instructions for your agent.",
-];
-
-export const agentBlock = (terminal: Terminal) => {
-  if (!terminal.agent) return "";
-  const style = makeStyle(terminal.color);
-  return `${style.bold("AGENTS:")}\n${AGENT_NOTES.map(note => `  ${note}`).join("\n")}\n\n`;
-};
+export { agentBlock };
 
 const SUBCOMMAND = /^[a-z][a-z-]*$/;
 

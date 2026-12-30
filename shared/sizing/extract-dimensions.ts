@@ -28,6 +28,29 @@ const lookupUsPaperSize = createClosedStringLookup(US_PAPER_SIZES);
 
 const MM_PER_INCH = 25.4;
 const CM_PER_INCH = 2.54;
+const SMART_DOUBLE_QUOTE_RE = /[“”″]/g;
+const SMART_SINGLE_QUOTE_RE = /′/g;
+const DOUBLE_APOS_RE = /''/g;
+const DIMENSION_MATCH_RE =
+	/(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?\s*[×x]\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?/i;
+
+function normalizeDimensionQuotes(normalized: string): string {
+	let dimensionText = normalized;
+	if (
+		dimensionText.includes("“") ||
+		dimensionText.includes("”") ||
+		dimensionText.includes("″")
+	) {
+		dimensionText = dimensionText.replace(SMART_DOUBLE_QUOTE_RE, '"');
+	}
+	if (dimensionText.includes("′")) {
+		dimensionText = dimensionText.replace(SMART_SINGLE_QUOTE_RE, "'");
+	}
+	if (dimensionText.includes("''")) {
+		dimensionText = dimensionText.replace(DOUBLE_APOS_RE, '"');
+	}
+	return dimensionText;
+}
 
 export const parseDimensions = (sizeString: string): Dimensions | null => {
 	if (!sizeString || typeof sizeString !== "string") {
@@ -35,27 +58,23 @@ export const parseDimensions = (sizeString: string): Dimensions | null => {
 	}
 
 	const normalized = sizeString.trim().toLowerCase();
-
-	const isoMatch = normalized.match(/^a([0-5])$/);
-	if (isoMatch) {
-		const size = lookupIsoSize(`a${isoMatch[1]}`);
+	const len = normalized.length;
+	if (len === 2 && normalized.charCodeAt(0) === 97) {
+		const size = lookupIsoSize(normalized);
 		if (size) {
 			return { width: size.width, height: size.height, unit: "mm" };
 		}
 	}
 
-	const usPaperSize = lookupUsPaperSize(normalized);
-	if (usPaperSize) {
-		return { width: usPaperSize.width, height: usPaperSize.height, unit: "in" };
+	if (len >= 5 && len <= 7) {
+		const usPaperSize = lookupUsPaperSize(normalized);
+		if (usPaperSize) {
+			return { width: usPaperSize.width, height: usPaperSize.height, unit: "in" };
+		}
 	}
 
-	const dimensionText = normalized
-		.replace(/[“”″]/g, '"')
-		.replace(/′/g, "'")
-		.replace(/''/g, '"');
-
-	const dimensionMatch = dimensionText.match(
-		/(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?\s*[×x]\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches|")?/i,
+	const dimensionMatch = DIMENSION_MATCH_RE.exec(
+		normalizeDimensionQuotes(normalized),
 	);
 
 	if (dimensionMatch) {

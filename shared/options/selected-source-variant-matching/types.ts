@@ -49,6 +49,11 @@ export type SelectedSourceVariantFieldPolicy = {
    * Cold Press Watercolour both satisfy "fine art paper" and price decides.
    */
   valueFamily?: boolean;
+  /**
+   * A conditional fact that binds only when the option carries it. Hidden, a
+   * supplier silent on it still matches; one stating another value does not.
+   */
+  onlyWhenPicked?: boolean;
   sourceAxisKey?: string | null;
 };
 

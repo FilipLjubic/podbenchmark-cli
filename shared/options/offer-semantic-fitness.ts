@@ -1,5 +1,7 @@
 import { normalizeMaterialToken } from "../sizing/material-token";
 import { readUnknownRecord } from "../schemas/record";
+import { isBooleanValue, isNumberValue, isObjectValue } from "../kernel/primitives";
+import { isTextValue } from "../kernel/text";
 import {
   JsonValueSchema,
   type JsonTraversalValue,
@@ -176,14 +178,11 @@ function canonicalSemanticFactFields(
     "specs" | "audienceAgeGroup" | "audienceGenderFit"
   >
 ): string[] {
-  const canonicalResult = productSpecsSchema.safeParse(canonical.specs);
-  if (!canonicalResult.success) return [];
+  const canonicalSpecs = readProductSpecs(canonical.specs);
+  if (!canonicalSpecs) return [];
 
-  const canonicalSpecs = canonicalResult.data;
   return [
-    ...getSemanticFieldPolicy(canonicalSpecs).critical.filter(
-      field => readSpecField(canonicalSpecs, field) !== undefined,
-    ),
+    ...canonicalCriticalScope(canonicalSpecs).criticalFields,
     ...(canonicalAudienceConstraint("audienceAgeGroup", canonical.audienceAgeGroup)
       ? ["audienceAgeGroup"]
       : []),
@@ -191,6 +190,42 @@ function canonicalSemanticFactFields(
       ? ["audienceGenderFit"]
       : []),
   ];
+}
+
+const productSpecsByRaw = new WeakMap<object, ProductSpecs | null>();
+
+function readProductSpecs(raw: unknown): ProductSpecs | null {
+  if (!isObjectValue(raw)) return productSpecsSchema.safeParse(raw).data ?? null;
+  let specs = productSpecsByRaw.get(raw);
+  if (specs === undefined) {
+    specs = productSpecsSchema.safeParse(raw).data ?? null;
+    productSpecsByRaw.set(raw, specs);
+  }
+  return specs;
+}
+
+type CanonicalCriticalScope = {
+  policy: SemanticFieldPolicy;
+  criticalFields: readonly string[];
+};
+
+const criticalScopeBySpecs = new WeakMap<ProductSpecs, CanonicalCriticalScope>();
+
+function canonicalCriticalScope(
+  canonicalSpecs: ProductSpecs
+): CanonicalCriticalScope {
+  let scope = criticalScopeBySpecs.get(canonicalSpecs);
+  if (!scope) {
+    const policy = getSemanticFieldPolicy(canonicalSpecs);
+    scope = {
+      policy,
+      criticalFields: policy.critical.filter(
+        field => readSpecField(canonicalSpecs, field) !== undefined
+      ),
+    };
+    criticalScopeBySpecs.set(canonicalSpecs, scope);
+  }
+  return scope;
 }
 
 export function deriveOfferSemanticFitness(input: {
@@ -207,18 +242,16 @@ export function deriveOfferSemanticFitness(input: {
   productName?: string | null;
   selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
 }): OfferSemanticFitness {
-  const canonicalResult = productSpecsSchema.safeParse(input.canonicalSpecs);
-  if (!canonicalResult.success) {
+  const canonicalSpecs = readProductSpecs(input.canonicalSpecs);
+  if (!canonicalSpecs) {
     return mappingOnlyFitness(input.sourceKind, "canonical-specs-invalid");
   }
 
-  const productResult = productSpecsSchema.safeParse(input.productSpecs);
-  if (!productResult.success) {
+  const productSpecs = readProductSpecs(input.productSpecs);
+  if (!productSpecs) {
     return mappingOnlyFitness(input.sourceKind, "product-specs-invalid");
   }
 
-  const canonicalSpecs = canonicalResult.data;
-  const productSpecs = productResult.data;
   if (productSpecs.type === "unknown" && canonicalSpecs.type !== "unknown") {
     return {
       ...mappingOnlyFitness(input.sourceKind, "product-spec-type-unknown"),
@@ -245,42 +278,39 @@ export function deriveOfferSemanticFitness(input: {
     };
   }
 
-  const policy = getSemanticFieldPolicy(canonicalSpecs);
-  const canonicalCriticalFields = policy.critical.filter(
-    field => readSpecField(canonicalSpecs, field) !== undefined
-  );
-  const comparedFields: string[] = ["type"];
-  const missingFields: string[] = [];
-  const mismatchedFields: string[] = [];
-  const reasons: OfferSemanticReason[] = [];
-  let hasHardMismatch = false;
-
-  const identityComparison = compareIdentitySemanticFields({
+  const { policy, criticalFields: canonicalCriticalFields } =
+    canonicalCriticalScope(canonicalSpecs);
+  const outcome: SemanticComparisonOutcome = {
+    comparedFields: ["type"],
+    missingFields: [],
+    mismatchedFields: [],
+    reasons: [],
+    hasHardMismatch: false,
+  };
+  compareIdentitySemanticFields({
     canonicalIdentity: input.canonicalIdentity,
     productName: input.productName,
     selectedProfileFacts: input.selectedProfileFacts,
     sourceKind: input.sourceKind,
     productSpecs,
+    outcome,
   });
-  comparedFields.push(...identityComparison.comparedFields);
-  missingFields.push(...identityComparison.missingFields);
-  mismatchedFields.push(...identityComparison.mismatchedFields);
-  reasons.push(...identityComparison.reasons);
-  hasHardMismatch ||= identityComparison.hasHardMismatch;
-
-  const criticalComparison = compareCriticalSemanticFields({
+  compareCriticalSemanticFields({
     canonicalSpecs,
     productSpecs,
     selectedProfileFacts: input.selectedProfileFacts,
     sourceKind: input.sourceKind,
     canonicalCriticalFields,
     policy,
+    outcome,
   });
-  comparedFields.push(...criticalComparison.comparedFields);
-  missingFields.push(...criticalComparison.missingFields);
-  mismatchedFields.push(...criticalComparison.mismatchedFields);
-  reasons.push(...criticalComparison.reasons);
-  hasHardMismatch ||= criticalComparison.hasHardMismatch;
+  const {
+    comparedFields,
+    missingFields,
+    mismatchedFields,
+    reasons,
+    hasHardMismatch,
+  } = outcome;
 
   if (canonicalCriticalFields.length === 0) {
     reasons.push({ code: "missing-canonical-critical-evidence" });
@@ -343,16 +373,6 @@ type SemanticComparisonOutcome = {
   reasons: OfferSemanticReason[];
   hasHardMismatch: boolean;
 };
-
-function createSemanticComparisonOutcome(): SemanticComparisonOutcome {
-  return {
-    comparedFields: [],
-    missingFields: [],
-    mismatchedFields: [],
-    reasons: [],
-    hasHardMismatch: false,
-  };
-}
 
 type SemanticIdentityField = {
   field: string;
@@ -441,41 +461,57 @@ function compareIdentitySemanticFields(input: {
   selectedProfileFacts: readonly SelectedSourceVariantProfileFact[] | null;
   sourceKind: OfferSemanticSourceKind;
   productSpecs: ProductSpecs;
-}): SemanticComparisonOutcome {
-  const outcome = createSemanticComparisonOutcome();
-  const resolvedBrand = resolveSelectedSemanticField({
-    field: "brand",
-    productSpecs: input.productSpecs,
-    selectedProfileFacts: input.selectedProfileFacts,
-  });
-  const resolvedModel = resolveSelectedSemanticField({
-    field: "model",
-    productSpecs: input.productSpecs,
-    selectedProfileFacts: input.selectedProfileFacts,
-  });
+  outcome: SemanticComparisonOutcome;
+}): void {
+  const canonicalBrand = input.canonicalIdentity?.brand ?? null;
+  const canonicalModel = input.canonicalIdentity?.model ?? null;
   const canonicalAliases = input.canonicalIdentity?.aliases ?? [];
-  const resolvedBrandValue = readSemanticText(resolvedBrand.value);
-  const brandAliasMatch =
-    resolvedBrandValue !== null &&
-    canonicalIdentityAliasMatchesBrand(canonicalAliases, resolvedBrandValue);
-  const modelAliasMatch =
-    Boolean(input.canonicalIdentity?.model) &&
-    canonicalIdentityAliasMatchesModel({
-      aliases: canonicalAliases,
-      productModel: readSemanticText(resolvedModel.value),
-      productName: input.productName ?? null,
+
+  let resolvedBrand: ReturnType<typeof resolveSelectedSemanticField> | null =
+    null;
+  let brandAliasMatch = false;
+  if (canonicalBrand) {
+    resolvedBrand = resolveSelectedSemanticField({
+      field: "brand",
+      productSpecs: input.productSpecs,
+      selectedProfileFacts: input.selectedProfileFacts,
     });
+    if (canonicalAliases.length > 0) {
+      const resolvedBrandValue = readSemanticText(resolvedBrand.value);
+      brandAliasMatch =
+        resolvedBrandValue !== null &&
+        canonicalIdentityAliasMatchesBrand(canonicalAliases, resolvedBrandValue);
+    }
+  }
+
+  let resolvedModel: ReturnType<typeof resolveSelectedSemanticField> | null =
+    null;
+  let modelAliasMatch = false;
+  if (canonicalModel) {
+    resolvedModel = resolveSelectedSemanticField({
+      field: "model",
+      productSpecs: input.productSpecs,
+      selectedProfileFacts: input.selectedProfileFacts,
+    });
+    if (canonicalAliases.length > 0) {
+      modelAliasMatch = canonicalIdentityAliasMatchesModel({
+        aliases: canonicalAliases,
+        productModel: readSemanticText(resolvedModel.value),
+        productName: input.productName ?? null,
+      });
+    }
+  }
 
   const identityFields: SemanticIdentityField[] = [
     {
       field: "brand",
-      value: input.canonicalIdentity?.brand ?? null,
+      value: canonicalBrand,
       resolved: resolvedBrand,
       aliasMatch: brandAliasMatch,
     },
     {
       field: "model",
-      value: input.canonicalIdentity?.model ?? null,
+      value: canonicalModel,
       resolved: resolvedModel,
       aliasMatch: modelAliasMatch,
     },
@@ -499,10 +535,9 @@ function compareIdentitySemanticFields(input: {
       selectedProfileFacts: input.selectedProfileFacts,
       sourceKind: input.sourceKind,
       productSpecs: input.productSpecs,
-      outcome,
+      outcome: input.outcome,
     });
   }
-  return outcome;
 }
 
 function compareCriticalSemanticFields(input: {
@@ -512,23 +547,18 @@ function compareCriticalSemanticFields(input: {
   sourceKind: OfferSemanticSourceKind;
   canonicalCriticalFields: readonly string[];
   policy: SemanticFieldPolicy;
-}): SemanticComparisonOutcome {
-  const outcome = createSemanticComparisonOutcome();
+  outcome: SemanticComparisonOutcome;
+}): void {
+  const { outcome } = input;
   for (const field of input.canonicalCriticalFields) {
-    const scopedComparison = compareComponentScopedField({
+    const comparedByComponent = compareComponentScopedField({
       field,
       canonicalSpecs: input.canonicalSpecs,
       productSpecs: input.productSpecs,
       hardGate: input.policy.hardGates.includes(field),
+      outcome,
     });
-    if (scopedComparison.handled) {
-      outcome.comparedFields.push(...scopedComparison.comparedFields);
-      outcome.missingFields.push(...scopedComparison.missingFields);
-      outcome.mismatchedFields.push(...scopedComparison.mismatchedFields);
-      outcome.reasons.push(...scopedComparison.reasons);
-      outcome.hasHardMismatch ||= scopedComparison.hasHardMismatch;
-      continue;
-    }
+    if (comparedByComponent) continue;
 
     const canonicalValue = readSpecField(input.canonicalSpecs, field);
     const resolved = resolveSelectedSemanticField({
@@ -547,9 +577,12 @@ function compareCriticalSemanticFields(input: {
     }
 
     outcome.comparedFields.push(field);
-    if (semanticValuesEqual(field, canonicalValue, resolved.value)) {
-      continue;
-    }
+    const canonicalToken = readSpecFieldToken(input.canonicalSpecs, field);
+    const productToken =
+      resolved.state === "product-invariant"
+        ? readSpecFieldToken(input.productSpecs, field)
+        : normalizeSemanticValue(field, resolved.value);
+    if (canonicalToken !== null && canonicalToken === productToken) continue;
 
     outcome.mismatchedFields.push(field);
     const hardMismatch =
@@ -565,41 +598,23 @@ function compareCriticalSemanticFields(input: {
       productValue: serializeSemanticValue(resolved.value),
     });
   }
-  return outcome;
 }
-
-type ComponentFieldComparison = {
-  handled: boolean;
-  comparedFields: string[];
-  missingFields: string[];
-  mismatchedFields: string[];
-  reasons: OfferSemanticReason[];
-  hasHardMismatch: boolean;
-};
 
 function compareComponentScopedField(input: {
   field: string;
   canonicalSpecs: ProductSpecs;
   productSpecs: ProductSpecs;
   hardGate: boolean;
-}): ComponentFieldComparison {
-  const empty = (): ComponentFieldComparison => ({
-    handled: false,
-    comparedFields: [],
-    missingFields: [],
-    mismatchedFields: [],
-    reasons: [],
-    hasHardMismatch: false,
-  });
-  if (!isComponentFactField(input.field)) return empty();
+  outcome: SemanticComparisonOutcome;
+}): boolean {
+  if (!isComponentFactField(input.field)) return false;
 
   const canonicalFacts = getComponentFacts(input.canonicalSpecs, input.field)
     .filter((fact) => isKnownComponentRole(fact.componentRole));
-  if (canonicalFacts.length === 0) return empty();
+  if (canonicalFacts.length === 0) return false;
 
   const productFacts = getComponentFacts(input.productSpecs, input.field);
-  const result = empty();
-  result.handled = true;
+  const { outcome } = input;
 
   for (const canonicalFact of canonicalFacts) {
     const key = componentFactKey(canonicalFact);
@@ -608,8 +623,8 @@ function compareComponentScopedField(input: {
       canonicalFact,
     );
     if (!productFact) {
-      result.missingFields.push(key);
-      result.reasons.push({
+      outcome.missingFields.push(key);
+      outcome.reasons.push({
         code: "missing-product-critical-field",
         field: input.field,
         componentRole: canonicalFact.componentRole,
@@ -618,16 +633,16 @@ function compareComponentScopedField(input: {
       continue;
     }
 
-    result.comparedFields.push(key);
+    outcome.comparedFields.push(key);
     if (
       semanticValuesEqual(input.field, canonicalFact.value, productFact.value)
     ) {
       continue;
     }
 
-    result.mismatchedFields.push(key);
-    result.hasHardMismatch ||= input.hardGate;
-    result.reasons.push({
+    outcome.mismatchedFields.push(key);
+    outcome.hasHardMismatch ||= input.hardGate;
+    outcome.reasons.push({
       code: input.hardGate
         ? "hard-field-mismatch"
         : "critical-field-mismatch",
@@ -638,7 +653,7 @@ function compareComponentScopedField(input: {
     });
   }
 
-  return result;
+  return true;
 }
 
 function isComponentFactField(field: string): field is ComponentFactField {
@@ -688,6 +703,35 @@ function resolveStructuredBand(input: {
   return "compatible-fit";
 }
 
+const CANVAS_WALL_ART_SEMANTIC_FIELD_POLICY: SemanticFieldPolicy = {
+  critical: [
+    "material",
+    "decorativeFrameIncluded",
+    "stretcherFrameIncluded",
+    "finish",
+    "edgeTreatment",
+    "archivalGrade",
+    "wrapDepthMm",
+  ],
+  hardGates: [
+    "material",
+    "decorativeFrameIncluded",
+    "stretcherFrameIncluded",
+  ],
+};
+
+const PAPER_WALL_ART_SEMANTIC_FIELD_POLICY: SemanticFieldPolicy = {
+  critical: [
+    "material",
+    "decorativeFrameIncluded",
+    "paperClass",
+    "finish",
+    "archivalGrade",
+    "substrateWeightGsm",
+  ],
+  hardGates: ["material", "decorativeFrameIncluded"],
+};
+
 function getSemanticFieldPolicy(
   canonicalSpecs: ProductSpecs
 ): SemanticFieldPolicy {
@@ -699,58 +743,52 @@ function getSemanticFieldPolicy(
     "material",
     readSpecField(canonicalSpecs, "material")
   );
-  if (material === "canvas") {
-    return {
-      critical: [
-        "material",
-        "decorativeFrameIncluded",
-        "stretcherFrameIncluded",
-        "finish",
-        "edgeTreatment",
-        "archivalGrade",
-        "wrapDepthMm",
-      ],
-      hardGates: [
-        "material",
-        "decorativeFrameIncluded",
-        "stretcherFrameIncluded",
-      ],
-    };
-  }
-
-  return {
-    critical: [
-      "material",
-      "decorativeFrameIncluded",
-      "paperClass",
-      "finish",
-      "archivalGrade",
-      "substrateWeightGsm",
-    ],
-    hardGates: ["material", "decorativeFrameIncluded"],
-  };
-}
-
-function isSemanticText(value: unknown): value is string {
-  return typeof value === "string";
+  return material === "canvas"
+    ? CANVAS_WALL_ART_SEMANTIC_FIELD_POLICY
+    : PAPER_WALL_ART_SEMANTIC_FIELD_POLICY;
 }
 
 function readSemanticText(value: unknown): string | null {
-  if (!isSemanticText(value)) return null;
+  if (!isTextValue(value)) return null;
   const text: string = value;
   return text.trim() ? text : null;
 }
 
 function readSemanticValue(value: unknown): JsonTraversalValue | undefined {
   if (value === undefined) return undefined;
+  if (value === null || isTextValue(value) || isBooleanValue(value)) {
+    return value;
+  }
+  if (isNumberValue(value)) {
+    return Number.isFinite(value) ? value : undefined;
+  }
   const parsed = JsonValueSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 
 function readSpecField(specs: ProductSpecs, field: string): JsonTraversalValue | undefined {
-  return readSemanticValue(
-    Object.entries(specs).find(([key]) => key === field)?.[1]
-  );
+  const record: Readonly<Record<string, unknown>> = specs;
+  if (!Object.hasOwn(record, field)) return undefined;
+  return readSemanticValue(record[field]);
+}
+
+const fieldTokensBySpecs = new WeakMap<
+  ProductSpecs,
+  Map<string, string | null>
+>();
+
+function readSpecFieldToken(specs: ProductSpecs, field: string): string | null {
+  let tokens = fieldTokensBySpecs.get(specs);
+  if (!tokens) {
+    tokens = new Map();
+    fieldTokensBySpecs.set(specs, tokens);
+  }
+  let token = tokens.get(field);
+  if (token === undefined) {
+    token = normalizeSemanticValue(field, readSpecField(specs, field));
+    tokens.set(field, token);
+  }
+  return token;
 }
 
 function resolveSelectedSemanticField(input: {

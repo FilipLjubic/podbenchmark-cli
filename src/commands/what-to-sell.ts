@@ -2,6 +2,7 @@ import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { PUBLIC_TOOLS } from "shared/public-api/tools";
 import { SALES_CHANNELS } from "shared/sales-channel-fees/channels";
+import { usageFailure } from "../failure";
 import { parseInput } from "../input";
 import { present, withSession } from "../session";
 
@@ -40,6 +41,9 @@ export const whatToSellCommand = Command.make(
   config =>
     withSession(session =>
       Effect.gen(function* () {
+        if (config.personalized && config.finished) {
+          return yield* usageFailure("Choose either --personalized or --finished.");
+        }
         const settings = yield* session.settings({
           shopIn: Option.getOrUndefined(config.shopIn),
         });

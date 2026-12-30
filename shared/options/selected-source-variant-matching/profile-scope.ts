@@ -1,5 +1,5 @@
 import { compareUtf8Bytes } from "../../kernel/canonical-order.ts";
-import { canSelectedSourceColorMatch } from "../selected-source-measurement-policy";
+import { createSelectedSourceColorMatcher } from "../selected-source-measurement-policy";
 import {
   createSelectedSourceTargetVariantEvaluator,
   type SelectedSourceTargetVariantEvaluator,
@@ -270,13 +270,14 @@ function colorMatcherFor(
 ): ColorMatcher {
   const existing = colorMatchers.get(evaluator);
   if (existing) return existing;
+  const matchColor = createSelectedSourceColorMatcher();
   const bySource = new WeakMap<ColorFact, Map<ColorFact | null, boolean>>();
   const byNullSource = new Map<ColorFact | null, boolean>();
   const matcher: ColorMatcher = (source, target) => {
     if (!source) {
       let matches = byNullSource.get(target);
       if (matches === undefined) {
-        matches = canSelectedSourceColorMatch({ source, target });
+        matches = matchColor(source, target);
         byNullSource.set(target, matches);
       }
       return matches;
@@ -288,7 +289,7 @@ function colorMatcherFor(
     }
     let matches = byTarget.get(target);
     if (matches === undefined) {
-      matches = canSelectedSourceColorMatch({ source, target });
+      matches = matchColor(source, target);
       byTarget.set(target, matches);
     }
     return matches;

@@ -109,7 +109,10 @@ export function isFixedSizeHeadwearPickerEvidenceReady(
     evidence.field !== "size" ||
     evidence.originScope !== "product" ||
     evidence.normalizationStatus !== "exact" ||
-    !HEADWEAR_MATCHING_CATEGORIES.some(category => category === categorySlug)
+    (categorySlug !== "beanies" &&
+      categorySlug !== "bucket-hats" &&
+      categorySlug !== "dad-hats" &&
+      !HEADWEAR_MATCHING_CATEGORIES.some(category => category === categorySlug))
   ) {
     return false;
   }

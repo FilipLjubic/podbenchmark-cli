@@ -126,6 +126,12 @@ export const planBreakevenCommand = Command.make(
       "billing",
       "Plan billing cycle: monthly or annual (default monthly)."
     ),
+    fee: Flag.Finite("fee").pipe(
+      Flag.withDescription(
+        "What you pay a month for the plan, when it differs from the public price."
+      ),
+      Flag.optional
+    ),
     item: repeatedText(
       "item",
       "Monthly mix entry as <id-or-query>:<monthlyOrders>[:k=v,k2=v2] or JSON (repeatable)."
@@ -168,6 +174,7 @@ export const planBreakevenCommand = Command.make(
               currency:
                 globals.currency === undefined ? undefined : session.currency,
               billingCycle: Option.getOrUndefined(config.billing),
+              customMonthlyFee: Option.getOrUndefined(config.fee),
               items,
             }
           )

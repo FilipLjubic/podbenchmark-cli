@@ -109,11 +109,10 @@ function renderPrintifyProviders(
     style.bold(
       `Printify providers for ${DESTINATION_NAMES[data.destination]}${checked ? ` (checked ${checked})` : ""}`
     ),
+    data.answer,
   ];
 
-  if (data.providers.length === 0) {
-    lines.push("", "No Printify providers matched.");
-  } else {
+  if (data.providers.length > 0) {
     lines.push(
       "",
       renderTable(

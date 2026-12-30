@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { CurrencySchema } from "../pricing/schema";
 import { canonicalPathSegmentSchema } from "../product-search/identity-schema";
 import { TARGET_DESTINATIONS } from "../kernel/enums";
 import { publishedQualityEntitySchema } from "../quality-signals/contract";
 import { SPEC_FACETS } from "../site/spec-facets";
-import { CATEGORIES_PAGE_LIMIT_MAX } from "../site/contracts";
 import {
-  canonicalProductIdSchema,
+  canonicalProductInputSchema,
+  currencyCodeSchema,
   destinationSchema,
   limitDescription,
   optionalCurrencySchema,
@@ -15,8 +14,10 @@ import {
   PUBLIC_SUPPLIER_IDS,
   publicIdSchema,
   publicResult,
-  supplierIdSchema,
+  supplierInputSchema,
 } from "./common";
+import { deferredSchema, once } from "./deferred";
+import { CATEGORIES_PAGE_LIMIT_MAX } from "./page-limits";
 
 export const SEARCH_SORTS = [
   "relevance",
@@ -26,7 +27,7 @@ export const SEARCH_SORTS = [
   "name",
 ] as const;
 
-export const searchProductsInputSchema = z
+export const searchProductsInputSchema = deferredSchema(() => z
   .strictObject({
     query: z
       .string()
@@ -36,40 +37,40 @@ export const searchProductsInputSchema = z
       .describe(
         "Product type, brand or model, such as `hoodie` or `bella canvas 3001`. Leave empty to browse with filters."
       ),
-    similarTo: canonicalProductIdSchema
+    similarTo: canonicalProductInputSchema
       .optional()
       .describe(
         "A product id the seller offers: returns similar ones, closest first. Add suppliers for their own supplier's."
       ),
-    sellAlongside: canonicalProductIdSchema
+    sellAlongside: canonicalProductInputSchema
       .optional()
       .describe(
         "A product id the seller offers: returns other product types to sell next to it, one product per type. Add suppliers to stay with theirs."
       ),
-    category: publicIdSchema
+    category: publicIdSchema()
       .optional()
       .describe("A category id from list_categories, such as `t-shirts`."),
     brands: z
-      .array(publicIdSchema)
+      .array(publicIdSchema())
       .max(20)
       .default([])
       .describe(
         "Only these brands, by name such as `Gildan` or `Bella+Canvas`. An exact name wins; a name matching several brands returns an error naming them. includeFacets lists them."
       ),
     suppliers: z
-      .array(supplierIdSchema)
+      .array(supplierInputSchema)
       .max(PUBLIC_SUPPLIER_IDS.length)
       .default([])
       .describe("Only products at least one of these suppliers sells."),
     audiences: z
-      .array(publicIdSchema)
+      .array(publicIdSchema())
       .max(10)
       .default([])
       .describe("Such as unisex, mens, womens or kids."),
     specs: z
       .partialRecord(
         z.enum(SPEC_FACETS),
-        z.array(publicIdSchema).min(1).max(30)
+        z.array(publicIdSchema()).min(1).max(30)
       )
       .default({})
       .describe(
@@ -100,12 +101,12 @@ export const searchProductsInputSchema = z
         "Result order. cheapest and priciest use the starting delivered price; most-suppliers puts the most widely sold products first."
       ),
     destination: destinationSchema.default("US"),
-    currency: optionalCurrencySchema,
+    currency: optionalCurrencySchema(),
     includeFacets: z
       .boolean()
       .default(false)
       .describe("Also count brands, suppliers, audiences and spec values."),
-    ...pageInputShape,
+    ...pageInputShape(),
   })
   .refine(
     value =>
@@ -117,18 +118,18 @@ export const searchProductsInputSchema = z
   .refine(
     value => !value.similarTo || !value.sellAlongside,
     "Pass similarTo or sellAlongside, not both."
-  );
+  ));
 export type SearchProductsInput = z.infer<typeof searchProductsInputSchema>;
 
-const facetValueSchema = z.strictObject({
+const facetValueSchema = once(() => z.strictObject({
   value: z.string().describe("The value to pass back in a filter."),
   count: z
     .number()
     .int()
     .nonnegative()
     .describe("How many products match this value."),
-});
-const searchProductSchema = z.strictObject({
+}));
+const searchProductSchema = once(() => z.strictObject({
   canonicalProductId: canonicalPathSegmentSchema.describe(
     "The product's id, to pass to get_product, get_product_options or compare_product."
   ),
@@ -167,8 +168,8 @@ const searchProductSchema = z.strictObject({
     .describe(
       "The lowest delivered price (product plus shipping) across suppliers' usual configuration, in the response currency; null when no supplier has one. Compare a specific size or colour with compare_product."
     ),
-});
-const similaritySchema = z
+}));
+const similaritySchema = once(() => z
   .strictObject({
     level: z
       .string()
@@ -180,8 +181,8 @@ const similaritySchema = z
       .array(z.string())
       .describe("Where it differs in a way that matters."),
   })
-  .describe("How it compares with the similarTo product.");
-const cheaperPaperSchema = z
+  .describe("How it compares with the similarTo product."));
+const cheaperPaperSchema = once(() => z
   .strictObject({
     canonicalProductId: z.string().describe("The cheaper paper's product id."),
     name: z.string().describe("The cheaper paper's name."),
@@ -191,8 +192,8 @@ const cheaperPaperSchema = z
       .number()
       .describe("This product's lowest delivered price in the same size."),
   })
-  .describe("Posters only: another paper that costs less in the same size.");
-export const searchProductsOutputSchema = publicResult({
+  .describe("Posters only: another paper that costs less in the same size."));
+export const searchProductsOutputSchema = deferredSchema(() => publicResult({
   message: z
     .string()
     .optional()
@@ -202,10 +203,10 @@ export const searchProductsOutputSchema = publicResult({
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country these prices are for."),
-  currency: CurrencySchema.describe(
+  currency: currencyCodeSchema.describe(
     "Currency for every price, such as USD, GBP or EUR."
   ),
-  similarTo: searchProductSchema
+  similarTo: searchProductSchema()
     .nullable()
     .optional()
     .describe(
@@ -213,9 +214,9 @@ export const searchProductsOutputSchema = publicResult({
     ),
   products: z
     .array(
-      searchProductSchema.extend({
-        similarity: similaritySchema.optional(),
-        cheaperPaper: cheaperPaperSchema.optional(),
+      searchProductSchema().extend({
+        similarity: similaritySchema().optional(),
+        cheaperPaper: cheaperPaperSchema().optional(),
         alongside: z
           .string()
           .optional()
@@ -225,42 +226,42 @@ export const searchProductsOutputSchema = publicResult({
       })
     )
     .describe("The matching products, in the requested order."),
-  ...pageOutputShape,
+  ...pageOutputShape(),
   facets: z
     .strictObject({
       brands: z
-        .array(facetValueSchema)
+        .array(facetValueSchema())
         .describe("Brand values and how many products each matches."),
       suppliers: z
-        .array(facetValueSchema)
+        .array(facetValueSchema())
         .describe("Supplier values and how many products each matches."),
       audiences: z
-        .array(facetValueSchema)
+        .array(facetValueSchema())
         .describe("Audience values and how many products each matches."),
       specs: z
-        .record(z.string(), z.array(facetValueSchema))
+        .record(z.string(), z.array(facetValueSchema()))
         .describe(
           "Counts per spec field, keyed by field such as `fit` or `material`."
         ),
     })
     .nullable()
     .describe("Filter counts when includeFacets was true; null otherwise."),
-});
+}));
 export type SearchProductsOutput = z.infer<typeof searchProductsOutputSchema>;
 
-export const listCategoriesInputSchema = z.strictObject({
+export const listCategoriesInputSchema = deferredSchema(() => z.strictObject({
   query: z
     .string()
     .trim()
     .max(200)
     .default("")
     .describe("Words in the category name, such as `mugs`. Leave empty for all."),
-  parent: publicIdSchema
+  parent: publicIdSchema()
     .optional()
     .describe("Only the children of this category."),
   destination: destinationSchema.default("US"),
-  currency: optionalCurrencySchema,
-  ...pageInputShape,
+  currency: optionalCurrencySchema(),
+  ...pageInputShape(),
   limit: z
     .number()
     .int()
@@ -268,12 +269,12 @@ export const listCategoriesInputSchema = z.strictObject({
     .max(CATEGORIES_PAGE_LIMIT_MAX)
     .default(50)
     .describe(limitDescription),
-});
-export const listCategoriesOutputSchema = publicResult({
+}));
+export const listCategoriesOutputSchema = deferredSchema(() => publicResult({
   destination: z
     .enum(TARGET_DESTINATIONS)
     .describe("The buyer's country these prices are for."),
-  currency: CurrencySchema.describe(
+  currency: currencyCodeSchema.describe(
     "Currency for every price, such as USD, GBP or EUR."
   ),
   categories: z
@@ -316,11 +317,11 @@ export const listCategoriesOutputSchema = publicResult({
       })
     )
     .describe("The matching categories."),
-  ...pageOutputShape,
-});
+  ...pageOutputShape(),
+}));
 
-export const getProductInputSchema = z.strictObject({
-  canonicalProductId: canonicalProductIdSchema,
+export const getProductInputSchema = deferredSchema(() => z.strictObject({
+  canonicalProductId: canonicalProductInputSchema,
   similarLimit: z
     .number()
     .int()
@@ -328,8 +329,8 @@ export const getProductInputSchema = z.strictObject({
     .max(20)
     .default(5)
     .describe("How many similar products to return. 0 skips them."),
-});
-export const getProductOutputSchema = publicResult({
+}));
+export const getProductOutputSchema = deferredSchema(() => publicResult({
   product: z
     .strictObject({
       canonicalProductId: z.string().describe("The product's id."),
@@ -417,9 +418,9 @@ export const getProductOutputSchema = publicResult({
     .describe(
       "Dated non-verbatim product quality and seller-report signals when available; null when none are compiled yet."
     ),
-});
+}));
 
-export const resolveSupplierLinkInputSchema = z.strictObject({
+export const resolveSupplierLinkInputSchema = deferredSchema(() => z.strictObject({
   url: z
     .string()
     .trim()
@@ -428,8 +429,8 @@ export const resolveSupplierLinkInputSchema = z.strictObject({
     .describe(
       "A supplier's product page, such as a Printify or Printful product link."
     ),
-});
-const resolvedChoiceSchema = z.strictObject({
+}));
+const resolvedChoiceSchema = once(() => z.strictObject({
   canonicalProductId: z
     .string()
     .describe("The product's id, to pass to compare_product."),
@@ -458,8 +459,8 @@ const resolvedChoiceSchema = z.strictObject({
     .describe(
       "Set when the supplier sells a similar product, not this one: how it differs."
     ),
-});
-export const resolveSupplierLinkOutputSchema = publicResult({
+}));
+export const resolveSupplierLinkOutputSchema = deferredSchema(() => publicResult({
   status: z
     .enum([
       "resolved",
@@ -473,9 +474,45 @@ export const resolveSupplierLinkOutputSchema = publicResult({
       "resolved when one product matched, ambiguous when several did, otherwise why nothing matched."
     ),
   matches: z
-    .array(resolvedChoiceSchema)
+    .array(resolvedChoiceSchema())
     .describe(
       "The matched product, or every candidate when ambiguous; empty when nothing matched."
     ),
   message: z.string().describe("What to do next, in words."),
-});
+}));
+
+export const searchProductsTool = {
+  title: "Search POD Benchmark products",
+  description:
+    "Find product ids by type, brand, category, supplier or spec. similarTo: swaps; sellAlongside: add-ons. Prices: compare_product.",
+  inputSchema: searchProductsInputSchema,
+  outputSchema: searchProductsOutputSchema,
+  cacheSeconds: 600,
+} as const;
+
+export const listCategoriesTool = {
+  title: "List product categories",
+  description:
+    "List category ids for search_products (parent: children).",
+  inputSchema: listCategoriesInputSchema,
+  outputSchema: listCategoriesOutputSchema,
+  cacheSeconds: 3600,
+} as const;
+
+export const getProductTool = {
+  title: "Read a product's details",
+  description:
+    "Product specs, fabric, fit, print methods, FAQs, similar. Prices: compare_product.",
+  inputSchema: getProductInputSchema,
+  outputSchema: getProductOutputSchema,
+  cacheSeconds: 3600,
+} as const;
+
+export const resolveSupplierLinkTool = {
+  title: "Find the product behind a supplier link",
+  description:
+    "Map a supplier URL to product id and color (never fetches URL).",
+  inputSchema: resolveSupplierLinkInputSchema,
+  outputSchema: resolveSupplierLinkOutputSchema,
+  cacheSeconds: 3600,
+} as const;

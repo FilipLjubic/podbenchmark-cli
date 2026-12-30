@@ -17,6 +17,22 @@ export function purchaseBasisOf(
     : { kind: "unavailable" };
 }
 
+/**
+ * What a cheapest claim holds equal between two offers. A bound product sold
+ * one at a time is priced for its pages, so books with different or unknown
+ * page counts never name a winner; anything else shares its item count.
+ */
+export function claimPurchaseBasisOf(
+  row: Pick<QuickCompareRow, "pricedBasis">
+): PurchaseBasis {
+  const purchase = purchaseBasisOf(row);
+  const pages = row.pricedBasis?.pageCount;
+  if (!pages || itemCount(purchase) !== 1) return purchase;
+  return pages.state === "count"
+    ? { kind: "stated-count", count: pages.count }
+    : { kind: "unavailable" };
+}
+
 function itemCount(purchase: PurchaseBasis): number | null {
   if (purchase.kind === "plain-offer") return 1;
   return purchase.kind === "stated-count" ? purchase.count : null;
@@ -96,10 +112,17 @@ export type CheapestClaim = {
  * The winner is the lowest product + shipping + billed duty. An offer whose
  * billed duty is unknown never wins, and no one wins while such an offer's
  * known part already reaches the lowest known cost: its duty could flip it.
+ *
+ * `withholdBesideCheaperUnknownCount` is for a table that lists every price: a
+ * badge below a cheaper or level price whose count is unknown contradicts the
+ * page. Pages that say which offer they left out keep their winner.
  */
 export function resolveCheapestClaim(
   offers: readonly CheapestClaimOffer[],
-  options: { hasConditionalPrice: boolean }
+  options: {
+    hasConditionalPrice: boolean;
+    withholdBesideCheaperUnknownCount?: boolean;
+  }
 ): CheapestClaim {
   const sharing = sharedPurchaseCounts(offers);
   const costs = offers.map((offer, index) =>
@@ -123,7 +146,18 @@ export function resolveCheapestClaim(
     canCompareTotals &&
     comparable.length >= 2 &&
     Number.isFinite(lowestMinor) &&
-    !comparable.some(cost => cost.minor === lowestMinor && !cost.dutyKnown);
+    !comparable.some(cost => cost.minor === lowestMinor && !cost.dutyKnown) &&
+    !(
+      options.withholdBesideCheaperUnknownCount === true &&
+      offers.some(
+        offer =>
+          offer.total !== null &&
+          offer.purchase.kind === "unavailable" &&
+          offer.pricesStandardDecoration &&
+          !offer.isClosestMapped &&
+          billedTotalMinor(offer.total, offer.billedDuty) <= lowestMinor
+      )
+    );
   return {
     canCompareTotals,
     canHighlightCheapest,
@@ -143,7 +177,14 @@ function sharedPurchaseCounts(
   const counts = new Set<number>();
   for (const offer of offers) {
     const count = itemCount(offer.purchase);
-    if (offer.total !== null && count !== null) counts.add(count);
+    if (
+      offer.total !== null &&
+      count !== null &&
+      offer.pricesStandardDecoration &&
+      !offer.isClosestMapped
+    ) {
+      counts.add(count);
+    }
   }
   return offers.map(offer => {
     if (offer.total === null) return true;

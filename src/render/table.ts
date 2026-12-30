@@ -18,14 +18,34 @@ export interface TableRow {
 const GAP = "  ";
 
 export function truncate(text: string, width: number) {
+  if (width <= 0) return "";
+  if (text.length <= width) return text;
+  let hasSurrogate = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdfff) {
+      hasSurrogate = true;
+      break;
+    }
+  }
+  if (!hasSurrogate) {
+    return `${text.slice(0, Math.max(0, width - 1))}…`;
+  }
   const chars = [...text];
   return chars.length <= width
     ? text
-    : `${chars.slice(0, width - 1).join("")}…`;
+    : `${chars.slice(0, Math.max(0, width - 1)).join("")}…`;
 }
 
-const pad = (text: string, width: number, align: "left" | "right") => {
-  const fill = " ".repeat(Math.max(0, width - visibleWidth(text)));
+const padWithWidth = (
+  text: string,
+  textWidth: number,
+  width: number,
+  align: "left" | "right"
+) => {
+  const gap = width - textWidth;
+  if (gap <= 0) return text;
+  const fill = " ".repeat(gap);
   return align === "right" ? fill + text : text + fill;
 };
 
@@ -35,29 +55,47 @@ export function renderTable(
   rows: readonly TableRow[],
   headerPaint: (line: string) => string = line => line
 ) {
-  const widths = columns.map((column, index) => {
-    const natural = Math.max(
-      visibleWidth(column.header),
-      ...rows.map(row => visibleWidth(row.cells[index] ?? ""))
-    );
-    return Math.min(natural, column.maxWidth ?? natural);
-  });
-  const format = (cells: readonly string[]) =>
-    columns
-      .map((column, index) => {
-        const raw = cells[index] ?? "";
-        const fitted =
-          visibleWidth(raw) > (widths[index] ?? 0)
-            ? truncate(raw, widths[index] ?? 0)
-            : raw;
-        const align = column.align ?? "left";
-        const cell = pad(fitted, widths[index] ?? 0, align);
-        return index === columns.length - 1 && align === "left"
-          ? cell.trimEnd()
-          : cell;
-      })
-      .join(GAP)
-      .trimEnd();
+  const colCount = columns.length;
+  const widths = new Array<number>(colCount);
+  const lastCol = colCount - 1;
+  for (let index = 0; index < colCount; index++) {
+    const column = columns[index];
+    if (column === undefined) continue;
+    let natural = visibleWidth(column.header);
+    for (const row of rows) {
+      const cell = row.cells[index];
+      if (cell) {
+        const w = visibleWidth(cell);
+        if (w > natural) natural = w;
+      }
+    }
+    widths[index] =
+      column.maxWidth !== undefined && column.maxWidth < natural
+        ? column.maxWidth
+        : natural;
+  }
+  const format = (cells: readonly string[]) => {
+    let line = "";
+    for (let index = 0; index < colCount; index++) {
+      const column = columns[index];
+      if (column === undefined) continue;
+      const colWidth = widths[index] ?? 0;
+      const raw = cells[index] ?? "";
+      const rawWidth = visibleWidth(raw);
+      let fitted = raw;
+      let fittedWidth = rawWidth;
+      if (rawWidth > colWidth) {
+        fitted = truncate(raw, colWidth);
+        fittedWidth = visibleWidth(fitted);
+      }
+      const align = column.align ?? "left";
+      const cell = padWithWidth(fitted, fittedWidth, colWidth, align);
+      const part =
+        index === lastCol && align === "left" ? cell.trimEnd() : cell;
+      line = index === 0 ? part : `${line}${GAP}${part}`;
+    }
+    return line.trimEnd();
+  };
   const header = format(columns.map(column => column.header));
   const total = visibleWidth(header);
   const lines = [headerPaint(header)];

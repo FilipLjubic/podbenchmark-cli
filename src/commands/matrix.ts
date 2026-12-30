@@ -53,6 +53,8 @@ function parseSelectionFlag(
     }).pipe(Effect.flatMap(parseSelection));
   }
   const parts = trimmed.split(",").filter(part => part.trim() !== "");
+  if (parts.length === 0)
+    return Effect.fail(usageFailure("--select needs at least one key=value pair."));
   return parseKeyValuePairs(parts, "--select").pipe(
     Effect.map(pairs => {
       let destination: string | undefined;

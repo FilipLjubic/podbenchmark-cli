@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { destinationSchema, publicResult, supplierIdSchema } from "./common";
+import { destinationSchema, publicResult, supplierIdSchema, supplierInputSchema } from "./common";
+import { deferredSchema, once } from "./deferred";
 
 export const ORDER_DEADLINE_SEASONS = [
   "christmas-2026",
@@ -7,16 +8,16 @@ export const ORDER_DEADLINE_SEASONS = [
   "lunar-new-year-2027",
 ] as const;
 
-export const orderDeadlineSeasonSchema = z.enum(ORDER_DEADLINE_SEASONS);
+export const orderDeadlineSeasonSchema = once(() => z.enum(ORDER_DEADLINE_SEASONS));
 
-const calendarDateSchema = z.iso.date();
+const calendarDateSchema = once(() => z.iso.date());
 
-const officialCutoffSchema = z.strictObject({
+const officialCutoffSchema = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   supplierName: z.string(),
   productGroup: z.string().describe("Which products the date covers."),
   shippingMethod: z.string().describe("Standard, Express or the faster method named by the supplier."),
-  orderByDate: calendarDateSchema
+  orderByDate: calendarDateSchema()
     .nullable()
     .describe("Published last order date; null when the supplier posted none for this season."),
   status: z
@@ -31,52 +32,52 @@ const officialCutoffSchema = z.strictObject({
     .string()
     .nullable()
     .describe("The supplier's stated cutoff timezone; null when it states none."),
-  checkedOn: calendarDateSchema,
+  checkedOn: calendarDateSchema(),
   regionNote: z
     .string()
     .nullable()
     .describe("Fulfilment or origin caveat under the cutoff; null when none is stated."),
-});
+}));
 
-const closureSchema = z.strictObject({
+const closureSchema = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   supplierName: z.string(),
-  closedFrom: calendarDateSchema.nullable(),
-  closedTo: calendarDateSchema.nullable(),
+  closedFrom: calendarDateSchema().nullable(),
+  closedTo: calendarDateSchema().nullable(),
   impactNote: z.string().describe("Which facility or product the closure affects, in words."),
-  checkedOn: calendarDateSchema,
-});
+  checkedOn: calendarDateSchema(),
+}));
 
-const arrivalEstimateSchema = z.strictObject({
+const arrivalEstimateSchema = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   basis: z
     .literal("estimate_not_holiday_guarantee")
     .describe("Normal delivery-window arithmetic, not a holiday guarantee."),
   deliveryDaysMin: z.number().int().nonnegative().nullable(),
   deliveryDaysMax: z.number().int().nonnegative().nullable(),
-  latestOrderDateEstimate: calendarDateSchema
+  latestOrderDateEstimate: calendarDateSchema()
     .nullable()
     .describe("targetDate minus deliveryDaysMax; null when delivery days are unknown."),
   feasible: z
     .enum(["likely", "tight", "unlikely", "unknown"])
     .describe("likely with 3+ spare days, tight with 0-2, unlikely when late, unknown without delivery days."),
-});
+}));
 
-const lagCaveatSchema = z.strictObject({
+const lagCaveatSchema = once(() => z.strictObject({
   supplierId: supplierIdSchema,
   note: z.string(),
   source: z.string(),
-});
+}));
 
-export const checkOrderDeadlinesInputSchema = z.strictObject({
+export const checkOrderDeadlinesInputSchema = deferredSchema(() => z.strictObject({
   destination: destinationSchema,
-  season: orderDeadlineSeasonSchema
+  season: orderDeadlineSeasonSchema()
     .optional()
     .describe("Holiday season to check; defaults from targetDate or orderDate."),
-  targetDate: calendarDateSchema
+  targetDate: calendarDateSchema()
     .optional()
     .describe("Date the customer needs the order to arrive, as YYYY-MM-DD."),
-  orderDate: calendarDateSchema
+  orderDate: calendarDateSchema()
     .optional()
     .describe("Date the order is placed, as YYYY-MM-DD; defaults to today UTC."),
   productGroup: z
@@ -87,7 +88,7 @@ export const checkOrderDeadlinesInputSchema = z.strictObject({
     .optional()
     .describe("Narrow cutoffs to a product group, such as apparel, wall-art or mugs."),
   supplierIds: z
-    .array(supplierIdSchema)
+    .array(supplierInputSchema)
     .min(1)
     .max(20)
     .optional()
@@ -96,30 +97,30 @@ export const checkOrderDeadlinesInputSchema = z.strictObject({
     .boolean()
     .default(true)
     .describe("Include seller-reported handoff-lag caveats."),
-});
+}));
 
-export const checkOrderDeadlinesOutputSchema = publicResult({
+export const checkOrderDeadlinesOutputSchema = deferredSchema(() => publicResult({
   destination: destinationSchema,
-  season: orderDeadlineSeasonSchema,
-  targetDate: calendarDateSchema.nullable(),
-  orderDate: calendarDateSchema,
+  season: orderDeadlineSeasonSchema(),
+  targetDate: calendarDateSchema().nullable(),
+  orderDate: calendarDateSchema(),
   url: z.url().describe("The holiday deadline page for this market."),
   officialCutoffs: z
-    .array(officialCutoffSchema)
+    .array(officialCutoffSchema())
     .describe("Published supplier cutoffs: still open first, soonest first; then unpublished, then the ones most recently passed."),
   closures: z
-    .array(closureSchema)
+    .array(closureSchema())
     .describe("Holiday factory closures, including Lunar New Year where relevant."),
   arrivalEstimates: z
-    .array(arrivalEstimateSchema)
+    .array(arrivalEstimateSchema())
     .describe("Normal delivery-window estimates when targetDate is supplied."),
   lagCaveats: z
-    .array(lagCaveatSchema)
+    .array(lagCaveatSchema())
     .describe("The latest seller-reported delay for each supplier asked about, or for each one still taking orders."),
   notPublishedSuppliers: z
     .array(supplierIdSchema)
     .describe("Covered suppliers with no published cutoff date for this season and destination."),
-});
+}));
 
 export const checkOrderDeadlinesTool = {
   title: "Check holiday order deadlines",

@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { SALES_CHANNELS } from "../sales-channel-fees/channels";
 import { GIFT_SEASON_KEYS, THEME_KEYS } from "../what-to-sell/evidence";
-import { countrySchema, currencySchema, publicResult } from "./common";
+import {
+  countrySchema,
+  currencySchema,
+  publicResult,
+  shopLocationSchema,
+} from "./common";
+import { deferredSchema, once } from "./deferred";
 
-export const whatToSellInputSchema = z.strictObject({
+export const whatToSellInputSchema = deferredSchema(() => z.strictObject({
   destination: countrySchema.describe(
     "Where the buyers are: US, GB, CA, AU or any EU country code. EU countries are answered from Germany."
   ),
@@ -26,21 +32,21 @@ export const whatToSellInputSchema = z.strictObject({
     .enum(SALES_CHANNELS)
     .optional()
     .describe("Leave out if undecided; Etsy fees are used."),
-  shopLocation: countrySchema
+  shopLocation: shopLocationSchema
     .optional()
     .describe("The shop's country. Leave out if unsaid."),
   limit: z.number().int().min(1).max(5).default(3),
-});
+}));
 
-const month = z.number().int().min(1).max(12);
-const theme = z.enum(THEME_KEYS);
-const supplier = z.strictObject({
+const month = once(() => z.number().int().min(1).max(12));
+const theme = once(() => z.enum(THEME_KEYS));
+const supplier = once(() => z.strictObject({
   supplierId: z.string(),
   name: z.string(),
   link: z.string().nullable(),
-});
+}));
 
-const pickSchema = z.strictObject({
+const pickSchema = once(() => z.strictObject({
   product: z.string(),
   canonicalProductId: z
     .string()
@@ -68,26 +74,26 @@ const pickSchema = z.strictObject({
     .string()
     .nullable()
     .describe("Charged once per new design, not in the cost."),
-  start: supplier,
-  backup: supplier.nullable(),
-  themes: z.array(theme),
+  start: supplier(),
+  backup: supplier().nullable(),
+  themes: z.array(theme()),
   searches: z.array(
     z.strictObject({ phrase: z.string(), monthly: z.number().int() })
   ),
-  busiestMonth: month.nullable(),
+  busiestMonth: month().nullable(),
   bestsellingOptions: z
     .strictObject({ note: z.string(), source: z.url() })
     .nullable()
     .describe("Sizes and colors that sell most, from published orders."),
-});
+}));
 
-export const whatToSellOutputSchema = publicResult({
+export const whatToSellOutputSchema = deferredSchema(() => publicResult({
   answer: z.string(),
   destination: z.string(),
-  currency: currencySchema,
+  currency: currencySchema(),
   checkedAt: z.iso.date(),
   salesChannel: z.enum(SALES_CHANNELS),
-  picks: z.array(pickSchema),
+  picks: z.array(pickSchema()),
   skip: z.array(
     z.strictObject({
       product: z.string(),
@@ -97,7 +103,7 @@ export const whatToSellOutputSchema = publicResult({
     })
   ),
   nextSeason: z
-    .strictObject({ season: z.enum(GIFT_SEASON_KEYS), peakMonth: month })
+    .strictObject({ season: z.enum(GIFT_SEASON_KEYS), peakMonth: month() })
     .nullable()
     .describe("The next gift season, by when its searches peak there."),
   askNext: z
@@ -111,7 +117,7 @@ export const whatToSellOutputSchema = publicResult({
     .nullable()
     .describe("For the assistant: what to do once they pick an idea."),
   affiliateDisclosure: z.string().nullable(),
-});
+}));
 
 export type WhatToSellInput = z.output<typeof whatToSellInputSchema>;
 export type WhatToSellOutput = z.output<typeof whatToSellOutputSchema>;
@@ -119,7 +125,7 @@ export type WhatToSellOutput = z.output<typeof whatToSellOutputSchema>;
 export const whatToSellTool = {
   title: "Find what to sell",
   description:
-    "Product ideas for one country from what buyers bought last month, with the usual price, what the seller keeps and a supplier. Checks one product too. Repeat `answer`, then ask `askNext`.",
+    "Product ideas (or check one) from last month's sales: price, profit, supplier. Repeat `answer`, ask `askNext`.",
   inputSchema: whatToSellInputSchema,
   outputSchema: whatToSellOutputSchema,
   cacheSeconds: 1800,

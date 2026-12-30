@@ -1,5 +1,5 @@
 import { createClosedStringLookup } from "../kernel/closed-string-lookup";
-import { WALL_ART_PICKER_CATEGORIES } from "./variant-picker-policy";
+import { WALL_ART_PICKER_CATEGORIES } from "./picker-categories";
 
 export const PICKER_VALUE_FAMILY_VERSION = "2026-12-20.1";
 

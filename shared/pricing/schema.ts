@@ -2,8 +2,9 @@ import { effectiveEmbroidery } from "./pricing-context";
 import { z } from "zod";
 
 import { SUPPORTED_CURRENCIES } from "../market/fx/types";
+import { deferredSchema, once } from "../public-api/deferred";
 import { PRICE_AUTHORITIES } from "./authority";
-import { readSupplierDutyEstimate } from "./duty";
+import { readSupplierDutyEstimate } from "./duty-rules";
 import {
   readSupplierPricingContext,
 } from "./required-charges";
@@ -14,28 +15,31 @@ import type {
 
 export const CurrencySchema = z.enum(SUPPORTED_CURRENCIES);
 
-const PositiveRatesSchema = z.partialRecord(
-  CurrencySchema,
-  z.number().positive()
+const relativeRatesPolicyModel = /* @__PURE__ */ once(() =>
+  z.object({
+    kind: z.literal("relative_rates"),
+    rates: z.partialRecord(CurrencySchema, z.number().positive()),
+    roundingIncrement: z.number().positive(),
+  })
 );
 
-export const RelativeRatesPolicyModelSchema = z.object({
-  kind: z.literal("relative_rates"),
-  rates: PositiveRatesSchema,
-  roundingIncrement: z.number().positive(),
-});
+export const RelativeRatesPolicyModelSchema = /* @__PURE__ */ deferredSchema(
+  relativeRatesPolicyModel
+);
 
-export const SupplierCurrencyPolicySchema = z.object({
-  snapshotId: z.string().min(1),
-  supplierId: z.string().min(1),
-  policyId: z.string().min(1),
-  policyVersion: z.string().min(1),
-  baseCurrency: CurrencySchema,
-  supportedCurrencies: z.array(CurrencySchema).min(1),
-  roundingPolicyId: z.string().min(1),
-  model: RelativeRatesPolicyModelSchema,
-  capturedAt: z.iso.datetime(),
-});
+export const SupplierCurrencyPolicySchema = /* @__PURE__ */ deferredSchema(() =>
+  z.object({
+    snapshotId: z.string().min(1),
+    supplierId: z.string().min(1),
+    policyId: z.string().min(1),
+    policyVersion: z.string().min(1),
+    baseCurrency: CurrencySchema,
+    supportedCurrencies: z.array(CurrencySchema).min(1),
+    roundingPolicyId: z.string().min(1),
+    model: relativeRatesPolicyModel(),
+    capturedAt: z.iso.datetime(),
+  })
+);
 
 export function parseSupplierCurrencyPolicy(
   value: unknown
@@ -43,28 +47,29 @@ export function parseSupplierCurrencyPolicy(
   return SupplierCurrencyPolicySchema.parse(value);
 }
 
-const AmountSchema = z.number().finite().nonnegative();
-const NullableTextSchema = z.string().min(1).nullable();
-
-const PrintTechnologyDisplayOfferSchema = z.object({
-  printMethod: z.string().nullable().optional(),
-  basePrice: AmountSchema,
-  shippingPrice: AmountSchema,
-  dutyPrice: AmountSchema.nullable(),
-  dutyEstimate: z.unknown().optional(),
-  pricingContext: z.unknown().optional(),
-  variantId: z.string().min(1),
-  priceOrigin: z.object({
-    authority: z.enum(PRICE_AUTHORITIES),
-    priceSource: z.string().min(1),
-    sourceCurrency: CurrencySchema,
-    pricePolicyId: NullableTextSchema,
-    pricePolicyVersion: NullableTextSchema,
-    roundingPolicyId: NullableTextSchema,
-    fxSnapshotId: NullableTextSchema,
-  }),
-  decorationRank: z.number().finite(),
-  decorationToken: z.string().nullable(),
+const printTechnologyDisplayOffer = /* @__PURE__ */ once(() => {
+  const amount = z.number().finite().nonnegative();
+  const nullableText = z.string().min(1).nullable();
+  return z.object({
+    printMethod: z.string().nullable().optional(),
+    basePrice: amount,
+    shippingPrice: amount,
+    dutyPrice: amount.nullable(),
+    dutyEstimate: z.unknown().optional(),
+    pricingContext: z.unknown().optional(),
+    variantId: z.string().min(1),
+    priceOrigin: z.object({
+      authority: z.enum(PRICE_AUTHORITIES),
+      priceSource: z.string().min(1),
+      sourceCurrency: CurrencySchema,
+      pricePolicyId: nullableText,
+      pricePolicyVersion: nullableText,
+      roundingPolicyId: nullableText,
+      fxSnapshotId: nullableText,
+    }),
+    decorationRank: z.number().finite(),
+    decorationToken: z.string().nullable(),
+  });
 });
 
 /**
@@ -79,7 +84,7 @@ export function parsePrintTechnologyDisplayOffers(
   if (!record.success) return {};
   const entries: Array<[string, PrintTechnologyDisplayOffer]> = [];
   for (const [technology, raw] of Object.entries(record.data)) {
-    const parsed = PrintTechnologyDisplayOfferSchema.safeParse(raw);
+    const parsed = printTechnologyDisplayOffer().safeParse(raw);
     if (!parsed.success) continue;
     const { pricingContext, dutyEstimate: rawDutyEstimate, ...offer } = parsed.data;
     const dutyEstimate = offer.dutyPrice === null ? readSupplierDutyEstimate(rawDutyEstimate) : null;

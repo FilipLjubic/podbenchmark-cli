@@ -13,6 +13,11 @@ type RankRange = {
   readonly upperRank: number;
 };
 
+const atRank = (rank: number): RankRange => ({
+  lowerRank: rank,
+  upperRank: rank,
+});
+
 const SIZE_SCALE_RANKS = new Map<string, number>([
   ["apparel:adult", 1_000],
   ["apparel:numeric", 1_500],
@@ -25,25 +30,15 @@ const SIZE_SCALE_RANKS = new Map<string, number>([
   ["paper:iso-a", 7_000],
   ["paper:us", 8_000],
   ["footwear:alpha", 9_000],
-  ["footwear:us", 10_000],
-  ["footwear:us-mens", 11_000],
-  ["footwear:us-womens", 12_000],
-  ["footwear:us-kids", 13_000],
-  ["footwear:us-youth", 14_000],
-  ["footwear:us-unisex", 15_000],
-  ["footwear:uk", 20_000],
-  ["footwear:uk-mens", 21_000],
-  ["footwear:uk-womens", 22_000],
-  ["footwear:uk-kids", 23_000],
-  ["footwear:uk-youth", 24_000],
-  ["footwear:uk-unisex", 25_000],
-  ["footwear:eu", 30_000],
-  ["footwear:eu-mens", 31_000],
-  ["footwear:eu-womens", 32_000],
-  ["footwear:eu-kids", 33_000],
-  ["footwear:eu-youth", 34_000],
-  ["footwear:eu-unisex", 35_000],
   ["pet:size", 40_000],
+  ...["us", "uk", "eu"].flatMap((system, at) =>
+    ["", "-mens", "-womens", "-kids", "-youth", "-unisex"].map(
+      (audience, position): [string, number] => [
+        `footwear:${system}${audience}`,
+        (at + 1) * 10_000 + position * 1_000,
+      ]
+    )
+  ),
 ]);
 
 const ADULT_SIZE_RANKS = new Map<string, number>([
@@ -129,6 +124,63 @@ const APPAREL_ADULT_SYSTEMS = new Set([
   "sock-range",
 ]);
 
+const YOUTH_YEARS_RE = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?y$/;
+const TODDLER_T_RE = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?t$/;
+const BABY_M_RE = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?m$/;
+const NUMERIC_FOOTWEAR_RE =
+  /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?(?:-[a-z]+)?$/;
+const DASH_SLASH_RE = /[‐‑‒–—―/]+/g;
+const SPACE_UNDERSCORE_RE = /[\s_]+/g;
+const MULTI_DASH_RE = /-+/g;
+const EDGE_DASH_RE = /^-|-$/g;
+
+function createExactOrdinalSortKeyCache(): Map<string, OrdinalSizeSortKey> {
+  const cache = new Map<string, OrdinalSizeSortKey>();
+  const add = (key: string, scale: string, rank: number) => {
+    const scaleRank = SIZE_SCALE_RANKS.get(scale);
+    if (scaleRank === undefined) return;
+    cache.set(key, {
+      scale,
+      scaleRank,
+      sortRank: rank,
+      lowerRank: rank,
+      upperRank: rank,
+    });
+  };
+  for (const [token, rank] of ADULT_SIZE_RANKS) {
+    add(`apparel:adult:${token}`, "apparel:adult", rank);
+    add(token, "apparel:adult", rank);
+    add(token.toUpperCase(), "apparel:adult", rank);
+    add(`pet:size:${token}`, "pet:size", rank);
+    add(`footwear:alpha:${token}`, "footwear:alpha", rank);
+  }
+  for (const [token, rank] of ADULT_TALL_SIZE_RANKS) {
+    add(`apparel:adult-tall:${token}`, "apparel:adult-tall", rank);
+    add(token, "apparel:adult-tall", rank);
+    add(token.toUpperCase(), "apparel:adult-tall", rank);
+  }
+  for (const [token, rank] of YOUTH_ALPHA_SIZE_RANKS) {
+    add(`apparel:youth:${token}`, "apparel:youth", rank);
+    add(token, "apparel:youth", rank);
+    add(token.toUpperCase(), "apparel:youth", rank);
+  }
+  add("apparel:one-size", "apparel:one-size", 1_000);
+  add("one-size", "apparel:one-size", 1_000);
+  add("One Size", "apparel:one-size", 1_000);
+  for (const [token, rank] of ISO_PAPER_SIZE_RANKS) {
+    add(`home-stationery:paper:${token}`, "paper:iso-a", rank);
+    add(token, "paper:iso-a", rank);
+    add(token.toUpperCase(), "paper:iso-a", rank);
+  }
+  for (const [token, rank] of US_PAPER_SIZE_RANKS) {
+    add(`home-stationery:paper:${token}`, "paper:us", rank);
+    add(token, "paper:us", rank);
+  }
+  return cache;
+}
+
+const EXACT_ORDINAL_SORT_KEYS = createExactOrdinalSortKeyCache();
+
 /**
  * Returns a display-only order for named size scales.
  *
@@ -142,8 +194,20 @@ const APPAREL_ADULT_SYSTEMS = new Set([
 export function resolveOrdinalSizeSortKey(
   value: string
 ): OrdinalSizeSortKey | null {
+  const fast = EXACT_ORDINAL_SORT_KEYS.get(value);
+  if (fast !== undefined) return fast;
+
   const trimmed = value.trim();
   if (!trimmed) return null;
+
+  if (trimmed !== value) {
+    const fastTrimmed = EXACT_ORDINAL_SORT_KEYS.get(trimmed);
+    if (fastTrimmed !== undefined) return fastTrimmed;
+  }
+
+  if (!trimmed.includes(":")) {
+    return resolveUnscopedSizeSortKey(trimmed);
+  }
 
   const parts = trimmed
     .toLowerCase()
@@ -183,7 +247,7 @@ export function compareOrdinalSizeSortKeys(
     left.sortRank - right.sortRank ||
     left.lowerRank - right.lowerRank ||
     left.upperRank - right.upperRank ||
-    left.scale.localeCompare(right.scale)
+    (left.scale === right.scale ? 0 : left.scale.localeCompare(right.scale))
   );
 }
 
@@ -191,10 +255,7 @@ function resolveApparelSizeSortKey(
   parts: readonly string[]
 ): OrdinalSizeSortKey | null {
   if (parts.length === 2 && parts[1] === "one-size") {
-    return buildSortKey("apparel:one-size", {
-      lowerRank: 1_000,
-      upperRank: 1_000,
-    });
+    return buildSortKey("apparel:one-size", atRank(1_000));
   }
 
   const system = parts[1];
@@ -235,10 +296,7 @@ function resolveApparelSizeSortKey(
   }
 
   if (system === "one-size") {
-    return buildSortKey("apparel:one-size", {
-      lowerRank: 1_000,
-      upperRank: 1_000,
-    });
+    return buildSortKey("apparel:one-size", atRank(1_000));
   }
 
   if (system === "generic") {
@@ -309,10 +367,7 @@ function resolveOneSizeSortKey(
   }
 
   const rank = token === "one-size" ? 1_000 : 2_000;
-  return buildSortKey("apparel:one-size", {
-    lowerRank: rank,
-    upperRank: rank,
-  });
+  return buildSortKey("apparel:one-size", atRank(rank));
 }
 
 function resolvePaperSizeSortKey(
@@ -321,19 +376,13 @@ function resolvePaperSizeSortKey(
   const token = normalizeSizeToken(rawToken);
   const isoRank = ISO_PAPER_SIZE_RANKS.get(token);
   if (isoRank !== undefined) {
-    return buildSortKey("paper:iso-a", {
-      lowerRank: isoRank,
-      upperRank: isoRank,
-    });
+    return buildSortKey("paper:iso-a", atRank(isoRank));
   }
 
   const usRank = US_PAPER_SIZE_RANKS.get(token);
   if (usRank === undefined) return null;
 
-  return buildSortKey("paper:us", {
-    lowerRank: usRank,
-    upperRank: usRank,
-  });
+  return buildSortKey("paper:us", atRank(usRank));
 }
 
 function resolveMappedRankRange(
@@ -343,10 +392,7 @@ function resolveMappedRankRange(
   const token = canonicalizeSizeToken(rawToken);
   const exactRank = ranks.get(token);
   if (exactRank !== undefined) {
-    return {
-      lowerRank: exactRank,
-      upperRank: exactRank,
-    };
+    return atRank(exactRank);
   }
 
   const endpoints = token.split("-");
@@ -369,20 +415,14 @@ function resolveYouthRankRange(rawToken: string): RankRange | null {
   const token = canonicalizeSizeToken(rawToken);
   const alphaRank = YOUTH_ALPHA_SIZE_RANKS.get(token);
   if (alphaRank !== undefined) {
-    return {
-      lowerRank: alphaRank,
-      upperRank: alphaRank,
-    };
+    return atRank(alphaRank);
   }
 
   if (token === "6x") {
-    return {
-      lowerRank: 16_500,
-      upperRank: 16_500,
-    };
+    return atRank(16_500);
   }
 
-  const match = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?y$/.exec(token);
+  const match = YOUTH_YEARS_RE.exec(token);
   if (!match) return null;
 
   return buildNumericRange(match[1], match[2], 10_000);
@@ -390,7 +430,7 @@ function resolveYouthRankRange(rawToken: string): RankRange | null {
 
 function resolveToddlerRankRange(rawToken: string): RankRange | null {
   const token = canonicalizeSizeToken(rawToken);
-  const match = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?t$/.exec(token);
+  const match = TODDLER_T_RE.exec(token);
   if (!match) return null;
 
   return buildNumericRange(match[1], match[2]);
@@ -399,13 +439,13 @@ function resolveToddlerRankRange(rawToken: string): RankRange | null {
 function resolveBabyRankRange(rawToken: string): RankRange | null {
   const token = canonicalizeSizeToken(rawToken);
   if (token === "preemie") {
-    return { lowerRank: 1_000, upperRank: 1_000 };
+    return atRank(1_000);
   }
   if (token === "newborn") {
-    return { lowerRank: 2_000, upperRank: 2_000 };
+    return atRank(2_000);
   }
 
-  const match = /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?m$/.exec(token);
+  const match = BABY_M_RE.exec(token);
   if (!match) return null;
 
   return buildNumericRange(match[1], match[2], 3_000);
@@ -415,8 +455,7 @@ function resolveNumericFootwearRankRange(
   rawToken: string
 ): RankRange | null {
   const token = normalizeSizeToken(rawToken);
-  const match =
-    /^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?(?:-[a-z]+)?$/.exec(token);
+  const match = NUMERIC_FOOTWEAR_RE.exec(token);
   if (!match) return null;
 
   return buildNumericRange(match[1], match[2]);
@@ -465,12 +504,36 @@ function canonicalizeSizeToken(value: string): string {
   return SIZE_TOKEN_ALIASES.get(token) ?? token;
 }
 
+function isAlreadyNormalizedSizeToken(value: string): boolean {
+  const len = value.length;
+  if (len === 0) return true;
+  if (value.charCodeAt(0) === 45 || value.charCodeAt(len - 1) === 45) return false;
+  let prevDash = false;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 45) {
+      if (prevDash) return false;
+      prevDash = true;
+    } else if (
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      code === 46
+    ) {
+      prevDash = false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 function normalizeSizeToken(value: string): string {
+  if (isAlreadyNormalizedSizeToken(value)) return value;
   return value
     .trim()
     .toLowerCase()
-    .replace(/[‐‑‒–—―/]+/g, "-")
-    .replace(/[\s_]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replace(DASH_SLASH_RE, "-")
+    .replace(SPACE_UNDERSCORE_RE, "-")
+    .replace(MULTI_DASH_RE, "-")
+    .replace(EDGE_DASH_RE, "");
 }
